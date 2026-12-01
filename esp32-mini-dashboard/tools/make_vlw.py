@@ -6,13 +6,19 @@
 
 Größe N = Pixel pro em (wie bei den LovyanGFX-DejaVu-Fonts: DejaVuN ≈ N px).
 Zeichensatz: druckbares ASCII + Grad- und Mittelpunkt-Zeichen.
+Optional --prefix NAME (Standard font_bold) → Arrays NAME<N>.
 """
 import struct
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-ttf, out, sizes = sys.argv[1], sys.argv[2], [int(s) for s in sys.argv[3:]]
+args = sys.argv[1:]
+prefix = 'font_bold'
+if args[0] == '--prefix':
+    prefix, args = args[1], args[2:]
+ttf, out, sizes = args[0], args[1], [int(s) for s in args[2:]]
+fname = ImageFont.truetype(ttf, 12).getname()
 CHARS = [chr(c) for c in range(0x20, 0x7F)] + ['°', '·']
 
 
@@ -38,11 +44,11 @@ def vlw(size):
 
 
 with open(out, 'w') as o:
-    o.write('// Automatisch erzeugt von tools/make_vlw.py aus DejaVu Sans Bold (freie Lizenz, dejavu-fonts.github.io)\n')
+    o.write(f'// Automatisch erzeugt von tools/make_vlw.py aus {fname[0]} {fname[1]} (freie Lizenz, dejavu-fonts.github.io)\n')
     o.write('// Geglättete VLW-Fonts für LovyanGFX (lgfx::VLWfont + PointerWrapper)\n#pragma once\n#include <pgmspace.h>\n\n')
     for n in sizes:
         data = vlw(n)
-        o.write(f'// DejaVu Sans Bold {n} px, {len(data)} Bytes\nconst uint8_t font_bold{n}[{len(data)}] PROGMEM = {{\n')
+        o.write(f'// {fname[0]} {fname[1]} {n} px, {len(data)} Bytes\nconst uint8_t {prefix}{n}[{len(data)}] PROGMEM = {{\n')
         for i in range(0, len(data), 24):
             o.write('  ' + ','.join(str(b) for b in data[i:i + 24]) + ',\n')
         o.write('};\n\n')

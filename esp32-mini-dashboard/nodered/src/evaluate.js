@@ -13,16 +13,16 @@ const DEF = {
     sosPob: 2, sosDesc: 'sailing trimaran, 14 metres',
     bwSwap: false, bwWarnPct: 75, bwHighPct: 90, fuelWarnPct: 20, fuelLowPct: 10,
     dayInstance: 'auto', dayAlarmOn: true, dayWarnPct: 30, dayLowPct: 15, dayHystPct: 3,
+    gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5,
     rigAlarmOn: true, rigWarnT: 3.2, rigAlarmT: 4.2, rigHystT: 0.1, rigScaleT: 5,
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
     engMaxRpm: 3000, engRedRpm: 2500, engGreenFrom: 1800, engGreenTo: 2200, fuelInstance: 'auto', fuelUseSensor: true,
     fuelCurve: '800:0.8,1000:1.2,1500:2.2,2000:3.8,2500:6.2,3000:9.5',
-    briDay: 100, briNight: 60,  // Display-Helligkeit (%), in der Firmware per Farbabdunklung
     svcInt: 200, svcAt: 0,      // Motor-Service: Intervall (h) und Betriebsstunden beim letzten Service (0 = nicht gesetzt)
     planLph: 4, planSog: 5.5,   // Reichweite bei stehendem Motor: konservativer Planwert
     baroAlarmOn: true, baroLowHpa: 995, baroHystHpa: 1, baroWinMin: 2,
     anchorAlarmOn: true, stormAlarmOn: true, anchorLocalFallback: true,
-    ackMinutes: 5, staleSec: 30, testUntil: 0, night: false, nightAuto: false,
+    ackMinutes: 5, staleSec: 30, testUntil: 0, mode: 'dusk', modeAuto: false,   // mode: day (weiß) | dusk (schwarz) | night (schwarz/rot)
     soundOn: true, soundNight: 'short',
 };
 const cfg = Object.assign({}, DEF, flow.get('cfg') || {});
@@ -157,6 +157,14 @@ if (recent.length && skW && ageS(skW.t) < cfg.staleSec) {
     }
     wind.hist = wSum.map((v, i) => (wCnt[i] ? Math.round(v / wCnt[i] * 10) / 10 : null));
     wind.win = cfg.windWinMin;
+    // Tendenz über dasselbe Fenster: Steigung der Ausgleichsgeraden, als kn-Änderung pro Fenster
+    const tw = hist.filter((h) => h[0] >= wStart);
+    if (tw.length >= 10 && tw[tw.length - 1][0] - tw[0][0] > wWin / 2) {
+        const n = tw.length, mt = tw.reduce((a, h) => a + h[0], 0) / n, mv = tw.reduce((a, h) => a + h[1], 0) / n;
+        let num = 0, den = 0;
+        for (const h of tw) { num += (h[0] - mt) * (h[1] - mv); den += (h[0] - mt) * (h[0] - mt); }
+        wind.tr = den ? r1(num / den * wWin) : 0;
+    }
     let high = context.get('windHigh') || false;
     if (!high && wind.kn >= cfg.windAlarmKn) high = true;
     else if (high && wind.kn < cfg.windAlarmKn - cfg.windHystKn) high = false;
@@ -211,6 +219,51 @@ const anc = (cloud.data && cloud.data.anchor) || null;
 const skN = flow.get('sk_nav');
 const pos = skN && skN.data && leaf(skN.data.position);
 const posOk = pos && pos.value && ageS(pos.timestamp) < cfg.staleSec;
+
+// ── GPS-Überwachung: Position verloren, Positionssprung (Störung/Spoofing), schlechte Genauigkeit ──
+const gnss = (skN && skN.data && skN.data.gnss) || {};
+const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop: null, sats: null, jumpM: null };
+{
+    const hd = leaf(gnss.horizontalDilution), sa = leaf(gnss.satellites);
+    if (hd && isNum(hd.value) && ageS(hd.timestamp) < 60) gps.hdop = Math.round(hd.value * 10) / 10;
+    if (sa && isNum(sa.value) && ageS(sa.timestamp) < 60) gps.sats = sa.value;
+    const last = context.get('gpsLast');                    // letzte Position {lat, lon, t}
+    const seen = context.get('gpsSeen') || 0;               // letzte gültige Position (für „verloren“ nur nach vorherigem Empfang)
+    if (pos && pos.value && isNum(pos.value.latitude)) {
+        const t = new Date(pos.timestamp).getTime();
+        if (!last || t > last.t) {
+            if (last && t - last.t < 120000) {
+                const d = haversine(last.lat, last.lon, pos.value.latitude, pos.value.longitude);
+                const sogL = leaf(skN.data.speedOverGround);
+                const sogKn = sogL && isNum(sogL.value) ? sogL.value * 1.943844 : 0;
+                // mehr als 300 m und schneller als 2 × SOG + 15 kn → Sprung (kein Segelboot fährt so)
+                const maxM = ((2 * sogKn + 15) / 1.943844) * ((t - last.t) / 1000);
+                if (d > 300 && d > maxM) context.set('gpsJump', { at: now, m: Math.round(d) });
+            }
+            context.set('gpsLast', { lat: pos.value.latitude, lon: pos.value.longitude, t: t });
+        }
+        if (posOk) context.set('gpsSeen', now);
+    }
+    // ZG100 meldet zeitweise 0 Satelliten bei gültigem Fix und gutem HDOP: Fehlwert, nicht werten
+    if (gps.sats === 0 && gps.hdop != null && gps.hdop <= cfg.gpsHdopMax) gps.sats = null;
+    // schlechte Genauigkeit erst melden, wenn sie 30 s anhält (einzelne Ausreißer ignorieren)
+    const poor = (gps.hdop != null && gps.hdop > cfg.gpsHdopMax) || (gps.sats != null && gps.sats < 4);
+    const poorSince = poor ? (context.get('gpsPoorSince') || now) : 0;
+    context.set('gpsPoorSince', poorSince);
+    const poorFor = poor ? now - poorSince : 0;
+    const jump = context.get('gpsJump');
+    const lost = !posOk && seen && now - seen > cfg.gpsLostSec * 1000 && now - seen < 24 * 3600e3;
+    if (lost) {
+        gps.st = 'alarm';
+        if (cfg.gpsAlarmOn) alarms.push({ key: 'gps_lost', text: `GPS POSITION LOST ${Math.round((now - seen) / 60000)} min` });
+    } else if (jump && now - jump.at < 10 * 60000) {           // 10 min anzeigen, dann von selbst weg
+        gps.st = 'alarm'; gps.jumpM = jump.m;
+        if (cfg.gpsAlarmOn) alarms.push({ key: 'gps_jump', text: `GPS POSITION JUMP ${jump.m} m - check position (jamming/spoofing?)` });
+    } else if (poorFor >= 30000) {
+        gps.st = 'warn';
+        warns.push(`GPS accuracy poor (HDOP ${gps.hdop != null ? gps.hdop : '?'}, ${gps.sats != null ? gps.sats : '?'} sats)`);
+    }
+}
 
 function haversine(lat1, lon1, lat2, lon2) {
     const R = 6371000, toR = Math.PI / 180;
@@ -883,24 +936,45 @@ const ack = flow.get('ack') || { until: 0, keys: [] };
 // je Alarm eigene Quittierdauer (kUntil), ältere Form { until, keys } weiter verstehen
 const kU = ack.kUntil || {};
 const isAcked = (k) => (kU[k] != null ? now < kU[k] : now < ack.until && ack.keys.indexOf(k) >= 0);
+// Küstenwache + Starlink (chart-proxy auf dem Pi): Korridor-Alarm mit Ton, sonst Warnungen ohne Ton
+const LEE_TXT = 'Lee shore at anchor - strong wind onto nearby coast';
+const ANCHOR_CIRC_TXT = 'Anchor circle reaches close to shore';
+const STARLINK_TXT = 'Starlink Ocean Mode still on? Switch back in Starlink app';   // gleich wie im chart-proxy (Quittung)
+const cwc = flow.get('coastw');
+const cwd = cwc && now - cwc.t < 60000 ? cwc.data : null;
+if (cwd) {
+    const c = cwd.corridor;
+    const shallow = c && c.kind === 'shallow';
+    if (c && c.level === 'alarm') alarms.push({ key: 'coast', text: `${shallow ? 'SHALLOW WATER' : 'LAND'} AHEAD in ${Math.max(0, Math.round(c.min))} min (${(c.m / 1852).toFixed(1)} nm)` });
+    else if (c && c.level === 'warn') warns.push(`${shallow ? 'Shallow water' : 'Land'} ahead in ${Math.round(c.min)} min`);
+    if (cwd.lee) warns.push(LEE_TXT);
+    if (cwd.anchorCirc) warns.push(ANCHOR_CIRC_TXT);
+    if (cwd.drift) warns.push(`Drifting toward ${cwd.drift.kind === 'shallow' ? 'shallows' : 'land'} - ${Math.round(cwd.drift.min)} min`);
+    if (cwd.starlink && cwd.starlink.warn) warns.push(STARLINK_TXT);
+}
+
 const blink = alarms.some((a) => !isAcked(a.key));
 
-// Auto-Nachtmodus: schaltet bei Sonnenuntergang/-aufgang um; manuelles Umschalten am Display gilt bis zum nächsten Wechsel
+// Auto-Modus: day Sonnenaufgang–Sonnenuntergang, dusk je 35 min davor/danach, sonst night;
+// manuelles Umschalten am Display gilt bis zum nächsten Phasenwechsel
 const tdy = weather.today;
-if (cfg.nightAuto && tdy && /^\d\d:\d\d$/.test(tdy.sr) && /^\d\d:\d\d$/.test(tdy.ss)) {
-    const hmNow = new Date(now).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    const dark = hmNow < tdy.sr || hmNow >= tdy.ss;
-    if (flow.get('night_dark') !== dark) {
-        flow.set('night_dark', dark);
-        cfg.night = dark;
+if (cfg.modeAuto && tdy && /^\d\d:\d\d$/.test(tdy.sr) && /^\d\d:\d\d$/.test(tdy.ss)) {
+    const hm = (s) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+    const m = hm(new Date(now).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+    const sr = hm(tdy.sr), ss = hm(tdy.ss);
+    const phase = m >= sr && m < ss ? 'day' : (m >= ss && m < ss + 35) || (m >= sr - 35 && m < sr) ? 'dusk' : 'night';
+    if (flow.get('mode_phase') !== phase) {
+        flow.set('mode_phase', phase);
+        cfg.mode = phase;
         const fc = flow.get('cfg') || {};
-        fc.night = dark; flow.set('cfg', fc);
+        fc.mode = phase; flow.set('cfg', fc);
     }
-} else flow.set('night_dark', undefined);
+} else flow.set('mode_phase', undefined);
+const mode = ['day', 'dusk', 'night'].indexOf(cfg.mode) >= 0 ? cfg.mode : 'dusk';
 
 // Quittierbare Warnungen (z. B. Tagestank-Elektronik ausgeschaltet): nach dem Quittieren bleibt die Warnung weg,
 // bis ihre Ursache verschwindet — erst dann gilt sie bei erneutem Auftreten wieder.
-const WARN_ACKABLE = ['No day tank data'];
+const WARN_ACKABLE = ['No day tank data', LEE_TXT, ANCHOR_CIRC_TXT, STARLINK_TXT];
 const wAck = (flow.get('warn_ack') || []).filter((w) => warns.indexOf(w) >= 0);
 flow.set('warn_ack', wAck);
 const warnsShown = warns.filter((w) => wAck.indexOf(w) < 0);
@@ -915,14 +989,15 @@ const state = {
     utc: new Date(now).toISOString().slice(11, 16),
     status: alarms.length ? 'alarm' : (warnsShown.length ? 'warn' : 'ok'),
     blink: blink,
-    night: !!cfg.night,
-    bri: cfg.night ? cfg.briNight : cfg.briDay,
+    mode: mode,
+    night: mode === 'night',   // alte Firmware
     // Ton am Display: 'full' = Piepen im Blinktakt, 'short' = kurzer Pieps alle 2 s, 'off'
-    beep: !blink || !cfg.soundOn ? 'off' : (cfg.night ? cfg.soundNight : 'full'),
+    beep: !blink || !cfg.soundOn ? 'off' : (mode === 'night' ? cfg.soundNight : 'full'),
     acked: alarms.length > 0 && !blink,
     msg: alarms.length ? alarms.map((a) => a.text).join('  |  ') : warnsShown.join('  |  '),
     wack: !alarms.length && warnKeys.length > 0,   // Display zeigt dann "ACKNOWLEDGE" für die Warnung
     warnKeys: alarms.length ? [] : warnKeys,
+    wackd: wAck,   // quittierte Warnungen (chart-proxy quittiert damit die Starlink-Erinnerung)
     batt: batt,
     energy: energy,
     weather: weather,
@@ -937,6 +1012,7 @@ const state = {
     baro: baro,
     anchor: anchor,
     mob: mob,
+    gps: gps,
     marks: flow.get('mark') || [],
     alarmKeys: alarms.map((a) => a.key),
     ackedKeys: alarms.filter((a) => isAcked(a.key)).map((a) => a.key),

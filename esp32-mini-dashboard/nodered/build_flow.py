@@ -190,13 +190,13 @@ fn('SK Abo', """\
 // (Neu-)Abonnieren, wenn seit 10 s kein Delta kam — z. B. nach Start oder Verbindungsabbruch.
 // Erst alles abbestellen, damit keine doppelten Abos entstehen.
 const last = flow.get('sk_ws_last') || 0;
-const VER = 5;   // bei Änderung der Abo-Liste hochzählen → wird sofort neu abonniert
+const VER = 6;   // bei Änderung der Abo-Liste hochzählen → wird sofort neu abonniert
 if (Date.now() - last < 10000 && flow.get('sk_ws_ver') === VER) return null;
 flow.set('sk_ws_ver', VER);
 const PATHS = ['electrical.batteries.*', 'environment.wind.*', 'navigation.position', 'navigation.headingTrue',
     'navigation.headingMagnetic', 'navigation.speedOverGround', 'navigation.speedThroughWater', 'tanks.*',
     'environment.outside.pressure', 'propulsion.*', 'environment.depth.*', 'rigging.*', 'environment.water.temperature',
-    'navigation.courseOverGroundTrue'];
+    'navigation.courseOverGroundTrue', 'navigation.gnss.horizontalDilution', 'navigation.gnss.satellites'];
 const AIS = ['navigation.position', 'navigation.courseOverGroundTrue', 'navigation.speedOverGround', 'navigation.headingTrue',
     'navigation.state', 'navigation.destination.commonName', 'design.length', 'design.beam', 'design.aisShipType',
     'communication.callsignVhf', 'name', 'mmsi', ''];
@@ -433,7 +433,13 @@ inject('Config laden (Start)', 160, 340, 'Config lesen', '', [], once_delay=0.5)
 add('Config lesen', 'file in', 380, 340, [['Config übernehmen']], filename=CFG_FILE,
     filenameType='str', format='utf8', chunk=False, sendError=False, encoding='none', allProps=False)
 fn('Config übernehmen', """\
-try { flow.set('cfg', JSON.parse(msg.payload)); node.status({ fill: 'green', text: 'geladen' }); }
+try {
+    const c = JSON.parse(msg.payload);
+    // Migration night/nightAuto → mode/modeAuto (2026-12)
+    if (c.mode === undefined) c.mode = c.night ? 'night' : 'dusk';
+    if (c.modeAuto === undefined) c.modeAuto = !!c.nightAuto;
+    delete c.night; delete c.nightAuto; delete c.briDay; delete c.briNight;
+    flow.set('cfg', c); node.status({ fill: 'green', text: 'geladen' }); }
 catch (e) { node.status({ fill: 'yellow', text: 'Defaults' }); }
 return null;""", 600, 340)
 
@@ -445,6 +451,15 @@ add('Wachplan GET', 'http request', 360, 1740, [['Wachplan speichern']], method=
 fn('Wachplan speichern', """\
 if (msg.statusCode === 200 && msg.payload && typeof msg.payload === 'object') flow.set('watchplan', { data: msg.payload, t: Date.now() });
 return null;""", 560, 1740)
+
+# ── Küstenwache + Starlink-Erinnerung (nur lesend; gerechnet und eingestellt im chart-proxy auf dem Pi) ──
+inject('Küstenwache-Poll', 150, 1780, 'Küstenwache GET', 10, [str_prop('topic', 'coastw')])
+add('Küstenwache GET', 'http request', 360, 1780, [['Küstenwache speichern']], method='GET', ret='obj',
+    paytoqs='ignore', url='http://127.0.0.1:8091/tiles/api/coastwatch', tls='', persist=False, proxy='', insecureHTTPParser=False,
+    authType='', senderr=False, headers=[], requestTimeout=3000)
+fn('Küstenwache speichern', """\
+if (msg.statusCode === 200 && msg.payload && typeof msg.payload === 'object') flow.set('coastw', { data: msg.payload, t: Date.now() });
+return null;""", 560, 1780)
 
 # ── Vesper Cortex (nur lesend, über den Pi-Dienst cortex-bridge) ─────────────
 inject('Cortex-Poll', 150, 1700, 'Cortex GET', 2, [str_prop('topic', 'cortex')])
@@ -465,15 +480,16 @@ const DEF = { windAlarmOn: true, windAlarmKn: 25, windHystKn: 2, windSource: 'au
     sailStyle: 'tacho', sailCloseFrom: 30, sailCloseTo: 50, sosPob: 2, sosDesc: 'sailing trimaran, 14 metres',
     bwSwap: false, bwWarnPct: 75, bwHighPct: 90, fuelWarnPct: 20, fuelLowPct: 10,
     dayInstance: 'auto', dayAlarmOn: true, dayWarnPct: 30, dayLowPct: 15, dayHystPct: 3,
+    gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5,
     rigAlarmOn: true, rigWarnT: 3.2, rigAlarmT: 4.2, rigHystT: 0.1, rigScaleT: 5,
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
     engMaxRpm: 3000, engRedRpm: 2500, engGreenFrom: 1800, engGreenTo: 2200, fuelInstance: 'auto', fuelUseSensor: true, fuelCurve: '800:0.8,1000:1.2,1500:2.2,2000:3.8,2500:6.2,3000:9.5',
-    planLph: 4, planSog: 5.5, svcInt: 200, svcAt: 0, briDay: 100, briNight: 60,
-    anchorAlarmOn: true, anchorLocalFallback: true, stormAlarmOn: true, ackMinutes: 5, staleSec: 30, testUntil: 0, night: false, nightAuto: false,
+    planLph: 4, planSog: 5.5, svcInt: 200, svcAt: 0,
+    anchorAlarmOn: true, anchorLocalFallback: true, stormAlarmOn: true, ackMinutes: 5, staleSec: 30, testUntil: 0, mode: 'dusk', modeAuto: false,
     soundOn: true, soundNight: 'short', radarSel: 'A' };
 const RANGE = { windWinMin: [1, 360], windAlarmKn: [5, 80], windHystKn: [0, 10], windAvgSec: [2, 120], battLowSoc: [5, 95],
-    battHystSoc: [0, 20], battLowVolt: [0, 60], waterLowPct: [0, 95], waterHystPct: [0, 20], baroLowHpa: [900, 1050], baroHystHpa: [0, 10], baroWinMin: [1, 360], sosPob: [1, 30], aisCruiseNm: [0.05, 5], aisOffshoreNm: [0.2, 10], aisTcpaMin: [1, 120], aisRangeNm: [0.25, 24], sailCloseFrom: [0, 90], sailCloseTo: [0, 120], bwWarnPct: [10, 100], bwHighPct: [10, 100], fuelWarnPct: [0, 90], fuelLowPct: [0, 90], dayWarnPct: [0, 95], dayLowPct: [0, 95], dayHystPct: [0, 20], rigWarnT: [0.5, 20], rigAlarmT: [0.5, 25], rigHystT: [0, 2], rigScaleT: [1, 30], engTempWarnC: [40, 130], engTempAlarmC: [40, 130], engTempHystC: [0, 10], engMaxRpm: [1000, 6000], engRedRpm: [500, 6000], engGreenFrom: [0, 6000], engGreenTo: [0, 6000], ackMinutes: [1, 120], staleSec: [5, 300], planLph: [0.5, 50], planSog: [1, 20], svcInt: [10, 2000], svcAt: [0, 100000], briDay: [10, 100], briNight: [10, 100] };
-const BOOL = ['night', 'nightAuto', 'soundOn', 'baroAlarmOn', 'rigAlarmOn', 'bwSwap', 'engTempAlarmOn', 'fuelUseSensor', 'windAlarmOn', 'battAlarmOn', 'waterAlarmOn', 'anchorAlarmOn', 'anchorLocalFallback', 'stormAlarmOn', 'dayAlarmOn'];
+    battHystSoc: [0, 20], battLowVolt: [0, 60], waterLowPct: [0, 95], waterHystPct: [0, 20], baroLowHpa: [900, 1050], baroHystHpa: [0, 10], baroWinMin: [1, 360], sosPob: [1, 30], aisCruiseNm: [0.05, 5], aisOffshoreNm: [0.2, 10], aisTcpaMin: [1, 120], aisRangeNm: [0.25, 24], sailCloseFrom: [0, 90], sailCloseTo: [0, 120], bwWarnPct: [10, 100], bwHighPct: [10, 100], fuelWarnPct: [0, 90], fuelLowPct: [0, 90], dayWarnPct: [0, 95], dayLowPct: [0, 95], dayHystPct: [0, 20], rigWarnT: [0.5, 20], rigAlarmT: [0.5, 25], rigHystT: [0, 2], rigScaleT: [1, 30], gpsLostSec: [10, 600], gpsHdopMax: [1, 20], engTempWarnC: [40, 130], engTempAlarmC: [40, 130], engTempHystC: [0, 10], engMaxRpm: [1000, 6000], engRedRpm: [500, 6000], engGreenFrom: [0, 6000], engGreenTo: [0, 6000], ackMinutes: [1, 120], staleSec: [5, 300], planLph: [0.5, 50], planSog: [1, 20], svcInt: [10, 2000], svcAt: [0, 100000] };
+const BOOL = ['modeAuto', 'soundOn', 'baroAlarmOn', 'rigAlarmOn', 'gpsAlarmOn', 'bwSwap', 'engTempAlarmOn', 'fuelUseSensor', 'windAlarmOn', 'battAlarmOn', 'waterAlarmOn', 'anchorAlarmOn', 'anchorLocalFallback', 'stormAlarmOn', 'dayAlarmOn'];
 const cfg = Object.assign({}, DEF, flow.get('cfg') || {});
 
 if (msg.req.method === 'POST') {
@@ -487,6 +503,12 @@ if (msg.req.method === 'POST') {
         cfg[k] = v;
     }
     for (const k of BOOL) if (b[k] !== undefined) cfg[k] = !!b[k];
+    // Displays senden {mode} oder (alte Firmware) {night}
+    if (b.mode !== undefined) {
+        if (['day', 'dusk', 'night'].indexOf(b.mode) < 0) { msg.statusCode = 400; msg.payload = { error: 'mode must be day, dusk or night' }; return [msg, null]; }
+        cfg.mode = b.mode;
+    } else if (b.night !== undefined) cfg.mode = b.night ? 'night' : 'dusk';
+    delete cfg.night; delete cfg.nightAuto; delete cfg.briDay; delete cfg.briNight;
     if (['auto', 'true', 'apparent'].indexOf(b.windSource) >= 0) cfg.windSource = b.windSource;
     if (['full', 'short', 'off'].indexOf(b.soundNight) >= 0) cfg.soundNight = b.soundNight;
     if (['tacho', 'classic'].indexOf(b.sailStyle) >= 0) cfg.sailStyle = b.sailStyle;
@@ -532,7 +554,7 @@ try { flow.set('wifi', JSON.parse(msg.payload)); node.status({ fill: 'green', te
 catch (e) { node.status({ fill: 'yellow', text: 'leer' }); }
 return null;""", 600, 480)
 WIFI_FN = """\
-const DEVS = { mini: 'Mini Dash (7")', cabin: 'Cabin Watch (3.5")' };
+const DEVS = { mini: 'Mini Dash (7")', mini7b: 'Mini Dash 7B (7" 1024x600)', cabin: 'Cabin Watch (3.5")' };
 const all = flow.get('wifi') || {};
 const stat = flow.get('wifi_status') || {};
 const ipok = (s) => /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(s || '') && s.split('.').every((x) => +x <= 255);
@@ -617,7 +639,7 @@ return null;""", 600, 600)
 http_in('POST fw', '/esp-dash/api/fw', 'post', 150, 640, 'FW API')
 fn('FW API', """\
 // {dev, ver, size, sha256} = neue Firmware (build.sh) · {dev, auto} = Auto-Update an/aus · {dev, force:true} = jetzt aktualisieren
-const DEVS = ['mini', 'cabin'];
+const DEVS = ['mini', 'mini7b', 'cabin'];
 const b = msg.payload || {}, dev = b.dev;
 const bad = (e) => { msg.statusCode = 400; msg.payload = { error: e }; return [msg, null]; };
 if (!DEVS.includes(dev)) return bad('unknown device');
@@ -642,7 +664,7 @@ add('FW schreiben', 'file', 610, 680, filename=FW_FILE, filenameType='str',
     appendNewline=False, createDir=True, overwriteFile='true', encoding='utf8')
 http_in('GET fw bin', '/esp-dash/api/fw/:file', 'get', 150, 720, 'FW Datei')
 fn('FW Datei', f"""\
-const m = /^(mini|cabin)\\.bin$/.exec(msg.req.params.file || '');
+const m = /^(mini|mini7b|cabin)\\.bin$/.exec(msg.req.params.file || '');
 const f = m && (flow.get('fw') || {{}})[m[1]];
 if (!f || !f.ver) {{ msg.statusCode = 404; msg.payload = 'no firmware'; return [null, msg]; }}
 msg.filename = '{FW_DIR}/' + m[1] + '.bin';
@@ -679,6 +701,9 @@ const d = new Date(s.ts * 1000).toLocaleDateString('en-GB', { timeZone: s.tz || 
 msg.payload = {
     v: 1, ts: s.ts, time: s.time, utc: s.utc, date: d.replace(',', '').toUpperCase(), sr: t.sr || null, ss: t.ss || null,
     status: s.status, blink: s.blink, acked: s.acked, beep: s.beep, keys: s.alarmKeys || [],
+    // Warnungen (nur ohne Alarm): erster Text gekürzt + Anzahl, ASCII für die Display-Schrift
+    warn: s.status === 'warn' ? String(s.msg || '').split('  |  ')[0].replace(/[^\x20-\x7e]/g, '').slice(0, 90) : '',
+    nw: s.status === 'warn' ? String(s.msg || '').split('  |  ').length : 0,
     anc: { st: a.st, act: !!a.act, dist: a.dist, rad: a.rad, depth: m.depth, chain: m.chain, hdg: m.hdg,
            boff: m.boff || null, track: (m.track || []).slice(-60) },
     wind: { st: w.st, kn: w.kn, max: w.max, thr: w.thr, src: w.src || 'AWS', win: w.win, hist: (w.hist || []).slice(-60) },

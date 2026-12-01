@@ -9,6 +9,9 @@
   #wrap{position:absolute;left:50%;top:50%;width:800px;height:480px;transform-origin:center;}
   #scr{position:absolute;inset:0;background:#000;outline:1px solid #222;cursor:pointer;user-select:none}
   #scr.red{background:#d00000}
+  /* Tagmodus: Schwarz-Layout invertiert (weißer Grund, schwarze Schrift, helle Rahmen); hue-rotate hält Signalfarben im Farbton,
+     saturate gleicht die Aufhellung aus. shortcut: Filter statt eigener Tag-Regeln; bei Bedarf einzelne .day-Regeln nachziehen */
+  #scr.day{filter:invert(1) hue-rotate(180deg) saturate(1.4)}
   .hdr{position:absolute;left:16px;right:16px;top:10px;height:50px;display:flex;align-items:center;justify-content:space-between}
   .boat{font-size:30px;font-weight:bold;letter-spacing:2px}
   .time{font-size:30px;color:#bbb;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}  /* fest mittig wie am Display */
@@ -54,7 +57,7 @@
   .hbig.aw small{font-size:18px}
   /* Anker aktiv: Wort höher, Distanz darunter, Button unten */
   #ta.act .hbig.aw{top:36px;font-size:38px} #ta.act .hsub{top:80px}
-  .aup{position:absolute;left:16px;right:16px;top:108px;height:34px;border-radius:8px;border:2px solid #888;background:#111;color:#ddd;font:bold 16px "DejaVu Sans",Verdana,sans-serif;letter-spacing:2px;cursor:pointer;z-index:2}
+  .aup{position:absolute;left:16px;right:16px;top:108px;height:34px;border-radius:8px;border:2px solid #888;background:#343434;color:#ddd;font:bold 16px "DejaVu Sans",Verdana,sans-serif;letter-spacing:2px;cursor:pointer;z-index:2}
   .aup.confirm{background:#ffa000;border-color:#ffa000;color:#000}
   .aup.busy{opacity:.6}
   .aup.err{border-color:#ff3030;color:#ff3030}
@@ -325,7 +328,7 @@
   .sc i{font-style:normal;font-size:12px;color:#888;letter-spacing:2px}
   .sc b{font-size:24px;color:#fff;white-space:nowrap}
   .sc b small{font-size:13px;color:#999;font-weight:normal;margin-left:3px}
-  .sc.tl{left:26px;top:84px} .sc.bl{left:26px;top:338px} .sc.tr{left:290px;top:84px;align-items:flex-end;width:84px} .sc.br{left:290px;top:338px;align-items:flex-end;width:84px}
+  .sc.tl{left:26px;top:84px} .sc.bl{left:26px;top:338px} .sc.tr{right:auto;left:254px;top:84px;align-items:flex-end;width:120px} .sc.br{left:254px;top:338px;align-items:flex-end;width:120px}
   .sc i em{font-style:normal;color:#ffa000;margin-left:4px;letter-spacing:0} .night .sc i em{color:#800000}
   .awv{position:absolute;left:16px;top:44px;font-size:72px;font-weight:bold;line-height:1;z-index:1}
   .awv small{font-size:26px;font-weight:normal;color:#999;margin-left:6px}
@@ -336,13 +339,13 @@
   .w-tick{stroke:#666;stroke-width:1.5} .w-maj{stroke:#eee;stroke-width:3} .w-num{fill:#ccc;font-size:17px;font-weight:bold;text-anchor:middle;dominant-baseline:middle}
   .w-port{stroke:#e00000} .w-stbd{stroke:#00c853} .w-boat{fill:#1c1c1c;stroke:#666;stroke-width:1.5}
   .w-ndl-p{fill:#ff3b30} .w-ndl-s{fill:#00e060} .w-hub{fill:#222;stroke:#bbb;stroke-width:2}
-  .w-tw{fill:none;stroke:#4fc3f7;stroke-width:2.5} .w-twl{fill:#4fc3f7;font-size:12px;font-weight:bold;text-anchor:middle}
+  .w-tw{fill:#4fc3f7;stroke:#4fc3f7;stroke-width:1.5;stroke-linejoin:round} .w-twl{fill:#4fc3f7;font-size:12px;font-weight:bold;text-anchor:middle}
   .w-lbl{fill:#888;font-size:13px;letter-spacing:3px;text-anchor:middle} .w-val{fill:#fff;font-size:40px;font-weight:bold;text-anchor:middle}
   .w-awa{fill:#ddd;font-size:20px;font-weight:bold;text-anchor:middle}
   .night .w-tick{stroke:#500000} .night .w-maj{stroke:#a00000} .night .w-num,.night .w-awa{fill:#900000} .night .w-port{stroke:#c00000} .night .w-stbd{stroke:#600000}
   .night .w-boat{fill:#100000;stroke:#500000} .night .w-ndl-p,.night .w-ndl-s{fill:#e00000} .night .w-hub{fill:#100000;stroke:#900000}
-  .night .w-tw{stroke:#900000} .night .w-twl{fill:#900000} .night .w-lbl{fill:#700000} .night .w-val{fill:#c00000} .night .w-bez{stroke:#300000} .night #wface stop{stop-color:#000 !important}
-  .red .w-tick,.red .w-maj,.red .w-port,.red .w-stbd,.red .w-tw,.red .w-bez,.red .w-boat{stroke:#fff} .red .w-num,.red .w-awa,.red .w-val,.red .w-lbl,.red .w-twl,.red .w-ndl-p,.red .w-ndl-s{fill:#fff}
+  .night .w-tw{stroke:#900000;fill:#900000} .night .w-twl{fill:#900000} .night .w-lbl{fill:#700000} .night .w-val{fill:#c00000} .night .w-bez{stroke:#300000} .night #wface stop{stop-color:#000 !important}
+  .red .w-tick,.red .w-maj,.red .w-port,.red .w-stbd,.red .w-tw,.red .w-bez,.red .w-boat{stroke:#fff} .red .w-num,.red .w-awa,.red .w-val,.red .w-lbl,.red .w-twl,.red .w-tw,.red .w-ndl-p,.red .w-ndl-s{fill:#fff}
   .red .w-boat,.red .w-hub{fill:none} .red #wface stop{stop-color:transparent !important} .red .rt .rv,.red .rt .rs,.red .rt .rst,.red .rt .rl{color:#fff}
   .night .rt .rv small,.night .rt .rs{color:#800000} .night .rt .rb{background:#100000}
   /* ── Screen 5: Anker (wie Anchor-Seite der Pro App) ── */
@@ -375,7 +378,7 @@
   .abtns{position:absolute;left:0;right:0;top:252px;height:56px;display:flex;gap:8px}
   .abtns button{flex:1;border-radius:10px;border:2px solid #777;background:#111;color:#fff;font:bold 15px "DejaVu Sans",sans-serif;letter-spacing:1px;cursor:pointer;padding:0}
   .abtns button.pri{border-color:#00b050;color:#00e060}
-  .abtns button.dan{border-color:#ff3030;color:#ff5050}
+  .abtns button.dan{border-color:#ff3030;color:#ff5050;background:#343434;flex:2}
   .abtns button.confirm{background:#ffa000;border-color:#ffa000;color:#000}
   .abtns button.busy{opacity:.5}
   .amsg{position:absolute;right:0;top:-22px;font-size:13px;color:#ffa000}
@@ -406,7 +409,7 @@
   .logo{position:absolute;left:200px;top:15px;width:84px;height:18px;fill:#fff} .logo svg{display:block;width:84px;height:18px}
   .pbar{position:absolute;left:296px;top:14px;width:2px;height:20px;background:#d7262d}
   .pname{position:absolute;left:308px;top:16px;font-size:13px;letter-spacing:2px;color:#9a9a9a}
-  .time{top:9px;left:505px;font-size:24px;font-weight:bold;color:#fff} .utc{font-size:12px;font-weight:normal;color:#7a7a7a;margin-left:8px}
+  .time{top:9px;left:505px;font-size:24px;font-weight:bold;color:#fff} .utc{font-size:17px;font-weight:normal;color:#7a7a7a;margin-left:8px}
   .stat{flex-direction:row-reverse;gap:10px;font-size:14px;letter-spacing:1px;cursor:pointer}
   .dot{width:18px;height:18px;border-radius:0} .dot.ok{background:#22c55e;box-shadow:none} .dot.warn{background:#e8a317} .dot.alarm{background:#d7262d}
   .tile{border:1px solid #2a2a2a;border-radius:0}
@@ -434,8 +437,8 @@
   .seg i.warn{background:#e8a317} .seg i.high{background:#d7262d}
   #tw .big{top:122px;font-size:104px} #tw .s3{top:246px;font-size:13px;letter-spacing:1px;color:#7a7a7a}
   .wfoot{position:absolute;left:14px;right:14px;bottom:12px;display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:1px;color:#9a9a9a;z-index:1}
-  .wfoot b{font-size:18px;margin-left:6px} #wmax b{color:#e8a317}
-  .wfoot .wtmp{position:static;font-size:18px;gap:6px;color:#fff} .wfoot .wtmp svg{width:20px;height:20px;color:#4fc3f7}
+  .wfoot b{font-size:18px;margin-left:6px} #wmax{position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px} #wmax span{display:flex;align-items:center;gap:6px} #wmax b{color:#e8a317;font-size:24px;margin:0} #wmax svg{width:20px;height:20px;color:#fff;transition:transform .5s}
+  .wfoot .wtmp{position:static;font-size:18px;gap:6px;color:#fff;margin-left:auto} .night #wmax svg{color:#c00000} .wfoot .wtmp svg{width:20px;height:20px;color:#4fc3f7}
   .pvw{top:34px}
   .nx{position:absolute;left:12px;right:12px;top:158px;height:56px;display:flex;gap:6px;z-index:1}
   .nx div{flex:1;border:1px solid #2a2a2a;background:#000;text-align:center;font-size:10px;letter-spacing:1px;color:#9a9a9a;padding-top:3px}
@@ -470,7 +473,7 @@
   .frow{position:absolute;left:16px;right:16px;display:flex;align-items:baseline;gap:8px;font-size:12px;letter-spacing:1px;color:#9a9a9a;white-space:nowrap}
   .frow b{margin-left:auto;font-size:22px;color:#fff} .frow small{width:46px;text-align:right;font-size:13px;color:#9a9a9a} .frow .day{color:#e8a317}
   .night .frow,.night .frow small{color:#800000} .night .frow b,.night .frow .day{color:#c00000} .night #e-dbar{background:#a00000 !important}
-  .sc.tl,.sc.tr{top:66px} .sc.bl,.sc.br{top:400px} .sc i{color:#9a9a9a;letter-spacing:1.5px} .sc b{font-size:28px}
+  .sc.tl,.sc.tr{top:64px} .sc.bl,.sc.br{top:382px} .sc i{color:#9a9a9a;letter-spacing:1.5px;font-size:17px} .sc b{font-size:40px} .sc b small{font-size:18px;margin-left:1px}
   .rt{height:144px} .rt .rv{top:36px;font-size:40px} .rt .rb{top:96px;border-radius:0} .rt .rs{top:112px}
   .amap{top:56px;height:392px;border-radius:0;border:1px solid #2a2a2a} #amap,#aisr{background:#000}
   .apanel{top:56px;height:392px} .ahead,.aisinfo{border-radius:0;border:1px solid #2a2a2a} .acells div{border-radius:0}
@@ -500,7 +503,7 @@
   <div id="offscr"><div class="ob"></div><div class="oc"><div class="ot" id="off-t">--:--</div><div class="od" id="off-d"></div><div class="ou" id="off-u"></div></div></div>
   <div class="hdr">
     <div></div>
-    <button id="nbtn" aria-label="Night mode"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg></button>
+    <button id="nbtn" aria-label="Display mode"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg></button>
     <button id="sosbtn" aria-label="Emergency VHF"><svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="5"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ff3030" stroke-width="5" stroke-dasharray="6.28 6.28" transform="rotate(-22.5 12 12)"/></svg></button>
     <button id="offbtn" aria-label="Display off"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7.05 6.6a7.5 7.5 0 1 0 9.9 0"/><line x1="12" y1="2.8" x2="12" y2="11"/></svg></button>
     <a id="gbtn" href="/esp-dash/settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24"><g fill="currentColor"><rect x="10.5" y="1.5" width="3" height="5" rx="1"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(45 12 12)"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(90 12 12)"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(135 12 12)"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(180 12 12)"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(225 12 12)"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(270 12 12)"/><rect x="10.5" y="1.5" width="3" height="5" rx="1" transform="rotate(315 12 12)"/></g><circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="3"/></svg></a>
@@ -534,7 +537,7 @@
     <div class="httl">ANCHOR</div><div class="hthr" id="acloud"></div>
     <div class="hbig aw" id="ast">--</div>
     <div class="hsub" id="adist"></div>
-    <button class="aup" id="aup" style="display:none">ANCHOR UP</button>
+    <button class="aup" id="aup" style="display:none">LIFT ANCHOR NOW</button>
   </div>
   <div class="tile t3 half h2" id="tp">
     <svg class="bchart" id="bchart" viewBox="0 0 266 220" preserveAspectRatio="none"><path class="ca" id="barea"/><path class="cl" id="bline"/><path class="cthr" id="pthrl"/></svg>
@@ -801,8 +804,7 @@ function render() {
   // quittiert: rot → orange, bis der Zustand weg ist (ein neuer Alarm blinkt wieder rot)
   var ackd = !!(s && status === 'alarm' && s.acked && !blink);
   if (ackd) status = 'warn';
-  $('scr').className = s && s.night ? 'night' : '';
-  $('scr').style.filter = s && s.bri < 100 ? 'brightness(' + s.bri / 100 + ')' : '';
+  $('scr').className = s && s.night ? 'night' : s && s.mode === 'day' ? 'day' : '';
   $('frame').className = blink && phase ? 'on' : '';
   $('dot').className = 'dot ' + status;
   $('stxt').textContent = !s ? 'OFFLINE' : ackd ? 'ACKNOWLEDGED' : status === 'ok' ? 'ALL OK' : status === 'alarm' ? 'ALARM' : 'WARNING';
@@ -830,7 +832,7 @@ function render() {
   $('wkn').textContent = fmt(w.kn, 1);
   $('wkn').className = 'big ' + cls(w.st);
   $('wsrc').textContent = w.src || 'WIND';
-  $('wmax').innerHTML = "MAX 10' <b>" + fmt(w.max, 1) + '</b>';
+  $('wmax').innerHTML = "MAX 10'<span><b>" + fmt(w.max, 1) + '</b>' + (w.tr != null ? '<svg viewBox="-12 -12 24 24" style="transform:rotate(' + (-Math.max(-1, Math.min(1, w.tr / 3)) * 60) + 'deg)"><path d="M-10 0H2" stroke="currentColor" stroke-width="3"/><path d="M11 0L1 -6V6Z" fill="currentColor"/></svg>' : '') + '</span>';
   $('wthr').textContent = 'ALARM ' + fmt(w.thr) + ' KN' + (w.win ? '  ·  ' + winLabel(w.win).toUpperCase() : '');
   thrLine('wthrl', drawChart('warea', 'wline', w.hist || [], 267, 408, 120, 400, true), w.thr, 267);
 
@@ -880,7 +882,7 @@ function renderAup(show) {
   if (!show && aupState !== 'busy') { aupState = 'idle'; }
   b.style.display = show || aupState === 'busy' ? '' : 'none';
   b.className = 'aup' + (aupState === 'confirm' ? ' confirm' : aupState === 'busy' ? ' busy' : aupState === 'err' ? ' err' : '');
-  b.textContent = aupState === 'confirm' ? 'TAP TO CONFIRM' : aupState === 'busy' ? 'SENDING ...' : aupState === 'err' ? 'FAILED - RETRY' : 'ANCHOR UP';
+  b.textContent = aupState === 'confirm' ? 'TAP TO CONFIRM' : aupState === 'busy' ? 'SENDING ...' : aupState === 'err' ? 'FAILED - RETRY' : 'LIFT ANCHOR NOW';
 }
 function aupSet(st, ms) {
   aupState = st; clearTimeout(aupTimer);
@@ -1137,7 +1139,7 @@ function renderAnchorPage(s) {
   [].forEach.call(document.querySelectorAll('.arow button'), function (b) { b.disabled = !!aBusy || (act && al && b.dataset.k !== 'rad'); });
   // Aktionsknöpfe
   var btns = [];
-  if (act) { btns.push(['up', 'ANCHOR UP', 'dan', true]); if (al) btns.push(['mute', m.muted ? 'MUTED' : 'MUTE', '', false]); }
+  if (act) { btns.push(['up', 'LIFT ANCHOR NOW', 'dan', true]); if (al) btns.push(['mute', m.muted ? 'MUTED' : 'MUTE', '', false]); }
   else { btns.push(['drop_now', 'DROP NOW', 'pri', true]); btns.push(['set', 'SET', 'pri', true]); if (m.lat != null) btns.push(['restore', 'RESTORE', '', true]); }
   var h = btns.map(function (b) {
     var c = aConfirm === b[0], busy = aBusy === b[0];
@@ -1210,7 +1212,7 @@ function renderWindDial(awa, sog, twa, cf, ct) {
   // Boot in der Mitte
   g += '<path class="w-boat" d="M' + cx + ' ' + (cy - 36) + ' C' + (cx + 13) + ' ' + (cy - 20) + ' ' + (cx + 14) + ' ' + (cy + 8) + ' ' + (cx + 10) + ' ' + (cy + 30) +
        ' L' + (cx - 10) + ' ' + (cy + 30) + ' C' + (cx - 14) + ' ' + (cy + 8) + ' ' + (cx - 13) + ' ' + (cy - 20) + ' ' + cx + ' ' + (cy - 36) + ' Z"/>';
-  // wahrer Wind: hohles Dreieck außen
+  // wahrer Wind: gefülltes Dreieck außen
   if (twa != null) {
     var tp = polar(cx, cy, R - 30, A(twa)), tl = polar(cx, cy, R - 4, A(twa - 5)), tr = polar(cx, cy, R - 4, A(twa + 5)), tt = polar(cx, cy, R - 46, A(twa));
     g += '<polygon class="w-tw" points="' + [tp, tl, tr].map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ') + '"/>';
@@ -1301,7 +1303,7 @@ function renderSail(sl) {
   $('aw-v').innerHTML = (sl.aws != null ? sl.aws.toFixed(1) : '--') + '<small>kn</small>';
   $('aw-win').textContent = sl.win ? winLabel(sl.win) : '';
   $('aw-s').textContent = "Max 10' " + (sl.awsMax != null ? sl.awsMax.toFixed(1) : '--') + ' kn  ·  STW ' + (sl.stw != null ? sl.stw.toFixed(1) : '--') + ' kn';
-  drawChart('awarea', 'awline', sl.awsHist || [], 388, 240, 110, 236, true);
+  drawChart('awarea', 'awline', sl.awsHist || [], 388, 240, 110, 239, true);
   rigTile('rt-p', 'PORT LOAD', rg.port, rg.pst || 'na', rg);
   rigTile('rt-s', 'STBD LOAD', rg.sb, rg.sst || 'na', rg);
 }
@@ -1741,7 +1743,8 @@ $('nbtn').addEventListener('click', function (e) {
   x.open('POST', '/esp-dash/api/config');
   x.setRequestHeader('Content-Type', 'application/json');
   x.onload = function () { setTimeout(poll, 1100); };
-  x.send(JSON.stringify({ night: !S.night }));
+  var m = S.mode || (S.night ? 'night' : 'dusk');
+  x.send(JSON.stringify({ mode: m === 'day' ? 'dusk' : m === 'dusk' ? 'night' : 'day' }));
 });
 
 $('scr').addEventListener('click', function () {

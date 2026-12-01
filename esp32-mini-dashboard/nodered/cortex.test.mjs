@@ -33,3 +33,23 @@ test('SUKI mode ignores Cortex', () => {
 	assert.equal(s.ais.cortex, null);
 	assert.equal(s.ais.alarms, 0);
 });
+
+const coastw = (data) => ({ t: Date.now(), data });
+test('coast watch: corridor alarm with sound key, warnings without, Starlink warning ackable', () => {
+	let s = run({ cfg: {}, coastw: coastw({ corridor: { level: 'alarm', kind: 'land', min: 4.2, m: 2400 } }) });
+	assert.ok(s.alarmKeys.includes('coast'));
+	assert.match(s.msg, /LAND AHEAD in 4 min \(1\.3 nm\)/);
+	s = run({ cfg: {}, coastw: coastw({ corridor: { level: 'warn', kind: 'shallow', min: 11.6, m: 6000 }, drift: { min: 25, kind: 'land' } }) });
+	assert.ok(!s.alarmKeys.includes('coast'));
+	assert.match(s.msg, /Shallow water ahead in 12 min/);
+	assert.match(s.msg, /Drifting toward land - 25 min/);
+	const st = run({ cfg: {}, coastw: coastw({ starlink: { warn: 1 }, lee: { m: 300 } }) });
+	assert.ok(st.warnKeys.includes('Starlink Ocean Mode still on? Switch back in Starlink app'));
+	assert.ok(st.warnKeys.includes('Lee shore at anchor - strong wind onto nearby coast'));
+	// am Display quittiert → in wackd (chart-proxy quittiert dann die Starlink-Erinnerung)
+	const acked = run({ cfg: {}, warn_ack: ['Starlink Ocean Mode still on? Switch back in Starlink app'], coastw: coastw({ starlink: { warn: 1 } }) });
+	assert.deepEqual(acked.wackd, ['Starlink Ocean Mode still on? Switch back in Starlink app']);
+	assert.doesNotMatch(acked.msg, /Starlink/);
+	// alte Daten (Pi-Dienst weg) → nichts
+	assert.ok(!run({ cfg: {}, coastw: { t: Date.now() - 120e3, data: { corridor: { level: 'alarm', m: 1, min: 1 } } } }).alarmKeys.includes('coast'));
+});

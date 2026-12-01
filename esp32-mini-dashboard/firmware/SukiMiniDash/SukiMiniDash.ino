@@ -1,4 +1,4 @@
-// SUKI Mini Dashboard — Waveshare ESP32-S3-Touch-LCD-7 (800x480)
+// SUKI Mini Dashboard — Waveshare ESP32-S3-Touch-LCD-7 (800x480) und -7B (1024x600), eine Firmware für beide
 //
 // Reines Anzeige-Gerät: holt jede Sekunde den fertig ausgewerteten State vom
 // Node-RED-Flow "ESP32 Mini Dashboard" (GET {DASH_URL}/state). Schwellwerte,
@@ -17,6 +17,8 @@
 #include "logo_neel.h"
 #include "logo_suki.h"     // SUKI-Seitenansicht für den Off-Screen
 #include "fonts_bold.h"
+#include "fonts_7b_r.h"   // 7B: DejaVu Sans 12/17/25/32/52 px (Breite ≈ alte Bitmap-Schriften ×1,28)
+#include "fonts_7b_b.h"   // 7B: DejaVu Sans Bold 70/90 px
 #include "secrets.h"
 #include "SukiWifi.h"   // WLAN: 2 Netze, DHCP/feste IP, Abgleich mit Node-RED, Einrichtungs-WLAN
 #if __has_include("fw_version.h")
@@ -39,13 +41,16 @@
 #define BUZZER_ACTIVE_HIGH 1
 #endif
 
-static LGFX_Sprite fb;  // zeichnet in den internen Streifenpuffer (bandBuf), Panel über esp_lcd (display.h)
+static Gfx fb;  // zeichnet in logischen 800x480-Koordinaten in den Streifenpuffer (bandBuf), 7B nativ 1024x600 (display.h)
 // große Werte (Wind, Batterie, Uhr …): geglättete DejaVu Sans Bold statt der dünnen Bitmap-DejaVu (fonts_bold.h)
 static lgfx::VLWfont fB56, fB72;   // 40 px wieder dünn (weniger Flash-Lesezugriffe beim Zeichnen)
+static lgfx::VLWfont f7r12, f7r17, f7b23, f7b29, f7b47, f7b70, f7b90;   // 7B: geglättet; 9/12 normal, 18/24/40 fett wie im Simulator (Breite ≈ alte Schrift ×1,28)
 
 
 // ── Farben ──────────────────────────────────────────────────────────────────
 // C_WHITE = Haupttext, C_ONRED = Vordergrund in der roten Blinkphase
+static uint16_t C_INK = 0;   // echtes Schwarz: Text auf farbigen Flächen (Amber-Knöpfe) — C_BLACK ist der Hintergrund und im Tagmodus weiß
+static bool gDay = false;     // weißer Tagmodus aktiv
 static uint16_t C_BLACK, C_RED_BG, C_ONRED, C_WHITE, C_GREEN, C_AMBER, C_RED, C_GREY, C_DIM, C_BORDER, C_BLUE,
     C_ZG, C_ZO, C_ZR,  // Rigg-Balken Zonen
     C_BROWN,           // Schwarzwasser-Tank
@@ -98,7 +103,8 @@ struct DashState {
   bool valid = false;
   char status[8] = "warn";
   bool blink = false, acked = false, night = false;
-  uint8_t bri = 100;   // Helligkeit in % (Backlight kann nur an/aus → Farben werden abgedunkelt)
+  uint8_t mode = 1;    // 0 Tag (weiß), 1 Dämmerung, 2 Nacht — kommt von Node-RED, gilt für alle Anzeigen
+  uint8_t bri = 100;   // Helligkeit in %: lokal je Modus (briLocal), 7B per Backlight, altes 7" per Farbdimmung
   char beep[6] = "off";
   char time[8] = "--:--", date[16] = "";
   char utc[8] = "";
@@ -113,7 +119,7 @@ struct DashState {
   int waterPct = -1, waterL = -1, waterCap = -1, waterThr = -1;
   char windSt[8] = "na";
   char windSrc[6] = "";
-  float windKn = NAN, windMax = NAN;
+  float windKn = NAN, windMax = NAN, windTr = NAN;
   int windThr = -1, windWin = 0, windN = 0;
   float windHist[60];
   char ancSt[8] = "na";
@@ -181,15 +187,27 @@ static AisState AIS, aisR;   // AIS: vom Poll-Task geschrieben / Kopie für das 
 
 struct ChartScale { float mn, mx; int top, bot; bool ok; };   // Skala eines Verlaufsdiagramms (für Schwellen-Linien)
 static void fbShift(int dy);
-// B&G-Stil: alle Rahmen und Flächen eckig (der Radius wird bewusst ignoriert)
-static inline void sqRect(int x, int y, int w, int h, int, uint16_t c) { fb.drawRect(x, y, w, h, c); }
-static inline void sqFill(int x, int y, int w, int h, int, uint16_t c) { fb.fillRect(x, y, w, h, c); }
+// B&G-Stil: Rahmen und Flächen eckig (der übergebene Radius wird ignoriert). Auf dem 7B (1024×600) kleiner
+// Eckradius von 4 px nativ und nur eine Linie: die innere Linie eines Doppelrahmens (1 px eingerückt) entfällt.
+static int sqLast[4] = {-99, -99, 0, 0};
+static inline void sqRect(int x, int y, int w, int h, int r, uint16_t c) {
+  if (!is7B) { fb.drawRect(x, y, w, h, c); return; }
+  bool inner = x == sqLast[0] + 1 && y == sqLast[1] + 1 && w == sqLast[2] - 2 && h == sqLast[3] - 2;
+  sqLast[0] = x; sqLast[1] = y; sqLast[2] = w; sqLast[3] = h;
+  if (inner) return;
+  if (r > 0 && w >= 8 && h >= 8) fb.s.drawRoundRect(fb.X(x), fb.Y(y), fb.W(x, w), fb.H(y, h), 4, c); else fb.drawRect(x, y, w, h, c);
+}
+static inline void sqFill(int x, int y, int w, int h, int r, uint16_t c) {
+  if (is7B && r > 0 && w >= 8 && h >= 8) fb.s.fillRoundRect(fb.X(x), fb.Y(y), fb.W(x, w), fb.H(y, h), 4, c); else fb.fillRect(x, y, w, h, c);
+}
 
 // Weiche, dicke Linie, die den aktuellen Clip-Bereich respektiert. LovyanGFX' drawWideLine setzt intern einen
 // eigenen Clip und danach clearClipRect() — beim Streifen-Rendering schrieb danach alles über den Puffer hinaus.
 static void fbWideLine(float ax, float ay, float bx, float by, float r, uint16_t c) {
+  // in nativen Pixeln rechnen (7B: Endpunkte ×1,28/×1,25), damit die Kantenglättung pixelgenau bleibt
+  ax = fb.XF(ax); bx = fb.XF(bx); ay = fb.YF(ay); by = fb.YF(by); r = fb.YF(r);
   int32_t cx, cy, cw, ch;
-  fb.getClipRect(&cx, &cy, &cw, &ch);
+  fb.s.getClipRect(&cx, &cy, &cw, &ch);
   if (cw <= 0 || ch <= 0) return;
   int x0 = max((int)floorf(fminf(ax, bx) - r - 1), (int)cx), x1 = min((int)ceilf(fmaxf(ax, bx) + r + 1), (int)(cx + cw - 1));
   int y0 = max((int)floorf(fminf(ay, by) - r - 1), (int)cy), y1 = min((int)ceilf(fmaxf(ay, by) + r + 1), (int)(cy + ch - 1));
@@ -202,8 +220,8 @@ static void fbWideLine(float ax, float ay, float bx, float by, float r, uint16_t
       float ex = x - (ax + t * dx), ey = y - (ay + t * dy);
       float a = rr - sqrtf(ex * ex + ey * ey);
       if (a <= 0.02f) continue;
-      if (a >= 0.98f) fb.drawPixel(x, y, c);
-      else fb.fillRectAlpha(x, y, 1, 1, (uint8_t)(a * 255), c);
+      if (a >= 0.98f) fb.s.drawPixel(x, y, c);
+      else fb.s.fillRectAlpha(x, y, 1, 1, (uint8_t)(a * 255), c);
     }
 }
 static SemaphoreHandle_t sMutex;
@@ -211,14 +229,30 @@ static volatile uint32_t lastOkMs = 0;
 #define RX_MAX 16384   // Empfangspuffer für /state im internen RAM
 static volatile uint32_t dataRev = 0;
 static volatile bool ackRequested = false;
-static volatile int8_t nightRequest = -1;  // -1 = nichts, 0/1 = an Node-RED senden
+static volatile int8_t modeRequest = -1;   // -1 = nichts, 0..2 = Modus an Node-RED senden
+static const char* const MODE_NAME[] = {"day", "dusk", "night"};
+// Helligkeit je Modus, nur in diesem Display gespeichert (NVS "bri"); Leiste über die Sonne in der Kopfleiste
+static uint8_t briLocal[3] = {100, 90, 40};
+static uint32_t briOpenMs = 0;            // Leiste sichtbar bis 5 s nach dem letzten Tipp
+static bool briDirty = false;
+static bool briOpen() { return briOpenMs && millis() - briOpenMs < 5000; }
 // Service-Zähler-Dialog (Motor-Screen, Tipp auf HOURS): Stunde mit ▲/▼ wählen, RESET schickt svcAt an Node-RED
 static bool svcDlg = false;
 static int svcVal = 0, svcMax = 0;
 static uint32_t svcDlgMs = 0;
 static volatile int svcRequest = -1;
-static uint32_t localNightMs = 0;          // lokale Vorschau bis Node-RED bestätigt
-static bool localNightVal = false;
+static uint32_t localModeMs = 0;           // lokale Vorschau bis Node-RED bestätigt
+static uint8_t localModeVal = 1;
+static void briSave() {
+  Preferences p; p.begin("bri", false);
+  for (int i = 0; i < 3; i++) p.putUChar(MODE_NAME[i], briLocal[i]);
+  p.end(); briDirty = false;
+}
+static void briLoad() {
+  Preferences p; p.begin("bri", true);
+  for (int i = 0; i < 3; i++) briLocal[i] = constrain(p.getUChar(MODE_NAME[i], briLocal[i]), 10, 100);
+  p.end();
+}
 // ANCHOR UP: 1. Tipp = bestätigen, 2. Tipp innerhalb 4 s = systemweit einholen (Supabase silence_alarm)
 enum { AUP_IDLE, AUP_CONFIRM, AUP_BUSY, AUP_ERR };
 static volatile uint8_t aupState = AUP_IDLE;
@@ -266,11 +300,33 @@ static const uint8_t PAGE_ORDER[] = {1, 2, 3, 4, 5, 6, 9, 7, 10, 8};   // Wisch-
 static const int NPG = sizeof(PAGE_ORDER);
   // unterdrückt Blinken kurz bis zur Bestätigung von Node-RED
 
-// Tag: schwarz/weiß/grün — Nacht: schwarz/rot (Nachtsicht schonen), Alarm blinkt dunkelrot
-static void applyPalette(bool night) {
+// Modi: 0 Tag (weißer Hintergrund, schwarze Schrift), 1 Dämmerung (schwarz/weiß/grün), 2 Nacht (schwarz/rot,
+// Nachtsicht schonen). Alarm blinkt dunkelrot.
+static void applyPalette(uint8_t mode) {
   auto c = [](uint8_t r, uint8_t g, uint8_t b) { return lgfx::color565(r, g, b); };
+  const bool night = mode == 2;
+  gDay = mode == 0;
   C_BLACK = c(0, 0, 0);
-  if (!night) {
+  if (gDay) {
+    C_BLACK = c(255, 255, 255);
+    C_RED_BG = c(208, 0, 0);   C_ONRED = c(255, 255, 255); C_WHITE = c(0, 0, 0);
+    C_GREEN = c(0, 150, 60);   C_AMBER = c(205, 125, 0);   C_RED = c(210, 20, 20);
+    C_GREY = c(80, 80, 80);    C_DIM = c(125, 125, 125);   C_BORDER = c(200, 200, 200);
+    C_BLUE = c(0, 110, 210);
+    C_ZG = c(200, 236, 210);   C_ZO = c(252, 226, 180);    C_ZR = c(250, 205, 205);   C_BROWN = c(121, 85, 72);
+    C_TFACE = c(246, 246, 246); C_TBEZEL = c(170, 170, 170); C_TTRACK = c(224, 224, 224); C_TVAL = c(0, 120, 200);
+    C_TNDL = c(220, 30, 30);   C_TZG = c(0, 160, 70);      C_TPILL = c(236, 236, 236); C_FUELBAR = c(220, 150, 0);
+    C_WSUN = c(240, 170, 0);   C_WCLOUD = c(150, 156, 162); C_WCLOUD2 = c(112, 118, 124);
+    C_WRAIN = c(0, 110, 210);  C_WMOON = c(120, 118, 96);  C_WMDARK = c(226, 226, 226);
+    C_CHFILL = c(232, 232, 232); C_CHLINE = c(150, 150, 150);
+    C_CHFILL_AL = c(250, 215, 215); C_CHLINE_AL = c(200, 60, 60);
+    C_BOX = c(255, 255, 255);  C_BOXON = c(244, 244, 244); C_BOXBRD = c(200, 200, 200);
+    C_BOXBRDC = c(165, 165, 165); C_FLOW = c(0, 0, 0);     C_FLOWOFF = c(222, 222, 222);
+    C_ARROW = c(0, 0, 0);      C_ETXT = c(0, 0, 0);        C_ESUB = c(100, 100, 100);
+    C_HDR = c(238, 238, 238);  C_ACC = c(215, 38, 45);     C_SEGOFF = c(226, 226, 226);
+    C_TWATER = c(30, 120, 210); C_TFUEL = c(220, 140, 0);  C_TDAY = c(220, 160, 40);
+    C_ALBG = c(255, 226, 226); C_THR = c(200, 60, 60);
+  } else if (!night) {
     C_RED_BG = c(208, 0, 0);   C_ONRED = c(255, 255, 255); C_WHITE = c(255, 255, 255);
     C_GREEN = c(34, 197, 94);  C_AMBER = c(232, 163, 23);  C_RED = c(255, 59, 59);
     C_GREY = c(154, 154, 154); C_DIM = c(106, 106, 106);   C_BORDER = c(42, 42, 42);
@@ -318,27 +374,66 @@ static void ch422Write(uint8_t addr, uint8_t val) {
   Wire.endTransmission();
 }
 
-static void backlightOn() { ch422Write(0x38, 0x0E); }   // Backlight + LCD- und Touch-Reset inaktiv, USB_SEL = USB
+// 7B: IO-Expander (Adresse 0x24) mit Registern 0x02 Modus, 0x03 Ausgänge, 0x05 PWM (Waveshare io_extension.c).
+// Ausgänge: EXIO1 Touch-Reset, EXIO2 Backlight, EXIO3 LCD-Reset, EXIO5 USB_SEL (LOW = USB), EXIO6 LCD_VDD_EN.
+static uint8_t exOut = 0;
+static void exWrite(uint8_t reg, uint8_t v) {
+  Wire.beginTransmission(0x24);
+  Wire.write(reg); Wire.write(v);
+  Wire.endTransmission();
+}
+static void exSet(uint8_t v) { exOut = v; exWrite(0x03, v); }
+
+// Helligkeit 10..100 % als echte Hintergrundbeleuchtung (nur 7B; das alte Board dimmt per dimBand())
+static void backlightPct(uint8_t pct) {
+  static uint8_t last = 0;
+  if (!is7B || pct == last) return;
+  last = pct;
+  exWrite(0x05, (100 - pct) * 255 / 100);   // PWM ist invertiert: 0 = volle Helligkeit, 255 = aus
+}
+
+static void backlightOn() {
+  if (is7B) exSet(exOut | 0x4E);
+  else ch422Write(0x38, 0x0E);   // Backlight + LCD- und Touch-Reset inaktiv, USB_SEL = USB
+}
 
 static void boardInit() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
-  // Sequenz aus dem Waveshare-Demo: Ausgänge aktivieren, Touch-Reset mit INT=LOW
-  // (→ GT911-Adresse 0x5D), Backlight + LCD-Reset high.
-  // CH422G-Ausgänge: EXIO1 Touch-Reset, EXIO2 Backlight, EXIO3 LCD-Reset, EXIO5 USB_SEL.
-  // USB_SEL bleibt LOW (= USB-Buchse am ESP32, nicht CAN): so bleibt der USB-Port für Log und Flashen nutzbar.
-  // Sauberer Panel-Reset: LCD-Reset kurz LOW, dann HIGH, Backlight erst nach dem ersten fertigen Bild an.
-  // Ohne Reset-Puls startete das Panel manchmal mit verschobenem Spaltenzähler → Pixelfehler vom linken Rand.
-  ch422Write(0x24, 0x01);
-  ch422Write(0x38, 0x00);          // alles LOW: LCD-Reset aktiv, Backlight aus, Touch-Reset aktiv
-  delay(30);
-  ch422Write(0x38, 0x08);          // LCD-Reset loslassen (Backlight noch aus)
-  delay(120);
-  pinMode(PIN_TOUCH_INT, OUTPUT);
-  digitalWrite(PIN_TOUCH_INT, LOW);
-  delay(100);
-  ch422Write(0x38, 0x0A);          // Touch-Reset loslassen (INT=LOW → GT911-Adresse 0x5D)
-  delay(200);
-  pinMode(PIN_TOUCH_INT, INPUT);
+  // Board erkennen: der CH422G des alten 7"-Boards antwortet auch auf 0x38, der Expander des 7B nur auf 0x24
+  Wire.beginTransmission(0x38);
+  is7B = Wire.endTransmission() != 0;
+  Serial.printf("Board: Waveshare ESP32-S3-Touch-LCD-%s\n", is7B ? "7B (1024x600)" : "7 (800x480)");
+  if (is7B) {   // gleiche Reset-Folge wie unten, nur über die Register des 7B-Expanders
+    exWrite(0x02, 0xFF);           // alle Pins Ausgang
+    exSet(0x40);                   // nur Panel-Versorgung an: LCD-Reset aktiv, Backlight aus, Touch-Reset aktiv
+    delay(30);
+    exSet(0x48);                   // LCD-Reset loslassen
+    delay(120);
+    pinMode(PIN_TOUCH_INT, OUTPUT);
+    digitalWrite(PIN_TOUCH_INT, LOW);
+    delay(100);
+    exSet(0x4A);                   // Touch-Reset loslassen (INT=LOW → GT911-Adresse 0x5D)
+    delay(200);
+    pinMode(PIN_TOUCH_INT, INPUT);
+  } else {
+    // Sequenz aus dem Waveshare-Demo: Ausgänge aktivieren, Touch-Reset mit INT=LOW
+    // (→ GT911-Adresse 0x5D), Backlight + LCD-Reset high.
+    // CH422G-Ausgänge: EXIO1 Touch-Reset, EXIO2 Backlight, EXIO3 LCD-Reset, EXIO5 USB_SEL.
+    // USB_SEL bleibt LOW (= USB-Buchse am ESP32, nicht CAN): so bleibt der USB-Port für Log und Flashen nutzbar.
+    // Sauberer Panel-Reset: LCD-Reset kurz LOW, dann HIGH, Backlight erst nach dem ersten fertigen Bild an.
+    // Ohne Reset-Puls startete das Panel manchmal mit verschobenem Spaltenzähler → Pixelfehler vom linken Rand.
+    ch422Write(0x24, 0x01);
+    ch422Write(0x38, 0x00);          // alles LOW: LCD-Reset aktiv, Backlight aus, Touch-Reset aktiv
+    delay(30);
+    ch422Write(0x38, 0x08);          // LCD-Reset loslassen (Backlight noch aus)
+    delay(120);
+    pinMode(PIN_TOUCH_INT, OUTPUT);
+    digitalWrite(PIN_TOUCH_INT, LOW);
+    delay(100);
+    ch422Write(0x38, 0x0A);          // Touch-Reset loslassen (INT=LOW → GT911-Adresse 0x5D)
+    delay(200);
+    pinMode(PIN_TOUCH_INT, INPUT);
+  }
 
   for (uint8_t a : {0x5D, 0x14}) {
     Wire.beginTransmission(a);
@@ -363,6 +458,7 @@ static bool touchRead(int& tx, int& ty) {
     if (Wire.requestFrom(gtAddr, (uint8_t)4) == 4) {
       tx = Wire.read(); tx |= Wire.read() << 8;
       ty = Wire.read(); ty |= Wire.read() << 8;
+      if (is7B) { tx = tx * 800 / 1024; ty = ty * 480 / 600; }   // Bedienlogik rechnet in 800x480
     }
   }
   Wire.beginTransmission(gtAddr);  // Status-Register zurücksetzen
@@ -390,9 +486,16 @@ static void updateBuzzer(const char* mode, uint32_t now) {
 // ── Netzwerk (eigener Task auf Core 0, blockiert das Rendering nicht) ──────
 // JSON-Verarbeitung im internen RAM: größere malloc-Blöcke landen sonst im PSRAM, aus dem das Panel sein Bild liest
 struct InternalAllocator : ArduinoJson::Allocator {
-  void* allocate(size_t n) override { return heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+  // 7B hat wegen der größeren Puffer weniger internes RAM frei: dann ins PSRAM ausweichen statt den State zu verwerfen
+  void* allocate(size_t n) override {
+    void* p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+  }
   void deallocate(void* p) override { heap_caps_free(p); }
-  void* reallocate(void* p, size_t n) override { return heap_caps_realloc(p, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+  void* reallocate(void* p, size_t n) override {
+    void* q = heap_caps_realloc(p, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    return q ? q : heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM);
+  }
 };
 static InternalAllocator jsonAlloc;
 
@@ -405,7 +508,11 @@ static void parseState(const char* body, size_t len) {
   n.blink = doc["blink"] | false;
   n.acked = doc["acked"] | false;
   n.night = doc["night"] | false;
-  n.bri = constrain((int)(doc["bri"] | 100), 10, 100);
+  {
+    const char* md = doc["mode"] | "";
+    n.mode = !strcmp(md, "day") ? 0 : !strcmp(md, "dusk") ? 1 : !strcmp(md, "night") ? 2 : (n.night ? 2 : 1);
+    n.night = n.mode == 2;
+  }
   strlcpy(n.beep, doc["beep"] | "off", sizeof(n.beep));
   strlcpy(n.time, doc["time"] | "--:--", sizeof(n.time));
   strlcpy(n.utc, doc["utc"] | "", sizeof(n.utc));
@@ -447,6 +554,7 @@ static void parseState(const char* body, size_t len) {
   strlcpy(n.windSrc, w["src"] | "", sizeof(n.windSrc));
   n.windKn = w["kn"] | NAN;
   n.windMax = w["max"] | NAN;
+  n.windTr = w["tr"] | NAN;
   n.windThr = w["thr"] | -1;
   n.windWin = w["win"] | 0;
   n.windN = 0;
@@ -701,7 +809,7 @@ static void parseState(const char* body, size_t len) {
 static void netTask(void*) {
   // WLAN-Verwaltung (SukiWifi.h): Netze + DHCP/feste IP aus dem NVS, Einstellungen per Node-RED-Settings-Seite
   sw::syncExtra = ota::syncExtra; sw::syncReply = ota::syncReply;   // Firmware-Version melden, Update-Angebot lesen
-  sw::begin("mini", "SUKI-MiniDash");
+  sw::begin(is7B ? "mini7b" : "mini", is7B ? "SUKI-MiniDash7B" : "SUKI-MiniDash");
   uint32_t lastPoll = 0, lastRad = 0;
   for (;;) {
     sw::loop();
@@ -813,17 +921,17 @@ static void netTask(void*) {
       lastPoll = millis() - 800;
     }
 
-    if (nightRequest >= 0) {
+    if (modeRequest >= 0) {
       HTTPClient http;
       http.setConnectTimeout(1500);
       http.setTimeout(2000);
       if (http.begin(dashUrl() + "/config")) {
         http.addHeader("Content-Type", "application/json");
-        int code = http.POST(nightRequest ? "{\"night\":true}" : "{\"night\":false}");
-        Serial.printf("night -> %d\n", code);
+        int code = http.POST(String("{\"mode\":\"") + MODE_NAME[modeRequest] + "\"}");
+        Serial.printf("mode %s -> %d\n", MODE_NAME[modeRequest], code);
         http.end();
       }
-      nightRequest = -1;
+      modeRequest = -1;
       lastPoll = millis() - 800;  // State nach Node-RED-Tick holen
     }
 
@@ -1066,6 +1174,10 @@ static void eChart(const int16_t* h, int n, int x, int y, int w, int top, int bo
   uint16_t fillC = night ? (on ? lgfx::color565(60, 0, 0) : lgfx::color565(30, 0, 0)) : (on ? lgfx::color565(22, 22, 22) : lgfx::color565(14, 14, 14));
   uint16_t lineC = red ? C_ONRED : night ? lgfx::color565(130, 0, 0) : (on ? lgfx::color565(110, 110, 110) : lgfx::color565(74, 74, 74));
   if (soft && !red) { fillC = night ? lgfx::color565(40, 0, 0) : lgfx::color565(14, 14, 14); lineC = night ? lgfx::color565(100, 0, 0) : lgfx::color565(74, 74, 74); }
+  if (gDay && !red) {   // weißer Tagmodus: hellgraue Fläche, mittelgraue Linie
+    fillC = soft || !on ? lgfx::color565(238, 238, 238) : lgfx::color565(226, 226, 226);
+    lineC = soft || !on ? lgfx::color565(170, 170, 170) : lgfx::color565(130, 130, 130);
+  }
   int px = -1, py = -1;
   for (int i = 0; i < n; i++) {
     if (h[i] == INT16_MIN) continue;
@@ -1487,9 +1599,16 @@ static void thickArc(int cx, int cy, int r, float a0, float a1, int w, uint16_t 
 // 4-Bit-Alpha-Bitmap mit Kantenglättung auf einfarbigen Hintergrund zeichnen
 static void drawAlpha4(const uint8_t* bmp, int w, int h, int x0, int y0, uint16_t fg, uint16_t bg) {
   auto ch = [](uint16_t c, int sh, int mask) { return (c >> sh) & mask; };
-  for (int y = 0; y < h; y++)
-    for (int x = 0; x < w; x++) {
-      int i = y * w + x;
+  // native Zielfläche, auf den Clip (= aktuellen Streifen) beschnitten; Quelle per nächstem Nachbarn (Alpha ist schon geglättet)
+  int nx0 = fb.X(x0), ny0 = fb.Y(y0), nw = fb.W(x0, w), nh = fb.H(y0, h);
+  int32_t cx, cy, cw, chh;
+  fb.s.getClipRect(&cx, &cy, &cw, &chh);
+  int ya = max(ny0, (int)cy), yb = min(ny0 + nh, (int)(cy + chh));
+  int xa = max(nx0, (int)cx), xb = min(nx0 + nw, (int)(cx + cw));
+  for (int ny = ya; ny < yb; ny++) {
+    int y = (ny - ny0) * h / nh;
+    for (int nx = xa; nx < xb; nx++) {
+      int i = y * w + (nx - nx0) * w / nw;
       uint8_t a = (pgm_read_byte(&bmp[i >> 1]) >> ((i & 1) ? 0 : 4)) & 0x0F;
       if (!a) continue;
       uint16_t c = fg;
@@ -1499,8 +1618,9 @@ static void drawAlpha4(const uint8_t* bmp, int w, int h, int x0, int y0, uint16_
         int b = (ch(fg, 0, 31) * a + ch(bg, 0, 31) * (15 - a)) / 15;
         c = (r << 11) | (g << 5) | b;
       }
-      fb.drawPixel(x0 + x, y0 + y, c);
+      fb.s.drawPixel(nx, ny, c);
     }
+  }
 }
 
 static void tacho(const DashState& s, bool online, bool red, uint16_t bg) {
@@ -1578,20 +1698,21 @@ static void engValue(int x, int y, const char* v, const char* unit, const char* 
 }
 // Eckwert in den Ecken der Rundinstrumente (SailSteer, Drehzahlmesser): kleines Label + Wert (+ Einheit), ausgerichtet links oder rechts
 static void cornerValue(int x, int y, bool right, const char* lbl, const char* val, const char* unit, bool red, uint16_t bg, bool deg = false) {
-  fb.setFont(&fonts::DejaVu12);
+  fb.setFont(&fonts::DejaVu18);
   fb.setTextDatum(right ? textdatum_t::top_right : textdatum_t::top_left);
   fb.setTextColor(red ? C_ONRED : C_GREY, bg);
   fb.drawString(lbl, x, y);
-  fb.setFont(&fonts::DejaVu24);
+  fb.setFont(&fonts::DejaVu40);
   int wv = fb.textWidth(val);
-  fb.setFont(&fonts::DejaVu12);
-  int wu = unit && *unit ? fb.textWidth(unit) + 4 : 0;
-  if (deg) wv += 9;  // Platz für den Grad-Kringel
+  fb.setFont(&fonts::DejaVu18);
+  int wu = unit && *unit ? fb.textWidth(unit) + 2 : 0;
+  if (deg) wv += 12;  // Platz für den Grad-Kringel
   int x0 = right ? x - wv - wu : x;
-  fb.setFont(&fonts::DejaVu24); fb.setTextDatum(textdatum_t::baseline_left); fb.setTextColor(red ? C_ONRED : C_WHITE, bg);
-  fb.drawString(val, x0, y + 36);
-  if (deg) { fb.drawCircle(x0 + wv - 5, y + 36 - 15, 3, red ? C_ONRED : C_WHITE); }
-  if (wu) { fb.setFont(&fonts::DejaVu12); fb.setTextColor(red ? C_ONRED : C_GREY, bg); fb.drawString(unit, x0 + wv + 4, y + 36); }
+  const int by = y + 52;   // Grundlinie des Werts
+  fb.setFont(&fonts::DejaVu40); fb.setTextDatum(textdatum_t::baseline_left); fb.setTextColor(red ? C_ONRED : C_WHITE, bg);
+  fb.drawString(val, x0, by);
+  if (deg) { fb.drawCircle(x0 + wv - 6, by - 25, 4, red ? C_ONRED : C_WHITE); fb.drawCircle(x0 + wv - 6, by - 25, 3, red ? C_ONRED : C_WHITE); }
+  if (wu) { fb.setFont(&fonts::DejaVu18); fb.setTextColor(red ? C_ONRED : C_GREY, bg); fb.drawString(unit, x0 + wv + 2, by); }
 }
 
 static void btn(int x, int y, int w, int h, const char* lbl, uint16_t brd, uint16_t txt, uint16_t fill, bool red, uint16_t bg);
@@ -1626,14 +1747,14 @@ static void enginePage(const DashState& s, bool online, bool red, uint16_t bg) {
   char v[16], sub[72], u[8];
   // Ecken am Drehzahlmesser: SOG oben links, AWS oben rechts, Wassertemperatur unten links, AWA unten rechts
   if (online && !isnan(s.mSog)) snprintf(v, sizeof(v), "%.1f", s.mSog); else strcpy(v, "--");
-  cornerValue(26, 68, false, "SOG", v, "kn", red, bg);
+  cornerValue(26, 64, false, "SOG", v, "kn", red, bg);
   if (online && !isnan(s.mAws)) snprintf(v, sizeof(v), "%.1f", s.mAws); else strcpy(v, "--");
-  cornerValue(374, 68, true, "AWS", v, "kn", red, bg);
+  cornerValue(374, 64, true, "AWS", v, "kn", red, bg);
   if (online && s.mAwa != NA_I) { snprintf(v, sizeof(v), "%d", abs(s.mAwa)); strcpy(u, s.mAwa < 0 ? "P" : s.mAwa > 0 ? "S" : ""); }
   else { strcpy(v, "--"); u[0] = 0; }
-  cornerValue(374, 404, true, "AWA", v, u, red, bg, online && s.mAwa != NA_I);
+  cornerValue(374, 384, true, "AWA", v, u, red, bg, online && s.mAwa != NA_I);
   if (online && !isnan(s.mWtemp)) snprintf(v, sizeof(v), "%.1f", s.mWtemp); else strcpy(v, "--");
-  cornerValue(26, 404, false, "WATER", v, "C", red, bg, online && !isnan(s.mWtemp));
+  cornerValue(26, 384, false, "WATER", v, "C", red, bg, online && !isnan(s.mWtemp));
   // TEMP mit Alarm: Warnung orange, Alarm = Box blinkt (unabhängig vom Quittieren, solange zu heiß)
   {
     bool al = online && !strcmp(s.mTst, "alarm"), wr = online && !strcmp(s.mTst, "warn");
@@ -1739,7 +1860,7 @@ static int drawTextDeg(const char* str, int x, int y, const lgfx::IFont* font, u
 static void sosPage(const DashState& s, bool online, bool red, uint16_t bg) {
   // Umschalter MAYDAY / PAN PAN
   btn(12, 56, 384, 44, "MAYDAY", sosPanPan ? C_DIM : C_RED, sosPanPan ? C_GREY : C_WHITE, sosPanPan ? C_BLACK : C_RED_BG, red, bg);
-  btn(404, 56, 384, 44, "PAN PAN", sosPanPan ? C_AMBER : C_DIM, sosPanPan ? C_BLACK : C_GREY, sosPanPan ? C_AMBER : C_BLACK, red, bg);
+  btn(404, 56, 384, 44, "PAN PAN", sosPanPan ? C_AMBER : C_DIM, sosPanPan ? C_INK : C_GREY, sosPanPan ? C_AMBER : C_BLACK, red, bg);
   // Schritt-Tabs
   static const char* tabs[] = {"1 - CALL  >", "2 - POSITION  >", "3 - SITUATION"};
   for (int i = 0; i < 3; i++) {
@@ -1825,11 +1946,11 @@ static void windDial(const DashState& s, bool online, bool red, uint16_t bg) {
     if (!red) fb.fillTriangle(cx, cy, cx + hull[i][0], cy + hull[i][1], cx + hull[j][0], cy + hull[j][1], C_TPILL);
     fb.drawLine(cx + hull[i][0], cy + hull[i][1], cx + hull[j][0], cy + hull[j][1], red ? C_ONRED : C_DIM);
   }
-  // wahrer Wind: hohles Dreieck
+  // wahrer Wind: gefülltes Dreieck
   if (online && s.sTwa != NA_I) {
     int x0, y0, x1, y1, x2, y2;
     P(R - 30, A(s.sTwa), x0, y0); P(R - 4, A(s.sTwa - 5), x1, y1); P(R - 4, A(s.sTwa + 5), x2, y2);
-    fb.drawTriangle(x0, y0, x1, y1, x2, y2, red ? C_ONRED : C_TVAL);
+    fb.fillTriangle(x0, y0, x1, y1, x2, y2, red ? C_ONRED : C_TVAL);
   }
   // scheinbarer Wind: Zeiger, rot = Backbord, grün = Steuerbord
   if (online && s.sAwa != NA_I) {
@@ -1888,11 +2009,11 @@ static void windDialTacho(const DashState& s, bool online, bool red, uint16_t bg
   }
   // Neel-Logo unter der Nabe
   drawAlpha4(LOGO_NEEL, LOGO_NEEL_W, LOGO_NEEL_H, cx - LOGO_NEEL_W / 2, cy + 48, red ? C_ONRED : C_GREY, face);
-  // wahrer Wind: hohles Dreieck am Rand
+  // wahrer Wind: gefülltes Dreieck am Rand
   if (online && s.sTwa != NA_I) {
     int x0, y0, x1, y1, x2, y2;
     P(R - 26, A(s.sTwa), x0, y0); P(R + 2, A(s.sTwa - 5), x1, y1); P(R + 2, A(s.sTwa + 5), x2, y2);
-    fb.drawTriangle(x0, y0, x1, y1, x2, y2, red ? C_ONRED : C_TVAL);
+    fb.fillTriangle(x0, y0, x1, y1, x2, y2, red ? C_ONRED : C_TVAL);
   }
   // Zeiger wie beim Drehzahlmesser, Farbe nach Seite
   uint16_t ndl = red ? C_ONRED : (hasAwa && s.sAwa > 0 ? C_GREEN : C_TNDL);
@@ -1965,18 +2086,18 @@ static void sailPage(const DashState& s, bool online, bool red, uint16_t bg) {
   const char* tl = s.sTwCalc ? "TWA calc" : "TWA";
   const char* sl2 = s.sTwCalc ? "TWS calc" : "TWS";
   if (online && !isnan(s.sSog)) snprintf(v, sizeof(v), "%.1f", s.sSog); else strcpy(v, "--");
-  cornerValue(26, 68, false, "SOG", v, "kn", red, bg);
+  cornerValue(26, 64, false, "SOG", v, "kn", red, bg);
   if (online && s.sTwa != NA_I) { snprintf(v, sizeof(v), "%d", abs(s.sTwa)); strcpy(u, s.sTwa < 0 ? "P" : "S"); }
   else { strcpy(v, "--"); u[0] = 0; }
-  cornerValue(374, 68, true, tl, v, u, red, bg, online && s.sTwa != NA_I);
+  cornerValue(374, 64, true, tl, v, u, red, bg, online && s.sTwa != NA_I);
   if (online && !isnan(s.sTws)) snprintf(v, sizeof(v), "%.1f", s.sTws); else strcpy(v, "--");
-  cornerValue(374, 404, true, sl2, v, "kn", red, bg);
+  cornerValue(374, 384, true, sl2, v, "kn", red, bg);
   if (online && s.sTwd != NA_I) { snprintf(v, sizeof(v), "%d", s.sTwd); strlcpy(u, card8(s.sTwd), sizeof(u)); }
   else { strcpy(v, "--"); u[0] = 0; }
-  cornerValue(26, 404, false, "TWD", v, u, red, bg, online && s.sTwd != NA_I);
+  cornerValue(26, 384, false, "TWD", v, u, red, bg, online && s.sTwd != NA_I);
   // AWS-Box mit Verlaufsdiagramm (wie die Wind-Kachel auf Screen 1)
   const int ax = 400, ay = 56, aw = 388, ah = 240;
-  if (online) histChart(s.sAwsHist, s.sAwsN, ax + 6, aw - 12, ay + 110, ay + ah - 6, true, false, red, bg);
+  if (online) histChart(s.sAwsHist, s.sAwsN, ax + 2, aw - 4, ay + 110, ay + ah - 2, true, false, red, bg);
   for (int i = 0; i < 2; i++) sqRect(ax + i, ay + i, aw - 2 * i, ah - 2 * i, 14 - i, red ? C_ONRED : C_BORDER);
   gTransp = true;
   fb.setFont(&fonts::DejaVu18); fb.setTextDatum(textdatum_t::middle_left); fb.setTextColor(red ? C_ONRED : C_GREY);
@@ -2041,7 +2162,7 @@ static void btn(int x, int y, int w, int h, const char* lbl, uint16_t brd, uint1
 static int anchorButtons(const DashState& s, ABtn* out) {
   int n = 0;
   if (s.ancAct) {
-    out[n++] = {"up", "ANCHOR UP", 2, true};
+    out[n++] = {"up", "LIFT ANCHOR NOW", 2, true};
     if (s.aAlarming) out[n++] = {"mute", s.aMuted ? "MUTED" : "MUTE", 0, false};
   } else {
     out[n++] = {"drop_now", "DROP NOW", 1, true};
@@ -2049,6 +2170,11 @@ static int anchorButtons(const DashState& s, ABtn* out) {
     if (s.aHasLast) out[n++] = {"restore", "RESTORE", 0, true};
   }
   return n;
+}
+// Knopfbreite in der 288-px-Reihe: „LIFT ANCHOR NOW“ neben MUTE bekommt mehr Platz (gleich in Zeichnen und Touch)
+static int abtnW(const ABtn* bt, int n, int i) {
+  if (n == 2 && !strcmp(bt[0].act, "up")) return i == 0 ? 190 : 90;
+  return n ? (288 - (n - 1) * 8) / n : 0;
 }
 static void anchorLocalSync(const DashState& s) {
   if (!aLocalInit && s.valid) {
@@ -2183,12 +2309,15 @@ static void anchorPage(const DashState& s, bool online, bool red, uint16_t bg) {
   }
   // Aktionsknöpfe
   ABtn bt[3]; int n = online ? anchorButtons(s, bt) : 0;
-  int bw = n ? (288 - (n - 1) * 8) / n : 0;
+  int bx = PX;
   for (int i = 0; i < n; i++) {
+    int bw = abtnW(bt, n, i);
     bool conf = !strcmp(aConfirm, bt[i].act) && millis() < aConfirmUntil;
     uint16_t bcol = bt[i].kind == 1 ? C_GREEN : bt[i].kind == 2 ? C_RED : C_GREY;
     const char* lbl = aReqBusy ? "..." : conf ? "CONFIRM?" : bt[i].lbl;
-    btn(PX + i * (bw + 8), 362, bw, 84, lbl, conf ? C_AMBER : bcol, conf ? C_BLACK : bcol, conf ? C_AMBER : C_BLACK, red, bg);
+    uint16_t fill = !strcmp(bt[i].act, "up") ? (gDay ? lgfx::color565(222, 222, 222) : lgfx::color565(52, 52, 52)) : C_BLACK;
+    btn(bx, 362, bw, 84, lbl, conf ? C_AMBER : bcol, conf ? C_INK : bcol, conf ? C_AMBER : fill, red, bg);
+    bx += bw + 8;
   }
 }
 
@@ -2220,9 +2349,9 @@ static bool anchorTouch(int tx, int ty) {
   }
   if (ty >= 358 && ty <= 448 && tx >= PX) {          // Aktionsknöpfe
     ABtn bt[3]; int n = anchorButtons(s, bt);
-    int bw = (288 - (n - 1) * 8) / n;
-    int i = (tx - PX) / (bw + 8);
-    if (i < 0 || i >= n) return true;
+    int i = 0, bx = PX;
+    while (i < n && tx >= bx + abtnW(bt, n, i) + 8) { bx += abtnW(bt, n, i) + 8; i++; }
+    if (i >= n) return true;
     if (bt[i].confirm && (strcmp(aConfirm, bt[i].act) || millis() > aConfirmUntil)) {
       strlcpy(aConfirm, bt[i].act, sizeof(aConfirm)); aConfirmUntil = millis() + 4000;
       return true;
@@ -2454,19 +2583,22 @@ static bool aisTouch(int tx, int ty) {
 // Jeder fertige Streifen wird dann ans Panel kopiert — das Kopieren allein stört nicht (getestet).
 // Trick: fb ist ein „virtueller“ 800×480-Sprite, dessen Puffer so verschoben ist, dass nur die Zeilen des
 // aktuellen Streifens im echten Speicher liegen; der Clip-Bereich verhindert jeden Zugriff daneben.
-#define BAND_H 40
-static uint16_t* bandBuf = nullptr;   // 800 × BAND_H × 2 B = 64 KB internes RAM (12 Durchgänge)
+// BAND_H/bandY sind logische Zeilen (800x480); 7B: 24 logische = 30 native Zeilen × 1024 (60 KB), sonst 40 × 800 (64 KB)
+static int BAND_H = 40;
+static uint16_t* bandBuf = nullptr;
 static int bandY = 0;                 // erste Zeile des aktuellen Streifens
+static int bandNY = 0, bandNH = 0;    // derselbe Streifen in nativen Zeilen
 static uint32_t lastRenderUs = 0;
 static int gDy = 0;   // aktuelle Verschiebung (fbShift): gezeichnet bei y erscheint auf dem Panel bei y + gDy
-static void fbUnclip() { fb.setClipRect(0, bandY - gDy, 800, BAND_H); }
+// Clip in nativen Zeilen: nie über den Streifenpuffer hinaus (Rundung beim Umrechnen darf keine Zeile danebenlegen)
+static void fbUnclip() { fb.s.setClipRect(0, bandNY - fb.Y(gDy), LCD_W, bandNH); }
 static void fbClip(int x, int y, int w, int h) {   // eigener Clip-Bereich, geschnitten mit dem Streifen
-  int y0 = max(y, bandY - gDy), y1 = min(y + h, bandY - gDy + BAND_H);
+  int b0 = bandNY - fb.Y(gDy), y0 = max(fb.Y(y), b0), y1 = min(fb.Y(y + h), b0 + bandNH);
   if (y1 < y0) y1 = y0;
-  fb.setClipRect(x, y0, w, y1 - y0);
+  fb.s.setClipRect(fb.X(x), y0, fb.W(x, w), y1 - y0);
 }
 // Abschnitt mit festen y-Koordinaten als Ganzes verschieben: der virtuelle Puffer wird um dy Zeilen versetzt
-static void fbShift(int dy) { gDy = dy; fb.setBuffer(bandBuf - (bandY - dy) * 800, 800, 480); fbUnclip(); }
+static void fbShift(int dy) { gDy = dy; fb.s.setBuffer(bandBuf - (bandNY - fb.Y(dy)) * LCD_W, LCD_W, LCD_H); fbUnclip(); }
 
 // ── Seite 9: Radar (B&G HALO, Reichweite wie am Plotter) mit AIS-Zielen, Bug oben ──
 static void nmText(char* b, size_t n, uint32_t m) {
@@ -2492,7 +2624,7 @@ static void watchPage(const DashState& s, bool online, bool red, uint16_t bg) {
     const auto& w = s.wEv[i];
     const int lw = CW / s.wLanes, x = GX + w.d * (CW + GAP) + w.lane * lw + 1, y = GY + (int)(w.a * sc) + 1, h = (int)((w.b - w.a) * sc) - 2;
     if (h < 2) continue;
-    const uint16_t fc = dim ? C_BORDER : w.col, tc = dim ? C_WHITE : C_BLACK;
+    const uint16_t fc = dim ? C_BORDER : w.col, tc = dim ? C_WHITE : C_INK;
     fb.fillRect(x, y, lw - 2, h, fc);
     if (h >= 15) {
       fbClip(x + 4, y, lw - 10, h);
@@ -2535,14 +2667,17 @@ static void radarPage(const DashState& s, const AisState& a, bool online, uint16
                                        {255, 175, 30}, {255, 160, 20}, {255, 140, 0}, {255, 120, 0}, {255, 100, 0}, {250, 80, 10}, {240, 60, 20}, {230, 40, 30}};
     uint16_t pal[16];
     for (int v = 0; v < 16; v++) pal[v] = s.night ? lgfx::color565(40 + v * 13, 0, 0) : lgfx::color565(DAY[v][0], DAY[v][1], DAY[v][2]);
-    int y0 = max(cy - RR, bandY), y1 = min(cy + RR + 1, bandY + BAND_H);
-    for (int y = y0; y < y1; y++) {
-      int dy = y - cy, uy = abs(dy);
+    // native Zeilen/Spalten des Streifens, je Pixel die logische Rasterzelle (7B: nächster Nachbar)
+    int ny0 = max(fb.Y(cy - RR), bandNY), ny1 = min(fb.Y(cy + RR + 1), bandNY + bandNH);
+    int nx0 = fb.X(cx - RR), nx1 = fb.X(cx + RR + 1);
+    for (int ny = ny0; ny < ny1; ny++) {
+      int dy = fb.IY(ny) - cy, uy = abs(dy);
       if (uy >= QW) continue;
       const uint16_t* Q = radQ + uy * QW;
-      uint16_t* row = bandBuf + (y - bandY) * 800;
-      for (int x = cx - RR; x <= cx + RR; x++) {
-        int dx = x - cx, ux = abs(dx);
+      uint16_t* row = bandBuf + (ny - bandNY) * LCD_W;
+      for (int nx = nx0; nx < nx1; nx++) {
+        int x = nx;
+        int dx = fb.IX(nx) - cx, ux = abs(dx);
         uint16_t e = Q[ux];
         uint8_t rb = e & 0xFF;
         if (rb == 0xFF) continue;
@@ -2556,7 +2691,7 @@ static void radarPage(const DashState& s, const AisState& a, bool online, uint16
     }
   }
   // Ringe (Viertel der Reichweite) mit Beschriftung, Heading-Linie
-  const uint16_t ringC = s.night ? lgfx::color565(64, 0, 0) : lgfx::color565(58, 58, 58);
+  const uint16_t ringC = s.night ? lgfx::color565(64, 0, 0) : gDay ? lgfx::color565(190, 190, 190) : lgfx::color565(58, 58, 58);
   for (int k = 1; k <= 4; k++) {
     int r = RR * k / 4;
     if (k < 4) dashedCircle(cx, cy, r, ringC, 3, 5); else fb.drawCircle(cx, cy, r, ringC);
@@ -2634,15 +2769,15 @@ static void radarPage(const DashState& s, const AisState& a, bool online, uint16
 
 // „Off“-Screen, wenn die anderen Screens nachts zu hell sind: nur Uhrzeit lokal + UTC, sehr dunkel
 static void offPage(const DashState& s, bool online) {
-  fb.fillScreen(C_BLACK);
+  fb.fillScreen(C_INK);
   // Variante A: Boot links in voller Höhe, große Uhr rechts, darunter Datum und UTC — gedimmt (nachts rot)
   uint16_t c0 = s.night ? lgfx::color565(74, 0, 0) : lgfx::color565(90, 90, 90);
   uint16_t c1 = s.night ? lgfx::color565(90, 0, 0) : lgfx::color565(90, 90, 90);
   uint16_t c2 = s.night ? lgfx::color565(48, 0, 0) : lgfx::color565(54, 54, 54);
-  drawAlpha4(LOGO_SUKI, LOGO_SUKI_W, LOGO_SUKI_H, 60, 20, c0, C_BLACK);
-  centerText(online ? s.time : "--:--", 580, 228, &fB72, c1, C_BLACK);
-  if (online && s.date[0]) centerText(s.date, 580, 300, &fonts::DejaVu24, c2, C_BLACK);
-  if (online && s.utc[0]) { char b[16]; snprintf(b, sizeof(b), "UTC %s", s.utc); centerText(b, 580, 334, &fonts::DejaVu18, c2, C_BLACK); }
+  drawAlpha4(LOGO_SUKI, LOGO_SUKI_W, LOGO_SUKI_H, 60, 20, c0, C_INK);
+  centerText(online ? s.time : "--:--", 580, 228, &fB72, c1, C_INK);
+  if (online && s.date[0]) centerText(s.date, 580, 300, &fonts::DejaVu24, c2, C_INK);
+  if (online && s.utc[0]) { char b[16]; snprintf(b, sizeof(b), "UTC %s", s.utc); centerText(b, 580, 334, &fonts::DejaVu18, c2, C_INK); }
 }
 
 // Firmware-Update läuft: nur dieser Bildschirm (wenig Zeichenarbeit, solange in den Flash geschrieben wird)
@@ -2668,7 +2803,7 @@ static bool ovlRecall = false;
 static void renderScene(const DashState& s, bool online, bool redPhase) {
   if (ota::pct >= 0) { otaPage(); return; }
   if (offMode) { offPage(s, online); return; }
-  applyPalette(s.night);
+  applyPalette(s.mode);
   // Alarm-Blinken: nur die Kopfzeile wird rot und ein roter Rahmen erscheint — nicht mehr der ganze Bildschirm.
   // Ein vollflächiges Rot/Schwarz änderte 2×/s alle 768 KB und ließ das Panel zucken.
   const bool blinkOn = s.blink && redPhase && online;
@@ -2688,9 +2823,19 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
     const uint16_t hb = C_HDR;
     fb.fillRect(0, 0, 800, 48, hb);
     fb.drawFastHLine(0, 47, 800, C_BORDER);
-    // Knöpfe 40 × 40: Off (x 8), Settings (54), Notruf (100), Nacht (146) — Touch-Zonen x < 50 / 96 / 142 / 190, y < 52
-    for (int i = 0; i < 4; i++) fb.drawRect(8 + i * 46, 4, 40, 40, (i == 1 && showSettings) || (i == 2 && page == 8) ? C_GREY : C_BORDER);
-    { uint16_t c = s.night ? C_WHITE : C_GREY; fb.fillCircle(166, 24, 10, c); fb.fillCircle(171, 19, 9, hb); }   // Mond
+    // Knöpfe 40 × 40: Off (x 8), Settings (54), Notruf (100), Modus (146), Helligkeit (192)
+    // — Touch-Zonen x < 50 / 96 / 142 / 190 / 238, y < 52
+    for (int i = 0; i < 5; i++) fb.drawRect(8 + i * 46, 4, 40, 40, (i == 1 && showSettings) || (i == 2 && page == 8) || (i == 4 && briOpen()) ? C_GREY : C_BORDER);
+    {   // Mond: Tag = nur Umriss, Dämmerung = Sichel grau, Nacht = Sichel hell
+      if (s.mode == 0) { fb.drawCircle(166, 24, 10, C_GREY); fb.drawCircle(166, 24, 9, C_GREY); }
+      else { uint16_t c = s.night ? C_WHITE : C_GREY; fb.fillCircle(166, 24, 10, c); fb.fillCircle(171, 19, 9, hb); }
+    }
+    {   // Sonne (Helligkeit)
+      const int ux = 212, uy = 24;
+      uint16_t c = briOpen() ? C_WHITE : C_GREY;
+      fb.fillCircle(ux, uy, 5, c);
+      for (int i = 0; i < 8; i++) { float a = i * PI / 4; fbWideLine(ux + cosf(a) * 8, uy + sinf(a) * 8, ux + cosf(a) * 12, uy + sinf(a) * 12, 1, c); }
+    }
     {   // Zahnrad
       uint16_t c = showSettings ? C_WHITE : C_GREY;
       const int gx = 74, gy = 24;
@@ -2706,11 +2851,22 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       for (int q = 0; q < 4; q++) thickArc(sx, sy, 9, q * 90 + 22.5f, q * 90 + 67.5f, 6, C_RED);
     }
     { const int ox = 27, oy = 24; thickArc(ox, oy, 9, 310, 590, 3, C_GREY); fbWideLine(ox, oy - 12, ox, oy - 2, 1.4f, C_GREY); }   // Power
-    drawAlpha4(LOGO_NEEL, LOGO_NEEL_W, LOGO_NEEL_H, 200, 14, C_WHITE, hb);
-    fb.fillRect(300, 14, 2, 20, C_ACC);
+    if (briOpen()) {   // Helligkeitsleiste statt Logo/Titel: [-] Balken mit % [+]  (Touch x 244–640)
+      const int bx0 = 296, bw = 288;
+      const uint8_t v = briLocal[s.mode];
+      fb.drawRect(246, 6, 40, 36, C_GREY); fb.fillRect(256, 23, 20, 3, C_WHITE);
+      fb.drawRect(594, 6, 40, 36, C_GREY); fb.fillRect(604, 23, 20, 3, C_WHITE); fb.fillRect(613, 14, 3, 20, C_WHITE);
+      fb.drawRect(bx0, 14, bw, 20, C_BORDER);
+      fb.fillRect(bx0 + 2, 16, (bw - 4) * v / 100, 16, C_GREY);
+      char b[8]; snprintf(b, sizeof(b), "%d%%", v);
+      fb.setFont(&fonts::DejaVu12); fb.setTextDatum(textdatum_t::middle_center); fb.setTextColor(C_WHITE);
+      fb.drawString(b, bx0 + bw / 2, 25);
+    } else {
+    drawAlpha4(LOGO_NEEL, LOGO_NEEL_W, LOGO_NEEL_H, 246, 14, C_WHITE, hb);
+    fb.fillRect(346, 14, 2, 20, C_ACC);
     static const char* PN[] = {"SUKI", "ENERGY", "WEATHER", "ENGINE", "SAILSTEER", "AIS", "ANCHOR", "EMERGENCY", "RADAR", "WATCH"};
     fb.setFont(&fonts::DejaVu12); fb.setTextDatum(textdatum_t::middle_left); fb.setTextColor(C_GREY, hb);
-    fb.drawString(showSettings ? "SETTINGS" : PN[constrain((int)page, 1, 10) - 1], 312, 25);
+    fb.drawString(showSettings ? "SETTINGS" : PN[constrain((int)page, 1, 10) - 1], 358, 25);
     {   // Uhrzeit lokal groß + UTC klein, gemeinsam um x 505 zentriert
       const char* lt = online ? s.time : "--:--";
       char ut[48] = "", nx[40] = "";
@@ -2719,16 +2875,18 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       if (wpl) { snprintf(ut, sizeof(ut), "%s til %s", s.wNow[0] ? s.wNow : "-", s.wAt); snprintf(nx, sizeof(nx), "Next: %s", s.wNx[0] ? s.wNx : "-"); }
       else if (online && s.utc[0]) snprintf(ut, sizeof(ut), "UTC %s", s.utc);
       fb.setFont(&fonts::DejaVu24); int wl = fb.textWidth(lt);
-      fb.setFont(&fonts::DejaVu12); int wu = ut[0] ? max(fb.textWidth(ut), nx[0] ? fb.textWidth(nx) : 0) + 8 : 0;
+      const lgfx::IFont* uf = wpl ? (const lgfx::IFont*)&fonts::DejaVu12 : &fonts::DejaVu18;   // UTC einzeilig → größer
+      fb.setFont(uf); int wu = ut[0] ? max(fb.textWidth(ut), nx[0] ? fb.textWidth(nx) : 0) + 8 : 0;
       int tx = 505 - (wl + wu) / 2;
       fb.setTextDatum(textdatum_t::baseline_left);
       fb.setFont(&fonts::DejaVu24); fb.setTextColor(C_WHITE, hb); fb.drawString(lt, tx, 34);
-      fb.setFont(&fonts::DejaVu12);
+      fb.setFont(uf);
       if (wpl) {
         fb.setTextColor(C_WHITE, hb); fb.drawString(ut, tx + wl + 8, 23);
         fb.setTextColor(s.wSoon ? C_AMBER : C_DIM, hb); fb.drawString(nx, tx + wl + 8, 38);
-      } else if (wu) { fb.setTextColor(C_DIM, hb); fb.drawString(ut, tx + wl + 8, 33); }
+      } else if (wu) { fb.setTextColor(C_DIM, hb); fb.drawString(ut, tx + wl + 8, 34); }
     }
+    }   // Ende Logo/Titel/Uhr (bei offener Helligkeitsleiste ausgeblendet)
     // Status: farbiges Quadrat + Text rechtsbündig (Tipp darauf zeigt eine ausgeblendete Warnung wieder)
     fb.setFont(&fonts::DejaVu18);
     int tw = fb.textWidth(label);
@@ -2759,7 +2917,7 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       const int sx = x + w - 1, sy = y;
       float k = constrain(s.pvW / 1500.0f, 0.0f, 1.0f);
       fbClip(x, y, w - 1, h);
-      fb.fillCircle(sx, sy, 30 + 8 * k, lgfx::color565(s.night ? 40 : 56, s.night ? 0 : 42, 0));   // Lichtschein
+      fb.fillCircle(sx, sy, 30 + 8 * k, gDay ? lgfx::color565(255, 236, 180) : lgfx::color565(s.night ? 40 : 56, s.night ? 0 : 42, 0));   // Lichtschein
       for (float a = 100; a <= 170.1f; a += 17.5f) {
         float t = a * PI / 180, r1 = 40 + 22 * k;
         fbWideLine(sx + cosf(t) * 30, sy + sinf(t) * 30, sx + cosf(t) * r1, sy + sinf(t) * r1, 1.5f, C_WSUN);
@@ -2796,12 +2954,20 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       else snprintf(buf, sizeof(buf), "ALARM %d KN", s.windThr);
       centerText(buf, cx, y + 254, &fonts::DejaVu12, C_DIM, tb);
     }
-    // unten links: 10-min-Maximum
-    fb.setFont(&fonts::DejaVu12); fb.setTextDatum(textdatum_t::baseline_left); fb.setTextColor(C_GREY);
-    fb.drawString("MAX 10'", x + 14, y + h - 14);
-    int mw = fb.textWidth("MAX 10'");
+    // unten Mitte: 10-min-Maximum, rechts daneben Tendenzpfeil über das Kurvenfenster (waagerecht = gleich, ±60° bei ±3 kn)
+    centerText("MAX 10'", cx, y + h - 44, &fonts::DejaVu12, C_GREY, tb);
     if (online && !isnan(s.windMax)) snprintf(buf, sizeof(buf), "%.1f", s.windMax); else strcpy(buf, "--");
-    fb.setFont(&fonts::DejaVu18); fb.setTextColor(C_AMBER); fb.drawString(buf, x + 20 + mw, y + h - 13);
+    fb.setFont(&fonts::DejaVu24);
+    const bool hasTr = online && !isnan(s.windTr);
+    int mw = fb.textWidth(buf), mx = cx - (mw + (hasTr ? 26 : 0)) / 2;
+    fb.setTextDatum(textdatum_t::baseline_left); fb.setTextColor(C_AMBER); fb.drawString(buf, mx, y + h - 13);
+    if (hasTr) {
+      const float a = -constrain(s.windTr / 3.0f, -1.0f, 1.0f) * 60 * PI / 180, c = cosf(a), n = sinf(a);
+      const int ax = mx + mw + 16, ay = y + h - 22;
+      const uint16_t ac = red ? C_ONRED : C_WHITE;
+      fbWideLine(ax - c * 10, ay - n * 10, ax + c * 3, ay + n * 3, 1.5f, ac);
+      fb.fillTriangle(lroundf(ax + c * 11), lroundf(ay + n * 11), lroundf(ax + c * 1 - n * 6), lroundf(ay + n * 1 + c * 6), lroundf(ax + c * 1 + n * 6), lroundf(ay + n * 1 - c * 6), ac);
+    }
     // unten rechts: Wassertemperatur (Thermometer), ohne Messwert ausgeblendet
     if (online && !isnan(s.mWtemp)) {
       char wv[12]; snprintf(wv, sizeof(wv), "%.1f", s.mWtemp);
@@ -2839,11 +3005,11 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
     }
     if (showBtn) {
       const char* lbl = aupState == AUP_CONFIRM ? "TAP TO CONFIRM" : aupState == AUP_BUSY ? "SENDING ..."
-                        : aupState == AUP_ERR ? "FAILED - RETRY" : "ANCHOR UP";
+                        : aupState == AUP_ERR ? "FAILED - RETRY" : "LIFT ANCHOR NOW";
       bool conf = aupState == AUP_CONFIRM;
-      uint16_t fillC = conf ? C_AMBER : tb;
+      uint16_t fillC = conf ? C_AMBER : red ? tb : gDay ? lgfx::color565(222, 222, 222) : lgfx::color565(52, 52, 52);   // Taste mit Hintergrund
       uint16_t brd = conf ? C_AMBER : aupState == AUP_ERR ? C_RED : C_GREY;
-      uint16_t txt = conf ? C_BLACK : aupState == AUP_ERR ? C_RED : C_WHITE;
+      uint16_t txt = conf ? C_INK : aupState == AUP_ERR ? C_RED : C_WHITE;
       fb.fillRect(AUP_X0, AUP_Y0, AUP_X1 - AUP_X0, AUP_Y1 - AUP_Y0, fillC);
       fb.drawRect(AUP_X0, AUP_Y0, AUP_X1 - AUP_X0, AUP_Y1 - AUP_Y0, brd);
       centerText(lbl, cx, (AUP_Y0 + AUP_Y1) / 2, &fonts::DejaVu18, txt, fillC);
@@ -2953,7 +3119,7 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       const int bx = ox + ow - 178, by = oy + 20;
       uint16_t bc = ovlKind == 1 ? C_ACC : C_AMBER;
       fb.fillRect(bx, by, 164, 44, bc);
-      centerText(ovlKind == 1 || !s.stormNote ? "ACKNOWLEDGE" : "HIDE 4 H", bx + 82, by + 22, &fonts::DejaVu18, ovlKind == 1 ? C_WHITE : C_BLACK, bc);
+      centerText(ovlKind == 1 || !s.stormNote ? "ACKNOWLEDGE" : "HIDE 4 H", bx + 82, by + 22, &fonts::DejaVu18, ovlKind == 1 ? C_WHITE : C_INK, bc);
     }
   }
   // Seitenpunkte: kleine Quadrate, der aktive Screen als Balken
@@ -3016,19 +3182,22 @@ static void dimBand(uint16_t* p, int n, uint8_t pct) {
 static void render(const DashState& s, bool online, bool redPhase) {
   uint32_t t0 = micros();
   overlayPrepare(s, online);
+  backlightPct(s.bri);
+  static uint32_t bandSum[480 / 24 + 1];
+  static bool bandValid = false;
   for (bandY = 0; bandY < 480; bandY += BAND_H) {
-    fb.setBuffer(bandBuf - bandY * 800, 800, 480);
+    bandNY = fb.Y(bandY); bandNH = fb.Y(min(bandY + BAND_H, 480)) - bandNY;
+    gDy = 0;
+    fb.s.setBuffer(bandBuf - bandNY * LCD_W, LCD_W, LCD_H);
     fbUnclip();
     renderScene(s, online, redPhase);
-    if (s.bri < 100) dimBand(bandBuf, 800 * BAND_H, s.bri);
+    if (s.bri < 100 && !is7B) dimBand(bandBuf, LCD_W * bandNH, s.bri);
     // Prüfsumme: unveränderte Streifen nicht erneut ins PSRAM kopieren (weniger Speicherverkehr → weniger Zucken)
-    static uint32_t bandSum[480 / BAND_H + 1];
-    static bool bandValid = false;
     const uint32_t* w = (const uint32_t*)bandBuf;
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 800 * BAND_H / 2; i++) h = (h ^ w[i]) * 16777619u;
+    for (int i = 0; i < LCD_W * bandNH / 2; i++) h = (h ^ w[i]) * 16777619u;
     int bi = bandY / BAND_H;
-    if (!bandValid || bandSum[bi] != h) rgbPushBand(bandY, BAND_H, bandBuf);
+    if (!bandValid || bandSum[bi] != h) rgbPushBand(bandNY, bandNH, bandBuf);
     bandSum[bi] = h;
     if (bandY + BAND_H >= 480) bandValid = true;
   }
@@ -3046,25 +3215,35 @@ void setup() {
   if (BUZZER_PIN >= 0) { pinMode(BUZZER_PIN, OUTPUT); buzzer(false); }
   boardInit();
   if (!rgbInit()) {   // Panel über esp_lcd mit Bounce-Buffer (Core-Aufteilung Panel/Zeichnen machte es schlechter)
-    Serial.println("RGB-Panel-Init fehlgeschlagen");
-    for (;;) delay(1000);
+    for (;;) { Serial.printf("RGB-Panel-Init fehlgeschlagen (Board %s, intern frei %u B)\n", is7B ? "7B" : "7", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)); delay(2000); }
   }
 
-  applyPalette(false);
+  applyPalette(1);
+  briLoad();
 
   fB56.loadFont(new lgfx::PointerWrapper(font_bold56, sizeof(font_bold56)));
   fB72.loadFont(new lgfx::PointerWrapper(font_bold72, sizeof(font_bold72)));
-  fb.setColorDepth(lgfx::rgb565_nonswapped);   // esp_lcd erwartet RGB565 in nativer Bytefolge
-  bandBuf = (uint16_t*)heap_caps_malloc(800 * BAND_H * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (is7B) {   // nativ zeichnen: Koordinaten ×1,28/×1,25, Schriften eine Stufe größer und geglättet
+    fb.sc = true;
+    BAND_H = 24;
+    f7r12.loadFont(new lgfx::PointerWrapper(font_r12, sizeof(font_r12))); fb.mapFont(&fonts::DejaVu9, &f7r12);
+    f7r17.loadFont(new lgfx::PointerWrapper(font_r17, sizeof(font_r17))); fb.mapFont(&fonts::DejaVu12, &f7r17);
+    f7b23.loadFont(new lgfx::PointerWrapper(font_b23, sizeof(font_b23))); fb.mapFont(&fonts::DejaVu18, &f7b23);
+    f7b29.loadFont(new lgfx::PointerWrapper(font_b29, sizeof(font_b29))); fb.mapFont(&fonts::DejaVu24, &f7b29);
+    f7b47.loadFont(new lgfx::PointerWrapper(font_b47, sizeof(font_b47))); fb.mapFont(&fonts::DejaVu40, &f7b47);
+    f7b70.loadFont(new lgfx::PointerWrapper(font_b70, sizeof(font_b70))); fb.mapFont(&fB56, &f7b70);
+    f7b90.loadFont(new lgfx::PointerWrapper(font_b90, sizeof(font_b90))); fb.mapFont(&fB72, &f7b90);
+  }
+  fb.s.setColorDepth(lgfx::rgb565_nonswapped);   // esp_lcd erwartet RGB565 in nativer Bytefolge
+  bandBuf = (uint16_t*)heap_caps_malloc(LCD_W * fb.Y(BAND_H) * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   Serial.printf("internes RAM frei: %u B, größter Block %u B\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
   if (!bandBuf) {
-    Serial.println("Streifenpuffer: kein internes RAM frei");
-    for (;;) delay(1000);
+    for (;;) { Serial.printf("Streifenpuffer: kein internes RAM frei (größter Block %u B)\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)); delay(2000); }
   }
 
   sMutex = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
@@ -3144,16 +3323,27 @@ void loop() {
       sosStep = constrain((t0x - 12) / 262, 0, 2); dataRev++;     // Schritt-Tabs
     } else if (page == 8 && !showSettings && t0y >= 136 && t0y <= 448) {
       sosStep = (sosStep + 1) % 3; dataRev++;                     // Tipp auf den Text → nächster Schritt
+    } else if (t0x >= 190 && t0x < 238 && t0y < 52 && abs(dx) <= 120) {
+      briOpenMs = briOpen() ? 0 : millis(); dataRev++;            // Sonne → Helligkeitsleiste auf/zu
+    } else if (briOpen() && t0x >= 244 && t0x < 640 && t0y < 52 && abs(dx) <= 120) {
+      xSemaphoreTake(sMutex, portMAX_DELAY); uint8_t m = S.mode; xSemaphoreGive(sMutex);
+      if (localModeMs && millis() - localModeMs < 3000) m = localModeVal;
+      int v = briLocal[m];
+      if (t0x < 290) v -= 10;                                      // [-]
+      else if (t0x >= 590) v += 10;                                // [+]
+      else v = ((t0x - 296) * 100 / 288 + 2) / 5 * 5;              // direkt auf den Balken tippen
+      briLocal[m] = constrain(v, 10, 100); briDirty = true; briOpenMs = millis(); dataRev++;
     } else if (t0x >= 50 && t0x < 96 && t0y < 52) {
       showSettings = !showSettings; settingsOpenedMs = millis(); dataRev++;
-    } else if (showSettings && !(t0x >= 142 && t0x < 190 && t0y < 52)) {
+    } else if (showSettings && !(t0x >= 142 && t0x < 238 && t0y < 52)) {
       showSettings = false; dataRev++;
     } else {
       xSemaphoreTake(sMutex, portMAX_DELAY);
-      bool blinking = S.blink || S.stormNote || S.warnAck, night = S.night;   // auch gelbe Gewitterwarnung und quittierbare Warnungen
+      bool blinking = S.blink || S.stormNote || S.warnAck;   // auch gelbe Gewitterwarnung und quittierbare Warnungen
+      uint8_t m = S.mode;
       bool hasW = S.wAt[0];   // Wachzeile neben der Uhr sichtbar
       xSemaphoreGive(sMutex);
-      if (localNightMs && millis() - localNightMs < 3000) night = localNightVal;
+      if (localModeMs && millis() - localModeMs < 3000) m = localModeVal;
       static uint32_t lastTapMs = 0;   // Doppeltipp auf eine freie Stelle = Tag/Nacht (wie beim Cabin Watch)
       bool dbl = lastTapMs && millis() - lastTapMs < 400;
       lastTapMs = dbl || (t0x >= 142 && t0x < 190 && t0y < 52) ? 0 : millis();
@@ -3162,8 +3352,11 @@ void loop() {
       } else if (t0x >= 640 && t0y < 52 && !blinking) {
         ovlRecall = true; dataRev++;                               // Tipp auf den Status → Warnung wieder einblenden
       } else if ((t0x >= 142 && t0x < 190 && t0y < 52) || (dbl && !blinking)) {
-        localNightVal = !night; localNightMs = millis();
-        nightRequest = localNightVal ? 1 : 0;
+        // Mond: Tag → Dämmerung → Nacht → Tag; Doppeltipp: Nacht ↔ vorheriger Modus
+        static uint8_t preNight = 1;
+        uint8_t nm = (t0x >= 142 && t0x < 190 && t0y < 52) ? (m + 1) % 3 : (m == 2 ? preNight : 2);
+        if (m != 2) preNight = m;
+        localModeVal = nm; localModeMs = millis(); modeRequest = nm;
       } else if (blinking) {
         ackRequested = true; localAckMs = millis();
       }
@@ -3188,7 +3381,12 @@ void loop() {
   bool phase = (now / 500) % 2;
   bool online = lastOkMs && now - lastOkMs < 10000;
 
-  bool nightPreview = localNightMs && now - localNightMs < 3100;
+  bool nightPreview = localModeMs && now - localModeMs < 3100;
+  {   // Helligkeitsleiste: beim Schließen neu zeichnen und Werte speichern
+    static bool wasOpen = false;
+    bool open = briOpen();
+    if (open != wasOpen) { wasOpen = open; dataRev++; if (!open && briDirty) briSave(); }
+  }
   {
     static bool wasBlink = false;
     xSemaphoreTake(sMutex, portMAX_DELAY);
@@ -3241,7 +3439,8 @@ void loop() {
     { char md[10]; bool keep = aisModePending; strlcpy(md, aisR.mode, sizeof(md)); aisR = AIS; if (keep) strlcpy(aisR.mode, md, sizeof(md)); }
     xSemaphoreGive(sMutex);
     if (localAckMs && now - localAckMs < 3000) s.blink = false;
-    if (localNightMs && now - localNightMs < 3000) s.night = localNightVal;
+    if (localModeMs && now - localModeMs < 3000) { s.mode = localModeVal; s.night = s.mode == 2; }
+    s.bri = briLocal[s.mode];
     render(s, online, phase);
     static bool blOn = false;
     if (!blOn) { delay(60); backlightOn(); blOn = true; }   // erst nach dem ersten vollständigen Bild einschalten
