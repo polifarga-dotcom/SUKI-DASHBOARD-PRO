@@ -48,3 +48,15 @@ ssh admin@192.168.0.100 'sudo install -m 755 /tmp/ais-upload-watchdog /usr/local
 
 Telegram: `TG_TOKEN` und `TG_CHAT` in `/etc/default/ais-upload-watchdog` eintragen, dann
 `sudo ais-upload-watchdog --test`. Zustand: `sudo ais-upload-watchdog --status`, Log: `journalctl -t ais-upload-watchdog`.
+
+## Gegenseitiges Image-Backup (`pi-backup.sh`)
+Läuft auf .100 (03:00) und .98 (05:00) per `pi-backup.timer` täglich, sichert aber nur alle 7 Tage
+(`/etc/pi-backup.conf`, `INTERVAL_DAYS`) per `image-backup` auf die SSD des Partners (NFS, Slots A/B abwechselnd).
+Installiert unter `/usr/local/sbin/pi-backup.sh`; diese Datei ist die Referenz.
+
+- Vor dem Aktualisieren wird geprüft, ob die Root-Partition im Image noch für die Daten (+1 GB) reicht.
+  Sonst wird das Image neu angelegt (`image-backup` vergrößert Images nicht und bricht mit „No space left“ ab).
+  Reserve beim Neuanlegen: `EXTRA_MB` (seit 2026-12-01: 8000).
+- Bei jedem Ende werden hängengebliebene Image-Mounts (`/tmp/img-backup-mnt`) und Loop-Geräte gelöst
+  und die NFS-Freigabe ausgehängt.
+- Log: `/var/log/pi-backup.log` bzw. `journalctl -u pi-backup`.
