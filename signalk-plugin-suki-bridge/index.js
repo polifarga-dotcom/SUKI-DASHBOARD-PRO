@@ -102,6 +102,7 @@ module.exports = function (app) {
   // normal first-value-wins behaviour applies.
   let _battSocVenusSeen   = {};  // col → boolean: Venus battery source seen at least once (persists)
   let _battSocVenusLast   = {};  // col → number:  last value from a Venus battery source (persists)
+  let _rigLast            = {};  // col → {v, t}: Cyclops BLE sensors send only every 10–60 s
   let _battDiscoveredCols = {};  // instKey → column assignment ('batt_main_soc' | 'batt_eng_soc')
                                  // Sorted by numeric instance ID: lowest → main, second → engine.
                                  // Persists so re-discovery at 60 s respects prior assignments.
@@ -529,6 +530,7 @@ module.exports = function (app) {
             // Apply unit transform if defined (e.g. Hz → RPM for engine revolutions)
             const transformed = TRANSFORMS[path] ? TRANSFORMS[path](value) : value;
             pending[col] = transformed;
+            if (col === 'rig_port' || col === 'rig_sb') _rigLast[col] = { v: transformed, t: Date.now() };
           });
         } catch (e) {
           app.debug(`Could not subscribe to ${path}: ${e.message}`);
@@ -602,6 +604,13 @@ module.exports = function (app) {
           if (payload[col] == null && _battSocVenusLast[col] != null) {
             payload[col] = _battSocVenusLast[col];
           }
+        }
+
+        // Rig load: hold the last value up to 120 s (the cyclops-ble stale limit),
+        // otherwise a 30 s cycle without a BLE advert would send null and blank the card.
+        for (const col of ['rig_port', 'rig_sb']) {
+          const l = _rigLast[col];
+          if (payload[col] == null && l && Date.now() - l.t < 120000) payload[col] = l.v;
         }
 
         // ── Merge dynamic solar values (sum across all discovered MPPT instances) ─
@@ -854,6 +863,7 @@ module.exports = function (app) {
       _discoveredPaths       = new Set();
       _battSocVenusSeen      = {};
       _battSocVenusLast      = {};
+      _rigLast               = {};
       _battDiscoveredCols    = {};
 
       app.setPluginStatus('Stopped');
