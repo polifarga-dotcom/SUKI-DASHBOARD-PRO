@@ -35,6 +35,7 @@
 
 'use strict';
 const dbus = require('dbus-next');
+const fs = require('fs');
 
 const COMPANY_ID = 0x04c3;   // Mantracourt Electronics Ltd
 const SEED       = [0x5c, 0x6f, 0x2f, 0x41, 0x21, 0x7a, 0x26, 0x45, 0x5c, 0x6f];
@@ -216,7 +217,13 @@ module.exports = function (app) {
       const a = adapters.find(x => x.path.endsWith('/' + options.adapter));
       return a ? a.path : null;
     }
-    const usb = adapters.find(x => x.modalias.startsWith('usb:'));
+    // Newer BlueZ reports the same 'usb:v1D6B…' modalias for UART adapters too,
+    // so the sysfs path decides (onboard Pi BT hangs off serial0).
+    const isUsb = x => {
+      try { return /\/usb\d/.test(fs.realpathSync('/sys/class/bluetooth/' + x.path.split('/').pop())); }
+      catch (e) { return x.modalias.startsWith('usb:'); }
+    };
+    const usb = adapters.find(isUsb);
     return (usb || adapters[0] || {}).path || null;
   }
 
