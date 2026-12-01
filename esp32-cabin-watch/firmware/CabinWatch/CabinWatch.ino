@@ -109,6 +109,7 @@ struct Cabin {
   char wSt[8]; float wKn, wMax, wThr; char wSrc[6]; int wWin; float hist[60]; uint8_t nHist;
   char bSt[8]; float soc; char rSt[8]; float hpa, baroD;
   bool hasW, wSoon; char wNow[24], wNx[24], wAt[6];   // Wachplan (nur Anzeige)
+  char warn[92]; uint8_t nWarn;                      // erste Warnung (nur ohne Alarm) + Anzahl
 };
 static Cabin cab, rx;
 static SemaphoreHandle_t mtx;
@@ -174,6 +175,7 @@ static void parseCabin(const char* body, size_t len) {
   cpy(n.time, sizeof(n.time), doc["time"]); cpy(n.utc, sizeof(n.utc), doc["utc"]); cpy(n.date, sizeof(n.date), doc["date"]);
   cpy(n.sr, sizeof(n.sr), doc["sr"]); cpy(n.ss, sizeof(n.ss), doc["ss"]); cpy(n.status, sizeof(n.status), doc["status"]);
   n.blink = doc["blink"] | false; n.acked = doc["acked"] | false;
+  cpy(n.warn, sizeof(n.warn), doc["warn"]); n.nWarn = doc["nw"] | 0;
   for (JsonVariantConst k : doc["keys"].as<JsonArrayConst>()) if (n.nKeys < 6) cpy(n.keys[n.nKeys++], 14, k);
   JsonObjectConst a = doc["anc"];
   cpy(n.aSt, sizeof(n.aSt), a["st"]); n.aAct = a["act"] | false;
@@ -472,6 +474,7 @@ static const char* alarmName(const char* k) {
   if (!strcmp(k, "water")) return "WATER";
   if (!strcmp(k, "engtemp")) return "ENGINE TEMP";
   if (!strcmp(k, "test")) return "TEST ALARM";
+  if (!strcmp(k, "coast")) return "LAND AHEAD";   // Küstenwache (Land oder Untiefe voraus)
   if (!strncmp(k, "storm", 5)) return "THUNDERSTORM";
   if (!strncmp(k, "rig", 3)) return "RIG LOAD";
   if (!strncmp(k, "ais", 3)) return "AIS TARGET";
@@ -543,7 +546,23 @@ static void drawHome(const Cabin& d, bool stale, bool blink) {
     const char* txt = stale ? "NO DATA" : ok ? "ALL OK" : "NOTICE";
     uint32_t c = stale ? P->warn : ok ? P->ok : P->warn;
     fb.fillCircle(318, 30, 6, c); T(txt, 332, 36, &fB17F, c);
-    if (d.hasW && !stale && d.wAt[0]) {   // Wachplan statt UTC: wer hat Wache bis wann, darunter der Nächste (gelb 10 min vorher)
+    if (!stale && !ok && d.warn[0]) {   // Warnung im Klartext, auf bis zu 3 Zeilen umbrochen
+      if (d.nWarn > 1) { sprintf(s, "+%d", d.nWarn - 1); T(s, 472, 36, &fB13F, P->warn, textdatum_t::baseline_right); }
+      const char* p = d.warn;
+      for (int ln = 0; ln < 3 && *p; ln++) {
+        char line[92]; int n = 0, cut = 0;
+        while (p[n]) {   // so viele Wörter wie in 154 px passen
+          line[n] = p[n]; line[n + 1] = 0;
+          if (TW(line, &fB13F) > 154) break;
+          n++;
+          if (p[n] == ' ' || !p[n]) cut = n;
+        }
+        if (!p[n]) cut = n; else if (!cut) cut = n;   // einzelnes überlanges Wort: hart umbrechen
+        if (ln == 2 && p[cut]) { cut = max(0, cut - 2); strcpy(line + cut, ".."); } else line[cut] = 0;
+        T(line, 318, 60 + ln * 20, &fB13F, P->warn);
+        p += cut; while (*p == ' ') p++;
+      }
+    } else if (d.hasW && !stale && d.wAt[0]) {   // Wachplan statt UTC: wer hat Wache bis wann, darunter der Nächste (gelb 10 min vorher)
       T(d.date, 318, 58, &fR13F, P->dim);
       snprintf(s, sizeof(s), "%s til %s", d.wNow[0] ? d.wNow : "-", d.wAt);
       T(s, 318, 80, fitF(s, 154, {&fB17F, &fB13F, &fR11F}), P->txt);
