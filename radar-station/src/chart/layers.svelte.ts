@@ -18,7 +18,7 @@ export interface ProviderInfo {
 	kind: Kind;
 	resolution: string | null;
 	maxNativeZoom: number;
-	mode: 'cache' | 'live' | 'direct';
+	mode: 'cache' | 'live' | 'direct' | 'local';
 	prefetch: boolean;
 	prefetchMax: number;
 	needsKey: boolean;
@@ -132,8 +132,8 @@ export async function loadProviders() {
 		providers.loaded = true;
 		providers.error = '';
 		for (const p of providers.list)
-			if (p.kind !== 'base' && p.kind !== 'overlay' && !chartCfg.layers.some((l) => l.id === p.id))
-				chartCfg.layers.push({ id: p.id, on: false, opacity: 0.25, dx: 0, dy: 0 });
+			if (p.kind !== 'base' && (p.kind !== 'overlay' || p.mode === 'local') && !chartCfg.layers.some((l) => l.id === p.id))
+				chartCfg.layers.push({ id: p.id, on: false, opacity: p.kind === 'overlay' ? 1 : 0.25, dx: 0, dy: 0 });
 	} catch (e) {
 		providers.error = 'Chart server not reachable';
 	}

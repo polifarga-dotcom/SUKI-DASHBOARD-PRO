@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coastw } from '../data/coastwatch.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { RadarRenderer, type View } from '../radar/renderer';
 	import { drawOverlay } from '../radar/overlay';
@@ -317,6 +318,7 @@
 				measure: pane === 0 ? tools.measure : null,
 				routes: rt.list.filter((r) => r.show && !(pane === 0 && r.id === rt.editing)),
 				alignFirst: pane === 0 ? (tools.align?.first ?? null) : null,
+				coast: coastw.ok ? coastw.s : null,
 				now: Date.now(),
 				label
 			});

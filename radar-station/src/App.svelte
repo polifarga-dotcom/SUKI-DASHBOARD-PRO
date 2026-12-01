@@ -8,6 +8,10 @@
 	import { unlockAudio } from './alarms/audio';
 	import { startAlarmSync } from './alarms/alarmsync.svelte';
 	import { startNodeRed, nr, mobSet } from './data/nodered.svelte';
+	import { startStarlink, slUsage } from './data/starlink.svelte';
+	import StarlinkData from './ui/StarlinkData.svelte';
+	import StatusPop from './ui/StatusPop.svelte';
+	import { startCoastWatch } from './data/coastwatch.svelte';
 	import { startSim } from './sim/simulator';
 	import { tools, addMarker } from './radar/tools.svelte';
 	import { fmtDeg, fmtSpeed, fmtLat, fmtLon, dec } from './lib/geo';
@@ -36,6 +40,9 @@
 	let clock = $state(new Date());
 	/** neuere App-Version auf dem Pi (version.txt ≠ eigene Build-Kennung) */
 	let updateReady = $state(false);
+	// Status-Tafel über der Karte zum angetippten Kopfzeilen-Chip (nochmal tippen oder X schließt)
+	let pop = $state<null | 'sk' | 'gps' | 'rdr' | 'sl'>(null);
+	const togglePop = (k: 'sk' | 'gps' | 'rdr' | 'sl') => (pop = pop === k ? null : k);
 
 	$effect(() => {
 		document.documentElement.dataset.theme = settings.theme;
@@ -51,6 +58,8 @@
 		const stopNr = startNodeRed();
 		const stopWatch = startWatchPlan();
 		const stopRoutes = startRoutes();
+		const stopStarlink = startStarlink();
+		const stopCoast = startCoastWatch();
 		if (settings.sim) setTimeout(startSim, 1500);
 		const t1 = setInterval(() => computeTargets(), 500);
 		const t2 = setInterval(() => {
@@ -128,6 +137,8 @@
 			stopNr();
 			stopWatch();
 			stopRoutes();
+			stopStarlink();
+			stopCoast();
 			window.removeEventListener('keydown', onKey);
 			document.removeEventListener('visibilitychange', onVis);
 			window.removeEventListener('pageshow', onVis);
@@ -232,9 +243,10 @@
 		<div class="status">
 			{#if updateReady}<button class="update" onclick={() => location.reload()} title={t('A newer version is on the Pi – tap to load it')}>{t('Update available')}</button>{/if}
 			<button class="mob" class:hold={mobHold} onpointerdown={mobDown} onpointerup={mobUp} onpointerleave={mobUp} onpointercancel={mobUp} title={t('Man overboard – hold')} aria-label={t('Man overboard – hold')}>MOB</button>
-			<span class="pill" class:ok={sk.connected} title={sk.connected ? t('SignalK connected') : t('SignalK disconnected')}>SK</span>
-			<span class="pill" class:ok={nav.fresh} class:warn={!nav.fresh && !!nav.pos} title={nav.fresh ? t('GPS position current') : nav.pos ? t('GPS position outdated') : t('No GPS position')}>GPS</span>
-			<span class="pill" class:ok={radar.connected} title={t('Radar server')}>RDR</span>
+			<button class="pill chipbtn" aria-pressed={pop === 'sk'} onclick={() => togglePop('sk')} class:ok={sk.connected} title={sk.connected ? t('SignalK connected') : t('SignalK disconnected')}>SK</button>
+			<button class="pill chipbtn" aria-pressed={pop === 'gps'} onclick={() => togglePop('gps')} class:ok={nav.fresh} class:warn={!nav.fresh && !!nav.pos} title={nav.fresh ? t('GPS position current') : nav.pos ? t('GPS position outdated') : t('No GPS position')}>GPS</button>
+			<button class="pill chipbtn" aria-pressed={pop === 'rdr'} onclick={() => togglePop('rdr')} class:ok={radar.list.length > 0} title={radar.list.length ? t('Radar connected') : t('No radar connected')}>RDR</button>
+			{#if slUsage.u}<button class="pill chipbtn" class:ok={slUsage.u.online} class:warn={slUsage.u.reachable && !slUsage.u.online} aria-pressed={pop === 'sl'} onclick={() => togglePop('sl')} title={slUsage.u.online ? t('Starlink online · {ms} ms', { ms: Math.round(slUsage.u.latencyMs ?? 0) }) : slUsage.u.reachable ? t('Starlink offline') : t('Starlink dish not reachable')}>SL</button>{/if}
 			{#if settings.sim}<span class="pill sim">SIM</span>{/if}
 			<span class="num clock">{timeFmt(clock)}</span>
 			{#if wNow?.on}
@@ -272,6 +284,8 @@
 	<main class:withside={settings.sidePanel}>
 		<div class="screens">
 			<AlarmBar now={clock.getTime()} />
+			{#if pop === 'sl'}<div class="slpop"><StarlinkData onclose={() => (pop = null)} /></div>
+			{:else if pop}<div class="slpop"><StatusPop kind={pop} onclose={() => (pop = null)} /></div>{/if}
 			<button class="sidetoggle" onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')} aria-expanded={settings.sidePanel}>
 				<Icon name={settings.sidePanel ? 'chevronRight' : 'chevronLeft'} size={18} />
 			</button>
@@ -324,6 +338,9 @@
 	.pill.ok, .pill.warn { color: var(--pill-fg); }
 	.pill.ok { background: var(--pill-ok); }
 	.pill.warn { background: var(--pill-warn); }
+	.chipbtn { border: 0; min-height: 0; cursor: pointer; font-family: inherit; }
+	.chipbtn[aria-pressed='true'] { outline: 2px solid var(--text); outline-offset: 1px; }
+	.slpop { position: absolute; top: 96px; right: 30px; z-index: 36; width: min(420px, calc(100% - 46px)); }
 	.pill.sim { background: var(--sim-bg); color: var(--sim-fg); }
 	.clock { margin: 0 6px; color: var(--muted); }
 	.aisoff { background: var(--pill-warn); border-color: var(--pill-warn); color: var(--pill-fg); font-weight: 800; }

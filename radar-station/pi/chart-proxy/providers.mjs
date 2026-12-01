@@ -114,6 +114,36 @@ export const PROVIDERS = [
 		info: 'Light black-and-white version of Toner. Uses the Stadia Maps key.'
 	},
 	{
+		id: 'stadia_dark',
+		name: 'Stadia Alidade Smooth Dark',
+		kind: 'base',
+		type: 'xyz',
+		url: 'https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}@2x.png?api_key={key}',
+		ext: 'png',
+		maxNativeZoom: 20,
+		needsKey: true,
+		keyFrom: 'stadia_toner',
+		mode: 'live',
+		prefetch: false,
+		attribution: '© Stadia Maps © OpenMapTiles © OpenStreetMap contributors',
+		info: 'Dark, calm map for night watch. Uses the Stadia Maps key.'
+	},
+	{
+		id: 'stadia_outdoors',
+		name: 'Stadia Outdoors',
+		kind: 'base',
+		type: 'xyz',
+		url: 'https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}@2x.png?api_key={key}',
+		ext: 'png',
+		maxNativeZoom: 20,
+		needsKey: true,
+		keyFrom: 'stadia_toner',
+		mode: 'live',
+		prefetch: false,
+		attribution: '© Stadia Maps © OpenMapTiles © OpenStreetMap contributors',
+		info: 'Hill shading and contour lines – coastal landmarks and anchorages under high land. Uses the Stadia Maps key.'
+	},
+	{
 		id: 'esri_ocean',
 		name: 'Esri Ocean',
 		kind: 'base',
@@ -157,6 +187,21 @@ export const PROVIDERS = [
 		prefetch: false,
 		attribution: 'Esri, GEBCO, NOAA, Garmin, HERE and other contributors',
 		info: 'Neutral dark-grey canvas. Uses the ArcGIS key.'
+	},
+	{
+		id: 'noaa_ncds',
+		name: 'NOAA Charts (US waters)',
+		kind: 'base',
+		type: 'xyz',
+		// ArcGIS-Kachelcache beginnt bei Web-Mercator-Zoom 2 → Level = z − 2
+		url: 'https://gis.charttools.noaa.gov/arcgis/rest/services/MarineChart_Services/NOAACharts/MapServer/tile/{z2}/{y}/{x}',
+		ext: 'png',
+		maxNativeZoom: 18,
+		mode: 'cache',
+		prefetch: true, // US-Behörde, gemeinfrei
+		ttlDays: 30,
+		attribution: 'NOAA Office of Coast Survey (NCDS)',
+		info: 'Official NOAA nautical chart drawn from the ENCs, updated weekly. Only US waters incl. Puerto Rico, US Virgin Islands, Hawaii, Alaska and Guam – empty elsewhere.'
 	},
 	{
 		id: 'seamark',
@@ -329,6 +374,32 @@ export const PROVIDERS = [
 		ttlDays: 180,
 		attribution: 'EMODnet Bathymetry Consortium',
 		info: 'European seas incl. Mediterranean, ~115 m grid.'
+	},
+	{
+		id: 'depth_offline',
+		resolution: '~460 m grid',
+		name: 'Depth offline (GEBCO on the Pi)',
+		kind: 'depth',
+		type: 'local',
+		ext: 'png',
+		maxNativeZoom: 12,
+		mode: 'local',
+		prefetch: false,
+		attribution: 'GEBCO Compilation Group (2026) GEBCO 2026 Grid',
+		info: 'Depth bands rendered on the Pi from the downloaded GEBCO 2026 grid – works without internet. Red 0–2 m, orange 2–5 m, then blue steps 10/20/50/100/200/1000 m. Coarse grid: not for pilotage.'
+	},
+	{
+		id: 'coast_offline',
+		resolution: 'OSM ~10–50 m',
+		name: 'Coastline offline (coast watch data)',
+		kind: 'overlay',
+		type: 'local',
+		ext: 'png',
+		maxNativeZoom: 16,
+		mode: 'local',
+		prefetch: false,
+		attribution: 'Coastline © OpenStreetMap contributors (osmdata.openstreetmap.de)',
+		info: 'The coastline the coast watch uses, drawn on the Pi from the downloaded data – works without internet. Shows from zoom 7. Compare it with the chart to see where it is off.'
 	},
 	{
 		id: 'gebco',

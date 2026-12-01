@@ -6,7 +6,7 @@
 	import { fmtDist, D2R, R2D, NM, dec } from '../lib/geo';
 	import { t, timeFmt } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
-	import { nr, pushAisConfig, setAisSource, setRigConfig } from '../data/nodered.svelte';
+	import { nr, pushAisConfig, setAisSource, setRigConfig, setGpsAlarm } from '../data/nodered.svelte';
 	const preset = (p: AlarmPreset) => {
 		applyAlarmPreset(p);
 		pushAisConfig();
@@ -83,6 +83,15 @@
 			<label class="ctl"><span>{t('Warning (orange) from')} <b class="num">{dec(nr.rigCfg.warn, 1)} t</b></span><input type="range" min="1" max="8" step="0.1" value={nr.rigCfg.warn} oninput={(e) => setRigConfig({ warn: Math.min(Number((e.target as HTMLInputElement).value), nr.rigCfg!.alarm - 0.1) })} /></label>
 			<label class="ctl"><span>{t('Alarm from')} <b class="num">{dec(nr.rigCfg.alarm, 1)} t</b></span><input type="range" min="1" max="8" step="0.1" value={nr.rigCfg.alarm} oninput={(e) => setRigConfig({ alarm: Math.max(Number((e.target as HTMLInputElement).value), nr.rigCfg!.warn + 0.1) })} /></label>
 			<div class="small">{t('Rig alarm runs on the Pi (Cyclops sensors): Mini Dash, Cabin Watch and piezo use the same limits; acknowledging anywhere acknowledges everywhere.')}</div>
+		</section>
+	{/if}
+
+	{#if nr.gpsOn != null}
+		<section>
+			<b>{t('GPS monitoring')}</b>
+			<label class="chk"><input type="checkbox" checked={nr.gpsOn} onchange={(e) => setGpsAlarm((e.target as HTMLInputElement).checked)} /> {t('Alarm when the GPS position is lost or jumps')}</label>
+			{#if nr.gps}<div class="small num">{t('Now: {s}', { s: nr.gps.st === 'ok' ? t('OK') : nr.gps.st === 'warn' ? t('poor accuracy') : t('alarm') })} · HDOP {nr.gps.hdop != null ? dec(nr.gps.hdop, 1) : "—"} · {t('{n} satellites', { n: nr.gps.sats ?? '—' })}</div>{/if}
+			<div class="small">{t('Runs on the Pi: alarm after 60 s without a position or on a jump of more than 300 m that the boat cannot have sailed; warning at HDOP above 5 or fewer than 4 satellites.')}</div>
 		</section>
 	{/if}
 

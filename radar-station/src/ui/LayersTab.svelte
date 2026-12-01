@@ -32,6 +32,7 @@
 	import { coast } from '../chart/coast.svelte';
 	import { pwDelete } from '../chart/pw.svelte';
 	import PwSync from './PwSync.svelte';
+	import MoonCard from './MoonCard.svelte';
 
 	let open = $state<string | null>(null);
 	let presetName = $state('');
@@ -241,6 +242,7 @@
 				{#each [25, 50, 100, 200, 400] as r}<option value={r}>± {r} nm</option>{/each}
 			</select>
 		</label>
+		<MoonCard />
 		<div class="seg">
 			<button class:on={!settings.wxFavOnly} onclick={() => (settings.wxFavOnly = false)}>{t('All models')}</button>
 			<button class:on={settings.wxFavOnly} onclick={() => (settings.wxFavOnly = true)}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favCount(apiAll) })}</button>

@@ -9,6 +9,8 @@
 	import { wx, loadUsage } from '../chart/weather.svelte';
 	import Icon from './Icon.svelte';
 	import HelmButton from './HelmButton.svelte';
+	import AisForward from './AisForward.svelte';
+	import CoastWatch from './CoastWatch.svelte';
 
 	// Kielspur: Anzeige-Länge in Stufen, Speicherung auf dem Pi (Tage, Größe, Löschen)
 	const TRACK_STEPS = [0, 1, 2, 3, 6, 12, 24, 48, 72, 168, 336, 720, 2160, 8760];
@@ -217,6 +219,10 @@
 			</div>
 		</div>
 	</section>
+
+	<CoastWatch />
+
+	<AisForward />
 
 	<HelmButton />
 

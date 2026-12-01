@@ -145,6 +145,8 @@
       <div class="kv"><span>Day's run</span><b id="dayRun">—</b></div>
       <div class="kv"><span>Last 24 h</span><b id="run24">—</b></div>
       <div class="kv"><span>SOG</span><b id="sog">—</b></div>
+      <div class="kv" id="cwRow"><span>Coast ahead</span><b id="cw">—</b></div>
+      <div class="kv"><span>Landfall</span><b id="lf">—</b></div>
     </section>
   </div>
 </main>
@@ -278,6 +280,24 @@
   setInterval(pollShared, 5000);
   setInterval(renderWatch, 1000);
   setInterval(pollRun, 60000);
+
+  // ── Küstenwache (chart-proxy, alle 10 s gerechnet): Korridor voraus und Landfall, nur Anzeige ──
+  function mins(m) { return m == null ? '' : Math.round(m) + ' min'; }
+  function pollCoast() {
+    xhr('GET', '/tiles/api/coastwatch', null, function (ok, j) {
+      var c = ok && j ? j.corridor : null, l = ok && j ? j.landfall : null, txt = '—', cls = 'kv';
+      if (ok && j && j.cfg && !j.cfg.on) txt = 'off';
+      else if (c && c.snoozed) txt = 'approach (silenced)';
+      else if (c && c.level !== 'ok') { txt = (c.kind === 'shallow' ? 'SHALLOW ' : 'LAND ') + mins(c.min) + ' · ' + nm(c.m); cls = 'kv soon'; }
+      else if (c) txt = 'clear ' + nm(c.rangeM);
+      else if (ok && j) txt = 'below ' + (j.cfg ? j.cfg.minKn : '?') + ' kn';
+      $('cw').textContent = txt;
+      $('cwRow').className = cls;
+      $('lf').textContent = l && l.m != null ? nm(l.m) + (l.min != null ? ' · ' + mins(l.min) : '') : l ? '> 100 NM' : '—';
+    });
+  }
+  pollCoast();
+  setInterval(pollCoast, 10000);
   // Wachplan: nur Anzeige (geändert wird er ausschließlich in der Radar-App)
   // Plan läuft in UTC; Wechselzeit in Ortszeit (GPS-Zone aus Node-RED)
   function locHM(at, fb) {

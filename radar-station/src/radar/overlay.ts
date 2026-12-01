@@ -5,6 +5,7 @@ import { routeLength, D2R, bearingOf, fmtDeg, fmtDist, norm2pi, numStr, ringStep
 import type { Settings, Theme } from '../lib/settings.svelte';
 import type { OwnShip } from '../data/signalk.svelte';
 import type { Target } from '../collision/targets.svelte';
+import type { CoastState } from '../data/coastwatch.svelte';
 import type { Ebl, Marker } from './tools.svelte';
 import { toScreen, type View } from './view';
 import { markIcon } from './markIcons';
@@ -34,6 +35,8 @@ export interface OverlayInput {
 	/** gespeicherte, eingeblendete Routen */
 	routes: { name: string; color: string; pts: (LatLon & { name?: string })[] }[];
 	alignFirst: LatLon | null;
+	/** Küstenwache vom Pi: Korridor voraus, Landfall-Punkt, MOB-Abdrift */
+	coast?: CoastState | null;
 	now: number;
 	label: string; // z. B. „A“ im Dual-Range-Modus
 }
@@ -580,6 +583,77 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 				const nm = i === 0 ? (short ? `${r.name} · ${short}` : r.name) : short;
 				if (nm) label(ctx, C, font(i === 0 ? 12 : 11, i === 0 ? 800 : 600), nm, x + 8, y - 6, r.color);
 			});
+		}
+	}
+
+	// ── Küstenwache: Korridor (Fächer ± Sicherheitsabstand bis Warnzeit), Treffer, Landfall, MOB-Abdrift ──
+	const cw = I.coast;
+	if (own.pos && cw) {
+		const P = (x: number, y: number) => toScreen(v, x, y);
+		const at = (p: LatLon) => P(...toLocal(own.pos!, p));
+		const c = cw.corridor;
+		if (c && c.dirs.length) {
+			const col = c.level === 'alarm' ? C.danger : c.level === 'warn' ? C.caution : C.safe;
+			const d0 = c.dirs[0], d1 = c.dirs[c.dirs.length - 1];
+			const side = (d: number, k: number): [number, number] => [Math.cos(d) * k, -Math.sin(d) * k]; // senkrecht zur Richtung d (k > 0 = rechts)
+			const pts: [number, number][] = [side(d0, -c.safeM), [Math.sin(d0) * c.rangeM + side(d0, -c.safeM)[0], Math.cos(d0) * c.rangeM + side(d0, -c.safeM)[1]]];
+			for (const d of c.dirs) pts.push([Math.sin(d) * c.rangeM, Math.cos(d) * c.rangeM]);
+			pts.push([Math.sin(d1) * c.rangeM + side(d1, c.safeM)[0], Math.cos(d1) * c.rangeM + side(d1, c.safeM)[1]], side(d1, c.safeM));
+			ctx.beginPath();
+			pts.map(([x, y]) => P(x, y)).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+			ctx.closePath();
+			ctx.globalAlpha = c.snoozed ? 0.05 : 0.13;
+			ctx.fillStyle = col;
+			ctx.fill();
+			ctx.globalAlpha = 1;
+			ctx.strokeStyle = col;
+			ctx.lineWidth = 1.5;
+			ctx.setLineDash([6, 5]);
+			ctx.stroke();
+			ctx.setLineDash([]);
+			if (c.level !== 'ok' && c.lat != null && c.lon != null && c.min != null) {
+				const [x, y] = at({ lat: c.lat, lon: c.lon! });
+				ctx.strokeStyle = col;
+				ctx.lineWidth = 3;
+				ctx.beginPath();
+				ctx.moveTo(x - 8, y - 8);
+				ctx.lineTo(x + 8, y + 8);
+				ctx.moveTo(x + 8, y - 8);
+				ctx.lineTo(x - 8, y + 8);
+				ctx.stroke();
+				label(ctx, C, font(12, 800), `${c.kind === 'shallow' ? '≈' : '▲'} ${Math.max(0, Math.round(c.min))} min`, x + 10, y - 8, col);
+			}
+		}
+		const lf = cw.landfall;
+		if (lf?.lat != null && lf.lon != null && lf.m != null && !(c && c.level !== 'ok')) {
+			const [x, y] = at({ lat: lf.lat, lon: lf.lon });
+			if (x > -20 && x < W + 20 && y > -20 && y < H + 20) {
+				ctx.fillStyle = C.ebl;
+				ctx.beginPath();
+				ctx.moveTo(x, y - 6);
+				ctx.lineTo(x + 6, y);
+				ctx.lineTo(x, y + 6);
+				ctx.lineTo(x - 6, y);
+				ctx.closePath();
+				ctx.fill();
+				label(ctx, C, font(11, 700), `Landfall ${fmtDist(lf.m)}`, x + 9, y - 6, C.ebl);
+			}
+		}
+		for (const m of cw.mob ?? []) {
+			const mk = I.markers.find((k) => k.kind === 'mob' && String(k.id) === String(m.id));
+			if (!mk) continue;
+			const [ax, ay] = at(mk.pos), [bx, by] = at(m);
+			ctx.strokeStyle = C.danger;
+			ctx.lineWidth = 2;
+			ctx.setLineDash([4, 4]);
+			ctx.beginPath();
+			ctx.moveTo(ax, ay);
+			ctx.lineTo(bx, by);
+			ctx.stroke();
+			ctx.setLineDash([]);
+			ctx.beginPath();
+			ctx.arc(bx, by, 7, 0, Math.PI * 2);
+			ctx.stroke();
 		}
 	}
 

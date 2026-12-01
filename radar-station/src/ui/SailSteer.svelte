@@ -5,7 +5,7 @@
 	import type { Wind } from '../lib/instruments';
 	import { t } from '../lib/i18n.svelte';
 
-	let { w, twaTxt, twsTxt, twdTxt, stwTxt, sogTxt, calc }: {
+	let { w, twaTxt, twsTxt, twdTxt, stwTxt, sogTxt, calc, destRel = null, layRel = null, upAwa = null }: {
 		w: Wind;
 		twaTxt: string;
 		twsTxt: string;
@@ -13,7 +13,15 @@
 		stwTxt: string;
 		sogTxt: string;
 		calc: boolean;
+		/** Peilung zum Ziel und Kurs auf dem anderen Bug (Layline), Grad relativ zum Bug */
+		destRel?: number | null;
+		layRel?: number | null;
+		/** Ziel-AWA am Wind aus der Polare (Grad); ohne Polare feste Sektoren 20–60° */
+		upAwa?: number | null;
 	} = $props();
+	// Sektor ±7° um den Ziel-AWA: Zeiger darin = optimal hoch am Wind
+	const s0 = $derived(upAwa != null ? Math.max(8, upAwa - 7) : 20);
+	const s1 = $derived(upAwa != null ? upAwa + 7 : 60);
 
 	const C = 150;
 	const R = 128;
@@ -53,9 +61,9 @@
 		</radialGradient>
 	</defs>
 	<circle cx={C} cy={C} r={R + 4} fill="url(#ssface)" stroke="var(--ss-bezel)" stroke-width="2" />
-	<!-- Am-Wind-Sektoren 20–60° -->
-	<path d={arc(-60, -20, R - 6)} stroke="var(--ss-port)" stroke-width="10" fill="none" />
-	<path d={arc(20, 60, R - 6)} stroke="var(--ss-stbd)" stroke-width="10" fill="none" />
+	<!-- Am-Wind-Sektoren: aus der Polare um den Ziel-AWA, sonst 20–60° -->
+	<path d={arc(-s1, -s0, R - 6)} stroke="var(--ss-port)" stroke-width="10" fill="none" />
+	<path d={arc(s0, s1, R - 6)} stroke="var(--ss-stbd)" stroke-width="10" fill="none" />
 	<!-- Skala -->
 	{#each ticks as d}
 		{@const major = d % 30 === 0}
@@ -69,6 +77,15 @@
 	{/each}
 	<!-- Rumpf -->
 	<path d="M150 104 C162 122 163 160 158 196 L142 196 C137 160 138 122 150 104 Z" fill="var(--ss-hull)" stroke="var(--ss-hullline)" stroke-width="1.5" />
+	<!-- Layline: Kurs nach der Wende/Halse (gestrichelt), Ziel als Raute am Rand -->
+	{#if layRel != null}
+		{@const [lx, ly] = pt(layRel, R - 8)}
+		<line x1={C} y1={C} x2={lx} y2={ly} stroke="var(--warn)" stroke-width="2" stroke-dasharray="6 5" />
+	{/if}
+	{#if destRel != null}
+		{@const [dx, dy] = pt(destRel, R - 6)}
+		<rect x={dx - 6} y={dy - 6} width="12" height="12" transform="rotate(45 {dx} {dy})" fill="var(--warn)" stroke="var(--ss-bezel)" />
+	{/if}
 	<!-- TWA-Dreieck -->
 	{#if twaTri}
 		{@const [tx, ty] = pt(twaDeg!, R - 32)}

@@ -10,10 +10,12 @@ import type { Situation } from '../collision/cpa';
 import { playAlarm, playWarning } from './audio';
 import { t, t as tr } from '../lib/i18n.svelte';
 import { nr, nrAck } from '../data/nodered.svelte';
+import { starlink, ackStarlink } from '../data/starlink.svelte';
+import { coastw } from '../data/coastwatch.svelte';
 
 export type Level = 'alarm' | 'warning';
 
-export type Category = 'collision' | 'guard' | 'sart' | 'lost' | 'system' | 'mob' | 'depth' | 'watch' | 'squall' | 'rig';
+export type Category = 'collision' | 'guard' | 'sart' | 'lost' | 'system' | 'mob' | 'depth' | 'watch' | 'squall' | 'rig' | 'gps' | 'coast';
 
 export interface Alarm {
 	id: string;
@@ -42,7 +44,9 @@ const CATEGORY_LABEL: Record<Category, string> = {
 	depth: 'Shallow water',
 	watch: 'Watch alarm',
 	squall: 'Squall',
-	rig: 'Rig load'
+	rig: 'Rig load',
+	gps: 'GPS',
+	coast: 'Coast'
 };
 export const categoryLabel = (c: Category) => t(CATEGORY_LABEL[c]);
 
@@ -110,6 +114,12 @@ const ADVICE: Record<Situation, string> = {
 };
 
 const mins = (sec: number) => (sec < 90 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`);
+/** MOB: geschätzte Abdrift nach Lee (nur Wind, ohne Strom) vom Pi */
+function mobDrift(id: number | string) {
+	const d = coastw.s?.mob?.find((x) => String(x.id) === String(id));
+	if (!d || !(d.driftKn > 0)) return '';
+	return ' ' + tr('Estimated leeway {k} kn downwind (wind only, no current){l}.', { k: dec(d.driftKn, 1), l: d.min != null ? tr(', reaches land in about {t}', { t: mins(d.min * 60) }) : '' });
+}
 
 function collisionText(tg: Target) {
 	const e = tg.enc!;
@@ -190,6 +200,65 @@ export function evaluateAlarms(now = Date.now()) {
 		});
 	}
 
+	// Starlink: nach einer Fahrt > 12 sm vom Land wieder in Küstennähe → Ocean Mode zurückstellen (Pi prüft alle 5 min)
+	if (starlink.warn)
+		want.set('starlink', {
+			id: 'starlink',
+			level: 'warning',
+			category: 'system',
+			title: t('Starlink Ocean Mode still on?'),
+			detail: t('SUKI was more than 12 nm from land and is now within {d} nm of the coast.', { d: starlink.distNm != null ? dec(starlink.distNm, 1) : '6' }),
+			advice: t('Switch Starlink back from Ocean Mode in the Starlink app – otherwise data is billed per GB. Acknowledge here once done.')
+		});
+
+	// Küstenwache (Pi, alle 10 s): Korridor-Alarm bordweit über Node-RED quittiert, Warnungen nur hier
+	const cs = coastw.ok ? coastw.s : null;
+	const cc = cs?.corridor;
+	if (cc && cc.level !== 'ok' && cc.min != null && cc.m != null) {
+		const id = cc.level === 'alarm' ? 'nr:coast' : 'coast:warn';
+		want.set(id, {
+			id,
+			level: cc.level === 'alarm' ? 'alarm' : 'warning',
+			category: 'coast',
+			title: cc.kind === 'shallow' ? t('Shallow water ahead') : t('Land ahead'),
+			detail: t('Reached in {m} min ({d}) on the current course and speed.', { m: Math.max(0, Math.round(cc.min)), d: fmtDist(cc.m) }),
+			advice: t('Check chart, depth and radar and alter course. Entering a harbour? “Approach” (Instruments → Passage) silences it for 30 min.')
+		});
+	}
+	if (cs?.lee)
+		want.set('coast:lee', { id: 'coast:lee', level: 'warning', category: 'coast', title: t('Lee shore'), detail: t('Wind {w} kn blowing onto the coast {d} downwind.', { w: Math.round(cs.lee.tws), d: fmtDist(cs.lee.m) }), advice: t('Check anchor and swing room, keep an anchor watch and be ready to leave.') });
+	if (cs?.anchorCirc)
+		want.set('coast:anchor', {
+			id: 'coast:anchor',
+			level: 'warning',
+			category: 'coast',
+			title: t('Anchor circle near shore'),
+			detail: cs.anchorCirc.clear >= 0 ? t('The swing circle (radius {r} m) comes within {c} m of the shore.', { r: cs.anchorCirc.rad, c: cs.anchorCirc.clear }) : t('The swing circle (radius {r} m) reaches over the shoreline.', { r: cs.anchorCirc.rad }),
+			advice: t('Shorten the chain or re-anchor further out. Coastline accuracy is limited – check visually.')
+		});
+	if (cs?.drift)
+		want.set('coast:drift', {
+			id: 'coast:drift',
+			level: 'warning',
+			category: 'coast',
+			title: cs.drift.kind === 'shallow' ? t('Drifting toward shallow water') : t('Drifting toward land'),
+			detail: t('At the current drift ({s} kn) it is reached in {m} min.', { s: dec(cs.sog ?? 0, 1), m: Math.round(cs.drift.min) }),
+			advice: t('Start the engine or anchor in time.')
+		});
+
+	// GPS-Überwachung aus Node-RED: Position verloren bzw. Positionssprung (Störung/Spoofing)
+	for (const k of nr.gpsAlarms) {
+		const id = 'nr:' + k;
+		want.set(id, {
+			id,
+			level: 'alarm',
+			category: 'gps',
+			title: k === 'gps_lost' ? t('GPS position lost') : t('GPS position jump'),
+			detail: k === 'gps_lost' ? t('No valid GPS position for {s} s.', { s: nr.gps?.age ?? '?' }) : t('Position jumped {m} m – possibly jamming or spoofing.', { m: nr.gps?.jumpM ?? '?' }),
+			advice: k === 'gps_lost' ? t('Note the last position and time, steer by compass and log; check GPS antenna and SignalK.') : t('Do not trust the chart position: cross-check with radar, depth and bearings.')
+		});
+	}
+
 	// Radar-Echos in Guard Zones (Zählung im Spoke-Worker)
 	const rid = settings.radarId;
 	const r = radar.byId[rid];
@@ -220,7 +289,9 @@ export function evaluateAlarms(now = Date.now()) {
 				level: 'alarm',
 				category: 'mob',
 				title: 'MOB',
-				detail: tr('Bearing {b}°, distance {d}, {t} ago.', { b: Math.round((bearingOf(x, y) * 180) / Math.PI), d: fmtDist(Math.hypot(x, y)), t: mins((now - m.t) / 1000) }),
+				detail:
+					tr('Bearing {b}°, distance {d}, {t} ago.', { b: Math.round((bearingOf(x, y) * 180) / Math.PI), d: fmtDist(Math.hypot(x, y)), t: mins((now - m.t) / 1000) }) +
+					mobDrift(m.id),
 				advice: tr('Keep visual contact, point at the person, call MAYDAY on VHF 16. Delete the MOB marker when recovered.')
 			});
 		}
@@ -328,6 +399,7 @@ export function ackAlarm(id: string) {
 	}
 	if (a?.category === 'watch') confirmWatch();
 	if (a?.id.startsWith('nr:')) ackNr();
+	if (id === 'starlink') ackStarlink();
 }
 
 /** Node-RED quittiert alle dort aktiven Alarme auf einmal (wie die Taste am Mini Dash) */

@@ -32,6 +32,11 @@ export const nr = $state({
 	/** Rigg-Alarm-Einstellung in Node-RED (gilt für Mini Dash, Cabin Watch, Piezo und diese App) */
 	rigCfg: null as null | { on: boolean; warn: number; alarm: number },
 	aisAlarms: [] as NrAisAlarm[],
+	/** GPS-Überwachung (Node-RED): Status, Alter der Position, HDOP, Satelliten, Sprungweite */
+	gps: null as null | { st: 'ok' | 'warn' | 'alarm'; age: number | null; hdop: number | null; sats: number | null; jumpM: number | null },
+	/** aktive GPS-Alarme (gps_lost / gps_jump) */
+	gpsAlarms: [] as string[],
+	gpsOn: null as null | boolean,
 	/** in Node-RED quittierte Alarm-Schlüssel */
 	acked: [] as string[]
 });
@@ -124,10 +129,16 @@ export function setRigConfig(c: Partial<{ on: boolean; warn: number; alarm: numb
 		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rigAlarmOn: on, rigWarnT: warn, rigAlarmT: alarm }) }).catch(() => {});
 	}, 400);
 }
+/** GPS-Überwachung in Node-RED ein/aus (gilt für alle Geräte) */
+export function setGpsAlarm(on: boolean) {
+	nr.gpsOn = on;
+	fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gpsAlarmOn: on }) }).catch(() => {});
+}
 async function loadRigConfig() {
 	try {
 		const c = (await (await fetch(`${BASE}/config`, { cache: 'no-store' })).json())?.config;
 		if (c && Number.isFinite(c.rigAlarmT)) nr.rigCfg = { on: c.rigAlarmOn !== false, warn: c.rigWarnT, alarm: c.rigAlarmT };
+		if (c) nr.gpsOn = c.gpsAlarmOn !== false;
 	} catch {
 		/* Node-RED nicht erreichbar: Einstellung bleibt ausgeblendet */
 	}
@@ -158,6 +169,8 @@ async function poll() {
 		// am Mini Dash geänderte Grenzen übernehmen (nicht während eigener Eingabe)
 		if (nr.rig && nr.rigCfg && !rigTimer) Object.assign(nr.rigCfg, { warn: nr.rig.warn, alarm: nr.rig.alarm });
 		nr.rigAlarms = parseRig(s);
+		nr.gps = s?.gps ?? null;
+		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump');
 		nr.acked = s?.ackedKeys ?? [];
 		if (Array.isArray(s?.mob)) syncShared('mob', s.mob);
 		if (Array.isArray(s?.marks)) syncShared('mark', s.marks);

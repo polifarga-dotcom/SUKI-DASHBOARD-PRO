@@ -15,11 +15,20 @@ import { anchStore, cleanOwn, coastQuery, coastConvert } from './anchorages.mjs'
 import { cleanWatch, watchNow, watchList } from './watch.mjs';
 import { cleanRoute, MAX_ROUTES } from './routes.mjs';
 import { pwStore } from './pwstore.mjs';
+import { logStore, snapshot, events, voyage, hourDue } from './logbook.mjs';
+import { starlinkStep, starlinkAck, OFF_NM, BACK_NM } from './land.mjs';
+import { fetchHistory, accumulate, liveStatus } from './starlink.mjs';
+import { coastCells, gebco, depthTile, coastTile } from './coastdata.mjs';
+import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
+import { spawn } from 'node:child_process';
+import { tideUrl, tideConvert } from './tides.mjs';
 
 const PORT = Number(process.env.PORT ?? 8091);
 const DATA = process.env.CHART_DATA ?? '/home/admin/chart-proxy-data';
 const CACHE = process.env.CHART_CACHE ?? '/home/admin/chart-cache';
 const SIGNALK = process.env.SIGNALK_WS ?? 'ws://127.0.0.1:3000/signalk/v1/stream?subscribe=none';
+const NODERED = process.env.NODERED ?? 'http://127.0.0.1:1880/esp-dash/api';
+const SK_SELF = SIGNALK.replace(/^ws/, 'http').replace(/\/stream.*$/, '/api/vessels/self');
 const UA = 'SUKI-Radar-Station/0.3 (private yacht, chart-proxy)';
 
 await fs.mkdir(path.join(DATA, 'coral'), { recursive: true });
@@ -130,7 +139,7 @@ async function upstreamUrl(p, z, x, y) {
 	for (const [k, f] of Object.entries(p.dynamic ?? {})) o[k] = f();
 	const fill = (s) =>
 		s.replace(/\{(\w+)\}/g, (m, k) =>
-			k === 'z' ? z : k === 'x' ? x : k === 'y' ? y : k === 'key' ? encodeURIComponent(key) : o[k] !== undefined ? encodeURIComponent(o[k]) : m
+			k === 'z' ? z : k === 'z2' ? z - 2 : k === 'x' ? x : k === 'y' ? y : k === 'key' ? encodeURIComponent(key) : o[k] !== undefined ? encodeURIComponent(o[k]) : m
 		);
 	if (p.type === 'xyz') return fill(p.url);
 	if (p.type === 'google') return fill(p.url).replace('{session}', encodeURIComponent(await googleToken(key)));
@@ -333,6 +342,174 @@ const anch = anchStore(path.join(DATA, 'anchorages'));
 const coast = anchStore(path.join(DATA, 'coast'), fetch, coastQuery, coastConvert);
 setInterval(() => wx.prune(3).catch(() => {}), 6 * 3600e3);
 
+// ── Logbuch: stündlich ein Eintrag auf See (sonst alle 6 h), Ablegen/Ankommen, Ereignisse aus Node-RED (Alarme, Anker, Motor, MOB) und Wachwechsel ──
+const book = logStore(path.join(DATA, 'logbook'));
+await book.init();
+const getJson = (u) => fetch(u, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const nrState = () => getJson(`${NODERED}/state?ais=0`);
+async function logEntry(k, txt, by) {
+	const [sk, nr] = await Promise.all([getJson(SK_SELF), nrState()]);
+	const e = { t: Date.now(), k, ...snapshot(sk, nr), ...(txt && { txt }), ...(by && { by }) };
+	await book.append(e);
+	return e;
+}
+const tideCache = new Map();
+// Fahrtzustand übersteht Neustarts (sonst nach jedem Neustart unterwegs erneut „Departed“)
+const vst = await readJson('logvoyage.json', {});
+let snap = null;
+const hourly = () =>
+	setTimeout(async () => {
+		if (snap && hourDue(vst, { ...snap, t: Date.now() })) await logEntry('h').catch(() => {});
+		await writeJson('logvoyage.json', vst).catch(() => {});
+		hourly();
+	}, 3600e3 - (Date.now() % 3600e3) + 2000);
+hourly();
+let nrPrev = null, watchPrev;
+setInterval(async () => {
+	const [sk, cur] = await Promise.all([getJson(SK_SELF), nrState()]);
+	snap = { ...snapshot(sk, cur), eng: !!cur?.engine?.on };
+	const plan = await readJson('watchplan.json', null);
+	const w = plan ? (watchNow(plan).now?.label ?? '') : '';
+	const was = vst.moving;
+	const off = !!coastSeg && snap.lat != null && nearestCoast(coastSeg, snap, 12 * 1852 + 100) > 12 * 1852;
+	const evs = [...voyage(vst, { ...snap, t: Date.now(), off }), ...events(nrPrev, cur, watchPrev, w)];
+	for (const txt of evs) await logEntry('e', txt).catch(() => {});
+	if (vst.moving !== was) await writeJson('logvoyage.json', vst).catch(() => {});
+	if (cur) nrPrev = cur;
+	watchPrev = w;
+}, 30e3);
+
+// ── Küsten- und Tiefendaten (DATA/coastdata, nur per Knopf aktualisiert) ──
+const COAST_DIR = path.join(DATA, 'coastdata');
+await fs.mkdir(COAST_DIR, { recursive: true });
+let coastSeg = null, depth = null;
+function loadCoast() {
+	depth?.close?.();
+	try {
+		coastSeg = coastCells(COAST_DIR);
+	} catch (e) {
+		coastSeg = null;
+		console.error('coast data:', e.message);
+	}
+	try {
+		depth = gebco(path.join(COAST_DIR, 'gebco.tif'));
+	} catch (e) {
+		depth = null;
+		console.error('gebco:', e.message);
+	}
+	console.log(`coast data: ${coastSeg?.source ?? 'none'}, depth: ${depth ? 'gebco' : 'none'}`);
+}
+loadCoast();
+let coastJob = null;
+async function coastStatus() {
+	const st = await fs.readFile(path.join(COAST_DIR, 'status.json'), 'utf8').then(JSON.parse, () => ({}));
+	return { ...st, running: !!coastJob, coast: coastSeg?.source ?? null, depth: !!depth };
+}
+function coastUpdate() {
+	if (coastJob) return false;
+	coastJob = spawn(process.execPath, [new URL('./coast-update.mjs', import.meta.url).pathname, COAST_DIR], { stdio: 'ignore' });
+	coastJob.on('exit', () => {
+		coastJob = null;
+		loadCoast();
+	});
+	return true;
+}
+
+// ── Starlink-Erinnerung: war SUKI > 12 sm vom Land (Ocean Mode wahrscheinlich an), bei Rückkehr < 6 sm erinnern ──
+const slst = await readJson('starlink.json', {});
+async function starlinkCheck() {
+	if (!coastSeg || !lastFix || Date.now() - lastFix.t > 120e3) return;
+	const ev = starlinkStep(slst, nearestCoast(coastSeg, lastFix), Date.now());
+	if (ev === 'offshore') await logEntry('e', `Starlink: more than ${OFF_NM} nm from land – Ocean Mode may be needed`).catch(() => {});
+	if (ev === 'back') await logEntry('e', `Starlink: back within ${BACK_NM} nm of land – switch Ocean Mode off`).catch(() => {});
+	await writeJson('starlink.json', slst).catch(() => {});
+}
+setInterval(starlinkCheck, 5 * 60e3);
+setTimeout(starlinkCheck, 60e3); // erste Prüfung, sobald eine Position da ist
+// ── Starlink-Datenzähler + Online-Status: jede Minute den 15-min-Verlauf der Antenne lesen (rein informativ) ──
+const slUse = await readJson('starlinkusage.json', { last: null, days: {} });
+let slLive = { t: 0, reachable: false, online: false };
+let slSaved = 0;
+async function starlinkUsage() {
+	try {
+		const h = await fetchHistory();
+		// shortcut: Tag nach Uhrzeit des Pi (Systemzeitzone), nicht nach Bordzeitzone
+		const day = new Date().toLocaleDateString('sv');
+		const d0 = { dl: 0, ul: 0, ...slUse.days[day] };
+		accumulate(slUse, h, day);
+		// Antennenverkehr zusätzlich nur zählen, solange suki-netacct misst → „andere Bordgeräte“ = dieser Wert − Pi
+		const acctT = await fs.stat(path.join(DATA, 'netacct.json')).then((x) => x.mtimeMs, () => 0);
+		if (Date.now() - acctT < 150e3) {
+			const m = ((slUse.withAcct ??= {})[day] ??= { dl: 0, ul: 0 });
+			m.dl += slUse.days[day].dl - d0.dl;
+			m.ul += slUse.days[day].ul - d0.ul;
+		}
+		slLive = { t: Date.now(), reachable: true, ...liveStatus(h) };
+	} catch {
+		slLive = { t: Date.now(), reachable: false, online: false };
+	}
+	if (Date.now() - slSaved > 5 * 60e3) {
+		const keys = Object.keys(slUse.days).sort();
+		for (const k of keys.slice(0, Math.max(0, keys.length - 400))) delete slUse.days[k], delete slUse.withAcct?.[k];
+		slSaved = Date.now();
+		await writeJson('starlinkusage.json', slUse).catch(() => {});
+	}
+}
+setInterval(starlinkUsage, 60e3);
+starlinkUsage();
+
+async function starlinkAckNow(by) {
+	starlinkAck(slst);
+	await writeJson('starlink.json', slst);
+	await logEntry('e', `Starlink: Ocean Mode reminder acknowledged${by ? ` (${by})` : ''}`).catch(() => {});
+}
+
+// ── Küstenwache alle 10 s: Korridor voraus, Landfall, Legerwall, Ankerkreis, Drift, MOB-Drift ──
+let coastCfg = coastCfgClean(await readJson('coastwatch.json', {}));
+let coastSnooze = 0;
+let cw = { t: 0 };
+const sogHist = [];
+const D2R = Math.PI / 180;
+const STARLINK_TXT = 'Starlink Ocean Mode still on? Switch back in Starlink app';
+let cwLevelPrev = 'ok';
+async function coastTick() {
+	const [sk, nr] = await Promise.all([getJson(SK_SELF), nrState()]);
+	const sn = snapshot(sk, nr);
+	const t = Date.now();
+	if (sn.sog != null) sogHist.push(sn.sog);
+	if (sogHist.length > 6) sogHist.shift(); // ~1 min glätten (GPS-Zittern im Hafen)
+	const sog = sogHist.length ? sogHist.reduce((a, b) => a + b, 0) / sogHist.length : null;
+	const an = nr?.anchor;
+	const r = coastSeg
+		? coastEval(
+				{
+					t,
+					lat: sn.lat,
+					lon: sn.lon,
+					cog: sn.cog != null ? sn.cog * D2R : null,
+					sog,
+					twd: sn.twd != null ? sn.twd * D2R : null,
+					tws: sn.tws,
+					eng: !!nr?.engine?.on,
+					anchor: { act: !!an?.act, alarm: an?.st === 'alarm', lat: an?.map?.lat, lon: an?.map?.lon, rad: an?.rad },
+					mob: (nr?.mob ?? []).map((m) => ({ id: m.id, lat: m.lat, lon: m.lon, t: m.t ?? m.id })),
+					snoozeUntil: coastSnooze
+				},
+				coastCfg,
+				coastSeg,
+				depth
+			)
+		: {};
+	cw = { t, ...r, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT } };
+	// Logbuch: Küstenalarm einmal je Annäherung
+	const lv = cw.corridor?.level ?? 'ok';
+	if (lv === 'alarm' && cwLevelPrev !== 'alarm') await logEntry('e', `Coast alarm: ${cw.corridor.kind === 'shallow' ? 'shallow water' : 'land'} ahead in ${Math.round(cw.corridor.min)} min`).catch(() => {});
+	cwLevelPrev = lv;
+	// Starlink-Erinnerung am Mini Dash quittiert → hier auch quittieren
+	if (slst.warn && (nr?.wackd ?? []).includes(STARLINK_TXT)) await starlinkAckNow('Mini Dash');
+}
+setInterval(() => coastTick().catch((e) => console.error('coast watch:', e.message)), 10e3);
+
 function onPosition(lat, lon) {
 	const t = Date.now();
 	lastFix = { t, lat, lon };
@@ -516,6 +693,17 @@ const server = http.createServer(async (req, res) => {
 			const [z, x, y] = parts.slice(2).map((s) => parseInt(s, 10));
 			if (!p || p.mode === 'direct' || ![z, x, y].every(Number.isInteger) || z < 0 || z > 22 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z)
 				return json(res, 404, { error: 'unknown tile' });
+			// Tiefen-Ebene offline aus GEBCO auf dem Pi (wird nicht zwischengespeichert, Rendern dauert nur ms)
+			if (p.id === 'coast_offline') {
+				if (!coastSeg) return json(res, 404, { error: 'no coastline data – Settings → Coast watch → update data' });
+				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
+				return res.end(coastTile(coastSeg, z, x, y));
+			}
+			if (p.type === 'local') {
+				if (!depth) return json(res, 404, { error: 'no depth data – Settings → Coast watch → update data' });
+				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
+				return res.end(depthTile(depth, z, x, y));
+			}
 			try {
 				const t = await getTile(p, z, x, y);
 				res.writeHead(200, {
@@ -568,6 +756,8 @@ const server = http.createServer(async (req, res) => {
 			const p = byId(a1);
 			if (!p) return json(res, 404, { error: 'unknown provider' });
 			if (p.mode === 'direct') return json(res, 200, { ok: !!keyOf(p), note: 'direct' });
+			if (p.id === 'coast_offline') return json(res, 200, coastSeg ? { ok: true, note: 'local' } : { ok: false, error: 'no coastline data on the Pi' });
+			if (p.type === 'local') return json(res, 200, depth ? { ok: true, note: 'local' } : { ok: false, error: 'no depth data on the Pi' });
 			try {
 				const r = await fetchUpstream(p, 10, 551, 397);
 				return json(res, 200, { ok: true, bytes: r.buf.length });
@@ -851,6 +1041,90 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		if (what === 'status' && req.method === 'GET') return json(res, 200, { status, lastPt, lastFix });
+
+		// Gezeiten am Schiffsort (oder ?lat&lon): Open-Meteo-Meerespegel, je 0,1°-Zelle 6 h zwischengespeichert
+		if (what === 'tide' && req.method === 'GET') {
+			const lat = Number(u.searchParams.get('lat') ?? lastFix?.lat), lon = Number(u.searchParams.get('lon') ?? lastFix?.lon);
+			if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return json(res, 400, { error: 'no position' });
+			const key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+			const c = tideCache.get(key);
+			if (c && Date.now() - c.at < 6 * 3600e3) return json(res, 200, c.v);
+			// shortcut: zählt nicht zum Open-Meteo-Zähler der Wettermodelle (1 Abruf je Zelle und 6 h), bei Bedarf über wxStore führen
+			const j = await getJson(tideUrl(lat, lon));
+			const v = j && tideConvert(j);
+			if (!v) return json(res, 502, { error: j?.reason ?? 'no tide data' });
+			tideCache.set(key, { at: Date.now(), v });
+			return json(res, 200, v);
+		}
+
+		// Logbuch: GET ?from&to (ms), POST {txt, by} = Notiz (mit aktuellen Messwerten), DELETE /log/<t> = Notiz löschen
+		if (what === 'log') {
+			if (req.method === 'GET') {
+				const to = Number(u.searchParams.get('to')) || Date.now() + 60e3;
+				const from = Number(u.searchParams.get('from')) || to - 86400e3;
+				if (to - from > 400 * 86400e3) return json(res, 400, { error: 'range max 400 days' });
+				return json(res, 200, await book.read(from, to));
+			}
+			if (req.method === 'POST' && !a1) {
+				const { txt, by } = JSON.parse(String(await body(req, 4e3)));
+				const t = String(txt ?? '').trim().slice(0, 500);
+				if (!t) return json(res, 400, { error: 'txt required' });
+				return json(res, 200, await logEntry('n', t, String(by ?? '').trim().slice(0, 40)));
+			}
+			if (req.method === 'DELETE' && a1) return json(res, (await book.removeNote(Number(a1))) ? 200 : 404, {});
+		}
+
+		// Starlink-Erinnerung: Zustand lesen, quittieren; dist?lat&lon nur zum Prüfen des Küstenabstands
+		if (what === 'starlink') {
+			if (req.method === 'GET' && a1 === 'usage') {
+				// netacct.json schreibt suki-netacct (root): Internet-Verkehr des Pi je Dienst und Tailscale-Gerät
+				const acct = await readJson('netacct.json', { days: {} });
+				return json(res, 200, { ...slLive, days: slUse.days, acct: acct.days, dishAcct: slUse.withAcct ?? {}, dns: await readJson('dnsstats.json', null) });
+			}
+			if (req.method === 'GET' && a1 === 'dist') {
+				const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+				if (!coastSeg || !Number.isFinite(lat) || !Number.isFinite(lon)) return json(res, 400, { error: 'lat, lon and coast data required' });
+				const d = nearestCoast(coastSeg, { lat, lon });
+				return json(res, 200, { nm: Number.isFinite(d) ? Math.round((d / 1852) * 100) / 100 : null, source: coastSeg.source });
+			}
+			if (req.method === 'GET') return json(res, 200, { ...slst, landData: !!coastSeg, offNm: OFF_NM, backNm: BACK_NM });
+			if (req.method === 'POST' && a1 === 'ack') {
+				await starlinkAckNow();
+				return json(res, 200, slst);
+			}
+		}
+
+		// Küstenwache: Ergebnis lesen, Einstellungen, „Ansteuerung“ (Korridor stumm), Datenstand + Aktualisieren
+		if (what === 'coastwatch') {
+			if (req.method === 'GET' && !a1) return json(res, 200, cw);
+			if (req.method === 'PUT' && a1 === 'cfg') {
+				coastCfg = coastCfgClean(JSON.parse(String(await body(req, 4e3))));
+				await writeJson('coastwatch.json', coastCfg);
+				coastTick().catch(() => {});
+				return json(res, 200, coastCfg);
+			}
+			if (req.method === 'POST' && a1 === 'snooze') {
+				const { min } = JSON.parse(String(await body(req, 1e3)));
+				coastSnooze = Number(min) > 0 ? Date.now() + Math.min(120, Number(min)) * 60e3 : 0;
+				coastTick().catch(() => {});
+				return json(res, 200, { snoozeUntil: coastSnooze });
+			}
+		}
+		if (what === 'coastdata') {
+			if (req.method === 'GET') return json(res, 200, await coastStatus());
+			if (req.method === 'POST' && a1 === 'update') return json(res, coastUpdate() ? 200 : 409, await coastStatus());
+		}
+
+		// AIS-Weiterleitung an MarineTraffic & Co.: off | own | all – das SignalK-Plugin suki-ais-own liest aisfwd.json alle 30 s
+		if (what === 'aisfwd') {
+			if (req.method === 'GET') return json(res, 200, { mode: 'all', ...(await readJson('aisfwd.json', {})) });
+			if (req.method === 'PUT') {
+				const { mode } = JSON.parse(String(await body(req, 1e3)));
+				if (!['off', 'own', 'all'].includes(mode)) return json(res, 400, { error: 'mode must be off, own or all' });
+				await writeJson('aisfwd.json', { mode, at: Date.now() });
+				return json(res, 200, { mode });
+			}
+		}
 
 		// Steuerstand-Taster (Dienst suki-button, gleicher Benutzer): Status lesen, Anlernen auslösen, Taster entfernen
 		if (what === 'button') {

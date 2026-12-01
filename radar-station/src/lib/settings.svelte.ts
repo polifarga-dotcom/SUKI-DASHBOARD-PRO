@@ -61,6 +61,11 @@ export interface Settings {
 	instBoxes: string[];
 	/** Rigg-Boxen einmalig zu gespeicherten Instrumenten hinzugefügt */
 	rigAdded: boolean;
+	/** Gezeitenkarte im Instrumente-Tab */
+	tideCard: boolean;
+	/** Wendehilfe: Am-Wind- und Vorwind-Winkel (TWA, Grad) */
+	tackTwa: number;
+	gybeTwa: number;
 	sailsteer: boolean;
 	sortBy: 'danger' | 'cpa' | 'tcpa' | 'range';
 	/** Karte unabhängig von der Radar-Range zoomen */
@@ -87,6 +92,7 @@ export interface Settings {
 	layerFavOnly: boolean;
 	/** Ebenen-Tab: Karten / Wetter-API / PredictWind-GRIB */
 	layerSub: 'charts' | 'wx' | 'grib';
+	watchSub: 'plan' | 'log';
 	/** Routen-Tab: Subtab und Favoriten (r:<Routen-ID>, m:<Marker-ID>) */
 	routeSub: 'routes' | 'wps';
 	routeFavs: string[];
@@ -162,12 +168,16 @@ const DEFAULTS: Settings = {
 	wxFavOnly: false,
 	layerFavOnly: false,
 	layerSub: 'charts',
+	watchSub: 'plan',
 	routeSub: 'routes',
 	routeFavs: [],
 	routeFavOnly: false,
 	markSort: 'time',
 	instBoxes: ['aws', 'awa', 'tws', 'twd', 'sog', 'stw', 'dpt', 'cog', 'rigp', 'rigs'],
 	rigAdded: true,
+	tideCard: true,
+	tackTwa: 45,
+	gybeTwa: 150,
 	sailsteer: true
 };
 

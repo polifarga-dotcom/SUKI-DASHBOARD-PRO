@@ -8,13 +8,22 @@
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { tools } from '../radar/tools.svelte';
 	import SailSteer from './SailSteer.svelte';
+	import TideCard from './TideCard.svelte';
+	import { startTide } from '../data/tide.svelte';
+	import { layline } from '../lib/layline';
+	import { D2R, normPi, KN } from '../lib/geo';
+	import { parsePolar, bestAngles, type Polar } from '../lib/polar';
 	import Icon from './Icon.svelte';
+	import { coastw, snoozeCoast } from '../data/coastwatch.svelte';
 
 	let w: Wind = $state({ aws: null, awa: null, tws: null, twa: null, twd: null, calc: false });
 	let tick = $state(0);
 	let edit = $state(false);
+	// Polare (public/polar.txt, PredictWind-Export): Wende-/Halsenwinkel je Windstärke; ohne Polare gelten die Regler
+	let polar = $state<Polar | null>(null);
 
 	onMount(() => {
+		fetch('/polar.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((x) => (polar = parsePolar(x))).catch(() => {});
 		const iv = setInterval(() => {
 			w = readWind();
 			tick++;
@@ -67,6 +76,48 @@
 		const vmg = own.sog != null && own.cog != null ? own.sog * Math.cos(own.cog - brg) : null;
 		return { dtg, brg, vmg };
 	});
+	// Wende-/Halsenwinkel: aus der Polare für die aktuelle TWS, sonst die eingestellten Winkel
+	const ang = $derived.by(() => {
+		tick;
+		if (polar && w.tws != null) {
+			const b = bestAngles(polar, w.tws / KN);
+			return { up: b.up.twa, down: b.down.twa, polar: true };
+		}
+		return { up: settings.tackTwa, down: settings.gybeTwa, polar: false };
+	});
+	// Ziel-AWA am Wind für die SailSteer-Sektoren: bester Kreuz-TWA + Sollfahrt aus der Polare → scheinbarer Winkel
+	const upAwa = $derived.by(() => {
+		tick;
+		if (!polar || w.tws == null || w.tws / KN < 2) return null;
+		const tws = w.tws / KN, b = bestAngles(polar, tws).up, a = b.twa * D2R;
+		return Math.atan2(tws * Math.sin(a), tws * Math.cos(a) + b.bsp) / D2R;
+	});
+	// Wende-/Halsenhilfe zum Ziel aus TWD, Kurs und diesen Winkeln
+	const lay = $derived.by(() => {
+		tick;
+		if (!dest || !own.pos || w.twd == null || own.cog == null) return null;
+		return layline(own.pos, dest.pos, w.twd, own.cog, ang.up * D2R, ang.down * D2R);
+	});
+	const bow = $derived.by(() => {
+		tick;
+		return own.hdg ?? own.cog;
+	});
+	/** Winkel (Grad) relativ zum Bug für SailSteer */
+	const rel = (a: number | null | undefined) => (a == null || bow == null ? null : normPi(a - bow) / D2R);
+	// Küstenwache (Pi): Landfall voraus und Korridor-Status, „Ansteuerung“ schaltet die Korridorwarnung 30 min stumm
+	const cs = $derived(coastw.ok ? coastw.s : null);
+	const snoozed = $derived(!!cs && cs.snoozeUntil > Date.now());
+	const hm = (ms: number) => new Date(ms).toLocaleTimeString(isDe() ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+	const coastText = $derived.by(() => {
+		if (!cs) return '';
+		const c = cs.corridor;
+		if (snoozed) return t('Approach until {h}', { h: hm(cs.snoozeUntil) });
+		if (!c) return t('off below {k} kn', { k: cs.cfg.minKn });
+		if (c.level === 'ok') return t('clear for {m} min', { m: cs.cfg.warnMin });
+		return `${c.kind === 'shallow' ? t('Shallow water') : t('Land')} ${t('in {m} min', { m: Math.max(0, Math.round(c.min ?? 0)) })}`;
+	});
+	const legTime = (m: number) => (own.sog != null && own.sog > 0.25 ? ` · ${Math.round(m / own.sog / 60)} min` : '');
+	onMount(startTide);
 	function startPassage() {
 		if (settings.passageStart && !confirm(t('Start a new passage? The distance since start is reset.'))) return;
 		settings.passageStart = Date.now();
@@ -109,6 +160,10 @@
 	{#if edit}
 		<section class="editor">
 			<label class="chk"><input type="checkbox" bind:checked={settings.sailsteer} /> SailSteer</label>
+			<label class="chk"><input type="checkbox" bind:checked={settings.tideCard} /> {t('Tides')}</label>
+			<label class="ctl"><span>{t('Tacking angle (TWA)')} <b class="num">{settings.tackTwa}°</b></span><input type="range" min="30" max="70" step="1" bind:value={settings.tackTwa} /></label>
+			<label class="ctl"><span>{t('Gybing angle (TWA)')} <b class="num">{settings.gybeTwa}°</b></span><input type="range" min="120" max="175" step="1" bind:value={settings.gybeTwa} /></label>
+			<div class="muted small">{polar ? t('Polar loaded: the layline uses the best angles for the current wind speed. These sliders only apply without wind data or polar.') : t('Used for the layline with a destination marker: the boat’s typical true wind angle close-hauled and downwind.')}</div>
 			{#each BOXES as b (b.id)}
 				{@const on = settings.instBoxes.includes(b.id)}
 				<div class="erow">
@@ -133,6 +188,9 @@
 					twaTxt={val('twa')}
 					twsTxt={val('tws')}
 					twdTxt={val('twd')}
+					destRel={rel(toDest?.brg)}
+					layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
+					{upAwa}
 				/>
 			</div>
 		{/if}
@@ -158,6 +216,18 @@
 				<button class="mini" onclick={startPassage}>{settings.passageStart ? t('New passage') : t('Start passage')}</button>
 			</div>
 			<div class="prow"><span>{t('Day’s run (24 h)')}</span><b class="num">{fmtDist(day?.dist)} · Ø {fmtSpeed(avg(day))}</b></div>
+			{#if cs?.landfall}
+				<div class="prow"><span>{t('Landfall ahead')}</span><b class="num">{cs.landfall.m != null && cs.landfall.min != null ? `${fmtDist(cs.landfall.m)} · ${dur(cs.landfall.min * 60e3)}` : t('no land within {n} nm', { n: 100 })}</b></div>
+			{/if}
+			{#if cs?.cfg.on}
+				<div class="prow">
+					<span>{t('Coast watch')}</span>
+					<span class="cw">
+						<b class="num" class:cwarn={cs.corridor?.level === 'warn' && !snoozed} class:calarm={cs.corridor?.level === 'alarm' && !snoozed}>{coastText}</b>
+						<button class="mini" onclick={() => snoozeCoast(snoozed ? 0 : 30)}>{snoozed ? t('Approach off') : t('Approach 30 min')}</button>
+					</span>
+				</div>
+			{/if}
 			{#if settings.passageStart}
 				<div class="prow"><span>{t('Since start')} <span class="muted">({dur(Date.now() - settings.passageStart)})</span></span><b class="num">{fmtDist(leg?.dist)} · Ø {fmtSpeed(avg(leg))}</b></div>
 			{/if}
@@ -173,10 +243,20 @@
 				<div class="prow"><span>VMG</span><b class="num">{fmtSpeed(toDest.vmg)}</b></div>
 				<div class="prow"><span>{t('ETA at VMG')}</span><b class="num">{eta(toDest.dtg, toDest.vmg)}</b></div>
 				<div class="prow"><span>{t('ETA at 24 h average')}</span><b class="num">{eta(toDest.dtg, avg(day))}</b></div>
+				{#if lay}
+					<div class="prow">
+						<span>{t('Layline')} <span class="muted">TWA {lay.mode === 'run' ? ang.down : ang.up}°{ang.polar ? ' · ' + t('polar') : ''}</span></span>
+						<b class="num">{lay.mode === 'direct' ? t('fetchable directly') : t(lay.mode === 'beat' ? 'Tack in {d}' : 'Gybe in {d}', { d: fmtDist(lay.toLayline) }) + legTime(lay.toLayline)}</b>
+					</div>
+					{#if lay.mode !== 'direct'}
+						<div class="prow"><span>{t('Then on {s} tack', { s: lay.tack === 'stbd' ? t('port') : t('starboard') })}</span><b class="num">{fmtDeg(lay.otherHdg)} · {fmtDist(lay.after)}</b></div>
+					{/if}
+				{/if}
 			{:else if !tools.markers.length}
 				<div class="muted small">{t('Place a marker on the radar (right-click or long press) and choose it as destination.')}</div>
 			{/if}
 		</section>
+		{#if settings.tideCard}<TideCard />{/if}
 	{/if}
 </div>
 
@@ -184,6 +264,9 @@
 	.wrap { height: 100%; }
 	.head { display: flex; justify-content: flex-end; padding: 8px 10px 0; }
 	.mini { min-height: 28px; padding: 2px 10px; font-size: 12px; }
+	.cw { display: flex; gap: 8px; align-items: center; }
+	.cwarn { color: var(--warn); }
+	.calarm { color: var(--alarm); }
 	.ss { padding: 6px 10px 2px; }
 	.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 10px 12px; }
 	.box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; min-height: 70px; display: flex; flex-direction: column; justify-content: space-between; }
@@ -200,6 +283,7 @@
 	.editor { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 	.erow { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 	.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+	.ctl { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 	.arrows { display: flex; gap: 4px; }
 	.empty { grid-column: 1 / -1; padding: 16px; text-align: center; }
 	.small { font-size: 12px; }
