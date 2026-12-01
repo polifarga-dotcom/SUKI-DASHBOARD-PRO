@@ -11,7 +11,21 @@
   #scr.red{background:#d00000}
   /* Tagmodus: Schwarz-Layout invertiert (weißer Grund, schwarze Schrift, helle Rahmen); hue-rotate hält Signalfarben im Farbton,
      saturate gleicht die Aufhellung aus. shortcut: Filter statt eigener Tag-Regeln; bei Bedarf einzelne .day-Regeln nachziehen */
-  #scr.day{filter:invert(1) hue-rotate(180deg) saturate(1.4)}
+  #scr.day{background:#fff} #scr.day > :not(#p2){filter:invert(1) hue-rotate(180deg) saturate(1.4)}
+  /* Energy im Tagmodus nicht invertiert, sondern im Farbschema von Venus OS (Cerbo GX, gui-v2 hell) – wie in der Firmware */
+  #scr.day #p2::before{content:'';position:absolute;left:0;right:0;top:62px;bottom:8px;background:#e6e5e1}
+  #scr.day #p2 .eb{background:#fff;border:2px solid #467dc1;border-radius:6px}
+  #scr.day #p2 .eh{color:#272622;text-transform:none;letter-spacing:0;font-size:15px}
+  #scr.day #p2 .ev{color:#272622;font-weight:400} #scr.day #p2 .ev small{color:#7d7d7a;font-size:inherit;margin-left:0}
+  #scr.day #p2 .es,#scr.day #p2 .ebn,#scr.day #p2 .est small,#scr.day #p2 .ebs div,#scr.day #p2 .emp div{color:#64635f}
+  #scr.day #p2 .est,#scr.day #p2 .ebs b,#scr.day #p2 .emp span:nth-child(2){color:#272622}
+  #scr.day #p2 .ebs,#scr.day #p2 .emp{border-color:rgba(0,0,0,.12)}
+  #scr.day #p2 #es-bat2{position:static;text-align:left;font-size:15px;color:#64635f;line-height:19px} #scr.day #p2 #es-bat2 small{display:inline;margin-left:8px}
+  #scr.day #p2 .ech .ca{fill:#c3d4e5} #scr.day #p2 .ech .cl{stroke:#467dc1}
+  #scr.day #p2 #eb-bat{background:linear-gradient(to top,#7ba2d0 var(--soc,0%),#fff var(--soc,0%))} #scr.day #eb-bat .ech{display:none}
+  #scr.day #p2 .cn::before{background:#a9c0dd} #scr.day #p2 .cn.on::before{background:#467dc1}
+  #scr.day #p2 .cn.h.r.on::after{border-left-color:#467dc1} #scr.day #p2 .cn.h.l.on::after{border-right-color:#467dc1}
+  #scr.day #p2 .cn.v.u.on::after{border-bottom-color:#467dc1} #scr.day #p2 .cn.v.d.on::after{border-top-color:#467dc1}
   .hdr{position:absolute;left:16px;right:16px;top:10px;height:50px;display:flex;align-items:center;justify-content:space-between}
   .boat{font-size:30px;font-weight:bold;letter-spacing:2px}
   .time{font-size:30px;color:#bbb;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}  /* fest mittig wie am Display */
@@ -57,11 +71,11 @@
   .hbig.aw small{font-size:18px}
   /* Anker aktiv: Wort höher, Distanz darunter, Button unten */
   #ta.act .hbig.aw{top:36px;font-size:38px} #ta.act .hsub{top:80px}
-  .aup{position:absolute;left:16px;right:16px;top:108px;height:34px;border-radius:8px;border:2px solid #888;background:#343434;color:#ddd;font:bold 16px "DejaVu Sans",Verdana,sans-serif;letter-spacing:2px;cursor:pointer;z-index:2}
+  .aup{position:absolute;left:16px;right:16px;top:108px;height:34px;border-radius:8px;border:2px solid #888;background:#343434;color:#ddd;font:bold 15px "DejaVu Sans",Verdana,sans-serif;letter-spacing:1px;white-space:nowrap;cursor:pointer;z-index:2}
   .aup.confirm{background:#ffa000;border-color:#ffa000;color:#000}
   .aup.busy{opacity:.6}
   .aup.err{border-color:#ff3030;color:#ff3030}
-  .night .aup{background:#100000;border-color:#700000;color:#a00000}
+  .night .aup{background:transparent;border-color:#700000;color:#a00000}
   .night .aup.confirm{background:#a03000;border-color:#a03000;color:#000}
   .red .aup{background:transparent;border-color:#fff;color:#fff}
   .bchart{position:absolute;inset:0;width:100%;height:100%;border-radius:12px}
@@ -414,10 +428,11 @@
   .dot{width:18px;height:18px;border-radius:0} .dot.ok{background:#22c55e;box-shadow:none} .dot.warn{background:#e8a317} .dot.alarm{background:#d7262d}
   .tile{border:1px solid #2a2a2a;border-radius:0}
   .tile.alarm{border:1px solid #2a2a2a;box-shadow:inset 0 0 0 3px #d7262d;background:#1a0405}
-  #p1 .tile{top:48px;height:408px;border:0;border-right:1px solid #2a2a2a}
-  #tsup{left:0;width:267px} #tw{left:267px;width:267px}
-  #ta{left:534px;width:266px;height:188px;border-right:0 !important;border-bottom:1px solid #2a2a2a !important}
-  #tp{left:534px;top:236px !important;width:266px;height:220px !important;border-right:0 !important}
+  /* Startseite als gerahmte Boxen wie die anderen Screens (12 px Rand, y 56 … 448) */
+  #p1 .tile{top:56px;height:392px;border:1px solid #2a2a2a !important;border-radius:4px}
+  #tsup{left:12px;width:249px} #tw{left:271px;width:258px}
+  #ta{left:539px;width:249px;height:176px}
+  #tp{left:539px;top:240px !important;width:249px;height:208px !important}
   .httl{top:10px;left:14px;font-size:13px;letter-spacing:1.5px;color:#9a9a9a}
   .hthr{top:11px;right:14px;font-size:12px;letter-spacing:1px;color:#6a6a6a}
   .ca{fill:rgba(255,255,255,.06)} .cl{fill:none;stroke:#4a4a4a;stroke-width:2}
@@ -440,7 +455,7 @@
   .wfoot b{font-size:18px;margin-left:6px} #wmax{position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px} #wmax span{display:flex;align-items:center;gap:6px} #wmax b{color:#e8a317;font-size:24px;margin:0} #wmax svg{width:20px;height:20px;color:#fff;transition:transform .5s}
   .wfoot .wtmp{position:static;font-size:18px;gap:6px;color:#fff;margin-left:auto} .night #wmax svg{color:#c00000} .wfoot .wtmp svg{width:20px;height:20px;color:#4fc3f7}
   .pvw{top:34px}
-  .nx{position:absolute;left:12px;right:12px;top:158px;height:56px;display:flex;gap:6px;z-index:1}
+  .nx{position:absolute;left:10px;right:10px;top:152px;height:50px;display:flex;gap:6px;z-index:1}
   .nx div{flex:1;border:1px solid #2a2a2a;background:#000;text-align:center;font-size:10px;letter-spacing:1px;color:#9a9a9a;padding-top:3px}
   .nx svg{width:34px;height:34px;display:block;margin:1px auto 0} .nx b{display:block;font-size:17px;color:#fff;margin-top:2px} .nx i{font-style:normal;font-size:11px;font-weight:bold}
   .nx .dry{color:#22c55e} .nx .damp{color:#e8a317} .nx .wet{color:#2a9df4}
@@ -450,7 +465,7 @@
   .wdir .p{stroke:#ff3b30;fill:#ff3b30} .wdir .s{stroke:#22c55e;fill:#22c55e}
   .night .wdir text,.night .wdir .p,.night .wdir .s{stroke:#c00000;fill:#c00000}
   .red .wdir text,.red .wdir .p,.red .wdir .s{stroke:#fff;fill:#fff}
-  #ta .hbig.aw{top:64px;font-size:48px} #ta.act .hbig.aw{top:40px;font-size:40px} #ta .hsub{top:94px} #ta .aup{top:138px;border-radius:0;border-width:1px}
+  #ta .hbig.aw{top:64px;font-size:48px} #ta.act .hbig.aw{top:40px;font-size:40px} #ta .hsub{top:94px} #ta .aup{top:138px;border-radius:5px;border-width:1px}
   #tp .hbig.aw{top:56px;font-size:56px} #tp .hsub{top:124px;font-size:15px;font-weight:bold}
   .dots{top:466px;gap:8px} .dots i{width:6px;height:6px;border-radius:0;background:#3a3a3a} .dots i.on{width:16px;background:#fff}
   #frame{position:absolute;inset:0;border:5px solid #d7262d;pointer-events:none;z-index:60;display:none} #frame.on{display:block}
@@ -760,7 +775,7 @@ function renderSupply(s, b, f) {
   $('sbsoc').className = 'sbv ' + cls(b.st);
   $('sbva').innerHTML = fmt(b.v, 2) + ' V<br><span class="' + (b.a == null ? '' : b.a >= 0 ? 'ok-c' : 'warn-c') + '">' + (b.a != null && b.a > 0 ? '+' : '') + fmt(b.a, 1) + ' A</span>';
   var bh = s && s.energy && s.energy.bat ? s.energy.bat.hist || [] : [];
-  drawChart('sbarea', 'sbline', bh, 267, 148, 96, 142, 'sym', 'sbzero');
+  drawChart('sbarea', 'sbline', bh, 267, 148, 96, 147, 'symb', 'sbzero');
   // 4 Tanks (Abstand 52 px) oder 5 mit Tagestank (42 px)
   var nT = Math.min(5, Math.max(4, tanks.length)), step = nT > 4 ? 42 : 52, y0 = 186, h = '';
   for (var i = 0; i < nT; i++) {
@@ -815,6 +830,7 @@ function render() {
   ue.style.cssText = wpl && wpl.at ? 'display:inline-block;vertical-align:middle;line-height:15px' : '';
   if (wpl && wpl.at) [[(wpl.now || '-') + ' til ' + wpl.at, '#fff'], ['Next: ' + (wpl.nx || '-'), wpl.soon ? '#e8a317' : '#7a7a7a']].forEach(function (l) {
     var d = document.createElement('div'); d.textContent = l[0]; d.style.color = l[1]; ue.appendChild(d); });
+  clockPos();
 
   var b = s ? s.batt : { st: 'na' };
 
@@ -839,7 +855,8 @@ function render() {
   var a = s ? s.anchor : { st: 'na' };
   $('ta').className = 'tile t3 half' + (a.st === 'alarm' ? ' alarm' : '') + (a.act ? ' act' : '');
   renderAup(s && a.act);
-  $('ast').textContent = a.st === 'alarm' ? 'ALARM' : a.st === 'off' ? 'OFF' : a.st === 'ok' ? 'ACTIVE' : '--';
+  var anc = '<svg width="30" height="38" viewBox="0 0 24 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="vertical-align:-4px;margin-right:10px"><circle cx="12" cy="4" r="3"/><path d="M12 7V28M5 12H19M2 19Q3 28 12 28Q21 28 22 19"/></svg>';
+  $('ast').innerHTML = a.st === 'alarm' ? anc + 'DANGER' : a.st === 'off' ? 'OFF' : a.st === 'ok' ? anc + 'SAFE' : '--';
   $('ast').className = 'hbig aw ' + cls(a.st);
   $('adist').textContent = a.act && a.dist != null ? a.dist + ' m / radius ' + (a.rad != null ? a.rad : '--') + ' m' : '';
   $('acloud').textContent = s ? (a.cloud ? 'cloud' : 'cloud offline') : '';
@@ -1612,12 +1629,18 @@ function winLabel(m) { return m >= 60 ? (m / 60) + ' h' : m + ' min'; }
 
 // Verlauf als Hintergrund-Fläche. Baro: Skala mind. 1 hPa um den Mittelwert (Rauschen nicht aufblähen).
 // Wind (zero): Skala ab 0 kn, mindestens bis 10 kn, damit Böen in echter Größe erscheinen.
+// Uhr mittig bei x 505, aber nie auf dem Screennamen (wie in der Firmware)
+function clockPos() {
+  var pn = $('pname'), t = document.querySelector('.hdr .time') || document.querySelector('.time');
+  if (!pn || !t) return;
+  t.style.left = Math.max(505, pn.offsetLeft + pn.offsetWidth + 16 + t.offsetWidth / 2) + 'px';
+}
 function drawChart(areaId, lineId, h, W, H, top, bot, zero, zeroId) {
   var v = h.filter(function (x) { return x != null; });
   if (zeroId) $(zeroId).setAttribute('d', '');
   if (v.length < 2) { $(areaId).setAttribute('d', ''); $(lineId).setAttribute('d', ''); return null; }
   var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v);
-  if (zero === 'sym') { var m = Math.max(1, Math.abs(mn), Math.abs(mx)) * 1.1; mn = -m; mx = m; }
+  if (zero === 'sym' || zero === 'symb') { var m = Math.max(1, Math.abs(mn), Math.abs(mx)) * 1.1; mn = -m; mx = m; }
   else if (zero) { mn = 0; mx = Math.max(10, mx * 1.1); }
   else if (mx - mn < 1) { var c = (mx + mn) / 2; mn = c - 0.5; mx = c + 0.5; }
   var d = '', first = null, last = null;
@@ -1627,10 +1650,10 @@ function drawChart(areaId, lineId, h, W, H, top, bot, zero, zeroId) {
     d += (d ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1);
     if (first == null) first = px; last = px;
   });
-  var base = zero === 'sym' ? bot - (0 - mn) / (mx - mn) * (bot - top) : H;
+  var zl = bot - (0 - mn) / (mx - mn) * (bot - top), base = zero === 'sym' ? bot - (0 - mn) / (mx - mn) * (bot - top) : H;
   $(lineId).setAttribute('d', d);
   $(areaId).setAttribute('d', d + 'L' + last.toFixed(1) + ' ' + base.toFixed(1) + 'L' + first.toFixed(1) + ' ' + base.toFixed(1) + 'Z');
-  if (zeroId) $(zeroId).setAttribute('d', 'M0 ' + base.toFixed(1) + 'H' + W);
+  if (zeroId) $(zeroId).setAttribute('d', 'M0 ' + zl.toFixed(1) + 'H' + W);
   return { mn: mn, mx: mx, top: top, bot: bot };
 }
 // Schwellwert als gestrichelte rote Linie, nur wenn er im sichtbaren Bereich liegt
@@ -1665,6 +1688,7 @@ function renderEnergy(e) {
   $('emp').innerHTML = mh; $('emp').style.display = mh ? '' : 'none';
   setCls('eb-dc', 'eb r2', dcOn); $('ev-dc').innerHTML = w(e.dc.w);
   $('ev-bat').innerHTML = (e.bat.soc == null ? '--' : e.bat.soc) + '<small> %</small>';
+  $('eb-bat').style.setProperty('--soc', (e.bat.soc == null ? 0 : Math.max(0, Math.min(100, e.bat.soc))) + '%');
   $('es-bat').textContent = fmt(e.bat.v, 2) + ' V  ' + fmt(e.bat.a, 1) + ' A  ' + fmt(e.bat.w) + ' W';
   $('es-bat2').innerHTML = e.bat.st + (e.bat.ttg ? '<small>' + e.bat.ttg + '</small>' : '');
   $('ebn').textContent = e.bat.n || '';
@@ -1689,6 +1713,7 @@ var PNAMES = ['SUKI', 'ENERGY', 'WEATHER', 'ENGINE', 'SAILSTEER', 'AIS', 'RADAR'
 function showPage(n) {
   page = n;
   if (PNAMES[n - 1]) $('pname').textContent = PNAMES[n - 1];
+  clockPos();
   PAGES.forEach(function (id, i) {
     $(id).style.display = n === i + 1 ? '' : 'none';
     $('d' + (i + 1)).className = n === i + 1 ? 'on' : '';

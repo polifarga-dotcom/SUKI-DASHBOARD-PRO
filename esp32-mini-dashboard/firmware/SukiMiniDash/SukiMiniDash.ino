@@ -190,7 +190,22 @@ static void fbShift(int dy);
 // B&G-Stil: Rahmen und Flächen eckig (der übergebene Radius wird ignoriert). Auf dem 7B (1024×600) kleiner
 // Eckradius von 4 px nativ und nur eine Linie: die innere Linie eines Doppelrahmens (1 px eingerückt) entfällt.
 static int sqLast[4] = {-99, -99, 0, 0};
+// Tagmodus: Box-Rahmen eines Bildes werden gemerkt; im nächsten Bild liegen darunter grauer Grund + weiße Boxflächen
+// (wie Venus OS). shortcut: eine Bildlänge Verzug beim Seitenwechsel, solange reicht die gemerkte Geometrie.
+struct BoxR { int16_t x, y, w, h; };
+static BoxR boxCur[24], boxPrev[24];
+static uint8_t nBoxCur = 0, nBoxPrev = 0;
+static int boxPage = -1;
+static inline void boxNote(int x, int y, int w, int h) {
+  if (!gDay || w < 40 || h < 30 || y < 48) return;
+  for (int i = 0; i < nBoxCur; i++) {
+    const BoxR& b = boxCur[i];
+    if (x >= b.x && y >= b.y && x + w <= b.x + b.w && y + h <= b.y + b.h) return;   // schon da oder innen liegend
+  }
+  if (nBoxCur < 24) boxCur[nBoxCur++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h};
+}
 static inline void sqRect(int x, int y, int w, int h, int r, uint16_t c) {
+  boxNote(x, y, w, h);
   if (!is7B) { fb.drawRect(x, y, w, h, c); return; }
   bool inner = x == sqLast[0] + 1 && y == sqLast[1] + 1 && w == sqLast[2] - 2 && h == sqLast[3] - 2;
   sqLast[0] = x; sqLast[1] = y; sqLast[2] = w; sqLast[3] = h;
@@ -258,8 +273,8 @@ enum { AUP_IDLE, AUP_CONFIRM, AUP_BUSY, AUP_ERR };
 static volatile uint8_t aupState = AUP_IDLE;
 static volatile uint32_t aupUntil = 0;
 static volatile bool anchorUpRequested = false;
-#define AUP_X0 548
-#define AUP_X1 786
+#define AUP_X0 551
+#define AUP_X1 776
 #define AUP_Y0 186
 #define AUP_Y1 222
 static bool showSettings = false;
@@ -320,9 +335,10 @@ static void applyPalette(uint8_t mode) {
     C_WRAIN = c(0, 110, 210);  C_WMOON = c(120, 118, 96);  C_WMDARK = c(226, 226, 226);
     C_CHFILL = c(232, 232, 232); C_CHLINE = c(150, 150, 150);
     C_CHFILL_AL = c(250, 215, 215); C_CHLINE_AL = c(200, 60, 60);
-    C_BOX = c(255, 255, 255);  C_BOXON = c(244, 244, 244); C_BOXBRD = c(200, 200, 200);
-    C_BOXBRDC = c(165, 165, 165); C_FLOW = c(0, 0, 0);     C_FLOWOFF = c(222, 222, 222);
-    C_ARROW = c(0, 0, 0);      C_ETXT = c(0, 0, 0);        C_ESUB = c(100, 100, 100);
+    // Energy im Tagmodus wie Venus OS (Cerbo GX, gui-v2 hell): weiße Boxen, blaue Ränder/Linien, warmgrauer Grund
+    C_BOX = c(255, 255, 255);  C_BOXON = c(255, 255, 255); C_BOXBRD = c(70, 125, 193);
+    C_BOXBRDC = c(70, 125, 193); C_FLOW = c(70, 125, 193);  C_FLOWOFF = c(169, 192, 221);
+    C_ARROW = c(70, 125, 193); C_ETXT = c(39, 38, 34);     C_ESUB = c(100, 99, 95);
     C_HDR = c(238, 238, 238);  C_ACC = c(215, 38, 45);     C_SEGOFF = c(226, 226, 226);
     C_TWATER = c(30, 120, 210); C_TFUEL = c(220, 140, 0);  C_TDAY = c(220, 160, 40);
     C_ALBG = c(255, 226, 226); C_THR = c(200, 60, 60);
@@ -1051,8 +1067,8 @@ static void homeLabel(int x, int y, const char* l, const char* r, int rx, uint16
   if (r && *r) { fb.setTextDatum(textdatum_t::middle_right); fb.setTextColor(rc ? rc : C_DIM, bg); fb.drawString(r, rx, y); }
 }
 // Durchgehender Tank-Balken 237 × 9 px: dunkle Spur, Füllung exakt nach %
-static void segBar(int x, int y, int pct, uint16_t on) {
-  const int w = 237, f = pct == NA_I ? 0 : (constrain(pct, 0, 100) * w + 50) / 100;
+static void segBar(int x, int y, int pct, uint16_t on, int w = 237) {
+  const int f = pct == NA_I ? 0 : (constrain(pct, 0, 100) * w + 50) / 100;
   if (f > 0) fb.fillRect(x, y, f, 9, on);
   if (f < w) fb.fillRect(x + f, y, w - f, 9, C_SEGOFF);
 }
@@ -1061,14 +1077,14 @@ static void alarmInset(int x, int y, int w, int h) { for (int i = 0; i < 3; i++)
 
 // Screen 1 links (x 0 … 266, y 48 … 456): Batterie groß mit Stromverlauf, darunter alle Tanks als Balken
 static void supplyTile(const DashState& s, bool online, bool red, uint16_t bg) {
-  const int x = 0, y = 48, w = 267, h = 408;
+  const int x = 12, y = 56, w = 249, h = 392;
   bool hiTank = false;
   for (int i = 0; i < s.nTanks; i++) if (!strcmp(s.tanks[i].st, "high")) hiTank = true;
   bool al = online && (!strcmp(s.battSt, "alarm") || !strcmp(s.waterSt, "alarm") || hiTank);
   const uint16_t tb = al ? C_ALBG : bg;
-  if (al) fb.fillRect(x, y, w - 1, h, tb);
+  if (al) fb.fillRect(x, y, w, h, tb);
   char b[24], b2[24];
-  if (online) histChart(s.batHist, s.batHn, x + 1, w - 2, y + 96, y + 142, 2, false, false, tb);
+  if (online) histChart(s.batHist, s.batHn, x + 1, w - 2, y + 96, y + 147, 3, false, false, tb);
   char thr[12] = "";
   if (s.battThr >= 0) snprintf(thr, sizeof(thr), "< %d %%", s.battThr);
   homeLabel(x + 14, y + 16, "BATTERY", thr, x + w - 14, tb);
@@ -1085,7 +1101,7 @@ static void supplyTile(const DashState& s, bool online, bool red, uint16_t bg) {
   fb.setTextColor(C_WHITE); fb.drawString(b, x + w - 14, y + 48);
   fb.setTextColor(!online || isnan(s.battA) ? C_GREY : s.battA >= 0 ? C_GREEN : C_AMBER); fb.drawString(b2, x + w - 14, y + 74);
   gTransp = false;
-  fb.drawFastHLine(x, y + 148, w - 1, C_BORDER);
+  fb.drawFastHLine(x + 1, y + 148, w - 2, C_BORDER);
   homeLabel(x + 14, y + 168, "TANKS", nullptr, 0, tb);
   // 4 Tanks (Abstand 52 px) oder 5 mit Tagestank (42 px)
   const int nT = s.nTanks > 4 ? 5 : 4, step = nT > 4 ? 42 : 52;
@@ -1109,10 +1125,10 @@ static void supplyTile(const DashState& s, bool online, bool red, uint16_t bg) {
       fb.drawString(b2, x + w - 22 - wp, ty + 1);
     }
     uint16_t on = hi ? C_ACC : wr ? C_AMBER : day ? C_TDAY : !strcmp(t.kind, "fuel") ? C_TFUEL : !strcmp(t.kind, "black") ? C_BROWN : C_TWATER;
-    segBar(x + 14, ty + 14, online ? t.pct : NA_I, on);
+    segBar(x + 14, ty + 14, online ? t.pct : NA_I, on, w - 28);
   }
-  if (al) alarmInset(x, y, w - 1, h);
-  fb.drawFastVLine(x + w - 1, y, h, C_BORDER);
+  if (al) alarmInset(x, y, w, h);
+  sqRect(x, y, w, h, 14, C_BORDER);
 }
 
 // ── Screen 2: Victron Energy Flow ──────────────────────────────────────────
@@ -1125,7 +1141,7 @@ static void eBox(int x, int y, const char* label, bool on, bool center, bool red
   sqRect(x, y, w, h, 8, red ? C_ONRED : (center ? C_BOXBRDC : C_BOXBRD));
   fb.setFont(&fonts::DejaVu18);
   fb.setTextDatum(textdatum_t::top_left);
-  fb.setTextColor(red ? C_ONRED : C_ESUB, red ? bg : (on ? C_BOXON : C_BOX));
+  fb.setTextColor(red ? C_ONRED : gDay ? C_ETXT : C_ESUB, red ? bg : (on ? C_BOXON : C_BOX));
   fb.drawString(label, x + 14, y + 12);
 }
 
@@ -1137,9 +1153,10 @@ static void eText(int x, int y, const char* val, const char* unit, const lgfx::I
   fb.drawString(val, x, y);
   if (unit && *unit) {
     int wv = fb.textWidth(val);
-    fb.setFont(&fonts::DejaVu18);
-    fb.setTextColor(red ? C_ONRED : C_ESUB);
-    fb.drawString(unit, x + wv + 6, y);
+    const bool venus = gDay && !red;   // Venus OS: Einheit gleich groß, grau
+    if (!venus) fb.setFont(&fonts::DejaVu18);
+    fb.setTextColor(red ? C_ONRED : venus ? lgfx::color565(125, 125, 122) : C_ESUB);
+    fb.drawString(unit, x + wv + (venus ? 2 : 6), y);
   }
 }
 
@@ -1174,9 +1191,9 @@ static void eChart(const int16_t* h, int n, int x, int y, int w, int top, int bo
   uint16_t fillC = night ? (on ? lgfx::color565(60, 0, 0) : lgfx::color565(30, 0, 0)) : (on ? lgfx::color565(22, 22, 22) : lgfx::color565(14, 14, 14));
   uint16_t lineC = red ? C_ONRED : night ? lgfx::color565(130, 0, 0) : (on ? lgfx::color565(110, 110, 110) : lgfx::color565(74, 74, 74));
   if (soft && !red) { fillC = night ? lgfx::color565(40, 0, 0) : lgfx::color565(14, 14, 14); lineC = night ? lgfx::color565(100, 0, 0) : lgfx::color565(74, 74, 74); }
-  if (gDay && !red) {   // weißer Tagmodus: hellgraue Fläche, mittelgraue Linie
-    fillC = soft || !on ? lgfx::color565(238, 238, 238) : lgfx::color565(226, 226, 226);
-    lineC = soft || !on ? lgfx::color565(170, 170, 170) : lgfx::color565(130, 130, 130);
+  if (gDay && !red) {   // Tagmodus wie Venus OS: hellblaue Fläche, blaue Linie
+    fillC = soft || !on ? lgfx::color565(222, 232, 243) : lgfx::color565(195, 212, 229);
+    lineC = soft || !on ? lgfx::color565(123, 162, 208) : lgfx::color565(70, 125, 193);
   }
   int px = -1, py = -1;
   for (int i = 0; i < n; i++) {
@@ -1203,6 +1220,8 @@ static void energyPage(const DashState& s, bool online, bool red, uint16_t bg, u
 
   // obere Reihe flach (wenig Inhalt), untere Reihe hoch: Platz für MPPT-Liste und weitere Batterien (wie Pro App)
   const int X1 = 20, X2 = 290, X3 = 560, Y1 = 58, Y2 = 226, H1 = 138, H2 = 222;
+  const bool venus = gDay && !red;   // Tagmodus: Farbschema Venus OS (Cerbo GX)
+  if (venus) fb.fillRect(0, 48, 800, 408, lgfx::color565(230, 229, 225));
   auto small = [&](const char* t, int x, int y, textdatum_t d, bool on, bool bright) {   // DejaVu12, Grundlinie y
     fb.setFont(&fonts::DejaVu12); fb.setTextDatum(d);
     (void)on; fb.setTextColor(red ? C_ONRED : (bright ? C_ETXT : C_ESUB)); fb.drawString(t, x, y);
@@ -1223,12 +1242,12 @@ static void energyPage(const DashState& s, bool online, bool red, uint16_t bg, u
   if (ok && s.invW != NA_I && s.invW != 0) { snprintf(u, sizeof(u), "%d W DC", abs(s.invW)); eSub(X2 + 14, Y1 + 98, u, false, red, bg); }
 
   eBox(X3, Y1, "AC Loads", acOn, false, red, bg, H1);
-  if (ok) eChart(s.acHist, s.acHn, X3, Y1, 220, Y1 + 44, Y1 + H1 - 3, acOn, s.night, red);
+  if (ok) eChart(s.acHist, s.acHn, X3, Y1, 220, Y1 + 44, Y1 + H1 - 2, acOn, s.night, red);
   W(s.acW); eText(X3 + 14, Y1 + 74, v, "W", &fonts::DejaVu40, acOn, red, bg);
 
   // Solar: Leistung + Strom, Ertrag heute/gestern, darunter jeder MPPT mit Name, W, kWh heute
   eBox(X1, Y2, "Solar yield", solarOn, false, red, bg, H2);
-  if (ok) eChart(s.pvHist, s.pvHn, X1, Y2, 220, Y2 + 104, Y2 + H2 - 3, solarOn, s.night, red, true);   // unter Tagesertrag, hinter der MPPT-Liste, gedämpft
+  if (ok) eChart(s.pvHist, s.pvHn, X1, Y2, 220, Y2 + 104, Y2 + H2 - 2, solarOn, s.night, red, true);   // unter Tagesertrag, hinter der MPPT-Liste, gedämpft
   W(s.pvW); eText(X1 + 14, Y2 + 70, v, "W", &fonts::DejaVu40, solarOn, red, bg);
   if (ok && !isnan(s.pvA) && s.pvA > 0.05f) {
     snprintf(u, sizeof(u), "%.1f A", s.pvA);
@@ -1255,23 +1274,25 @@ static void energyPage(const DashState& s, bool online, bool red, uint16_t bg, u
 
   // Batterie: SOC, Status + Restlaufzeit rechts, V/A/W, darunter weitere Batterien
   eBox(X2, Y2, "Battery", false, true, red, bg, H2);
-  if (ok) histChart(s.batHist, s.batHn, X2 + 1, 218, Y2 + 150, Y2 + H2 - 6, 2, false, red, C_BOX);   // Batteriestrom, Nulllinie
+  if (venus && ok && s.batSoc != NA_I) {   // Venus OS: Box füllt sich hellblau von unten mit dem Ladestand
+    int fh = (H2 - 2) * constrain(s.batSoc, 0, 100) / 100;
+    if (fh > 0) fb.fillRect(X2 + 1, Y2 + H2 - 1 - fh, 218, fh, lgfx::color565(123, 162, 208));
+  } else if (ok) histChart(s.batHist, s.batHn, X2 + 1, 218, Y2 + 150, Y2 + H2 - 2, 2, false, red, C_BOX);   // Batteriestrom, Nulllinie
   if (ok && s.batName[0]) small(s.batName, X2 + 206, Y2 + 26, textdatum_t::baseline_right, false, false);
   if (ok && s.batSoc != NA_I) snprintf(v, sizeof(v), "%d", s.batSoc); else strcpy(v, "--");
   eText(X2 + 14, Y2 + 70, v, "%", &fonts::DejaVu40, false, red, bg);
   if (ok) {
-    fb.setFont(&fonts::DejaVu18); fb.setTextDatum(textdatum_t::baseline_right);
-    fb.setTextColor(red ? C_ONRED : C_ETXT); fb.drawString(s.batSt, X2 + 206, Y2 + 58);
-    if (s.batTtg[0]) small(s.batTtg, X2 + 206, Y2 + 74, textdatum_t::baseline_right, false, false);
+    eSub(X2 + 14, Y2 + 92, s.batSt, false, red, bg);   // Status unter dem Ladestand (wie Venus OS)
+    if (s.batTtg[0]) small(s.batTtg, X2 + 206, Y2 + 92, textdatum_t::baseline_right, false, false);
     char a[10], w[10];
     if (!isnan(s.batA)) snprintf(a, sizeof(a), "%.1f", s.batA); else strcpy(a, "--");
     if (s.batW != NA_I) snprintf(w, sizeof(w), "%d", s.batW); else strcpy(w, "--");
     snprintf(u, sizeof(u), "%.2fV %sA %sW", isnan(s.batV) ? 0.0f : s.batV, a, w);
-    eSub(X2 + 14, Y2 + 96, u, false, red, bg);
-    if (s.nEbat) fb.drawFastHLine(X2 + 14, Y2 + 106, 192, red ? C_ONRED : C_BOXBRD);
-    for (int i = 0; i < s.nEbat; i++) {
+    eSub(X2 + 14, Y2 + 116, u, false, red, bg);
+    if (s.nEbat) fb.drawFastHLine(X2 + 14, Y2 + 125, 192, red ? C_ONRED : C_BOXBRD);
+    for (int i = 0; i < s.nEbat && i < 5; i++) {
       const EBat& q = s.ebat[i];
-      int y = Y2 + 124 + i * 17;
+      int y = Y2 + 141 + i * 16;
       small(q.n, X2 + 14, y, textdatum_t::baseline_left, false, false);
       char sv[24] = "";
       if (q.soc != NA_I && !isnan(q.v)) snprintf(sv, sizeof(sv), "%d %% - %.2f V", q.soc, q.v);
@@ -1281,7 +1302,7 @@ static void energyPage(const DashState& s, bool online, bool red, uint16_t bg, u
   }
 
   eBox(X3, Y2, "DC Loads", dcOn, false, red, bg, H2);
-  if (ok) eChart(s.dcHist, s.dcHn, X3, Y2, 220, Y2 + 70, Y2 + H2 - 3, dcOn, s.night, red);
+  if (ok) eChart(s.dcHist, s.dcHn, X3, Y2, 220, Y2 + 70, Y2 + H2 - 2, dcOn, s.night, red);
   W(s.dcW); eText(X3 + 14, Y2 + 70, v, "W", &fonts::DejaVu40, dcOn, red, bg);
 
   eConn(240, Y1 + H1 / 2, 50, false, shoreOn, 0, red, now);
@@ -1326,10 +1347,11 @@ static ChartScale histChart(const float* hist, int n, int x0, int cw, int top, i
   float mn = 1e9, mx = -1e9;
   for (int i = 0; i < n; i++) if (!isnan(hist[i])) { mn = min(mn, hist[i]); mx = max(mx, hist[i]); }
   if (mx < mn) return sc;
-  if (zero == 2) { float m = max(1.0f, max(fabsf(mn), fabsf(mx))) * 1.1f; mn = -m; mx = m; }
+  const bool sym = zero >= 2;   // 3 = symmetrisch, Fläche aber bis zur Unterkante
+  if (sym) { float m = max(1.0f, max(fabsf(mn), fabsf(mx))) * 1.1f; mn = -m; mx = m; }
   else if (zero) { mn = 0; mx = max(10.0f, mx * 1.1f); }
   else if (mx - mn < 1) { float c = (mx + mn) / 2; mn = c - 0.5f; mx = c + 0.5f; }
-  int base = zero == 2 ? bot - (int)((0 - mn) / (mx - mn) * (bot - top)) : bot;
+  int zl = bot - (int)((0 - mn) / (mx - mn) * (bot - top)), base = zero == 2 ? zl : bot;
   uint16_t fillC = al ? C_CHFILL_AL : C_CHFILL;
   uint16_t lineC = red ? C_ONRED : (al ? C_CHLINE_AL : C_CHLINE);
   int px = -1, py = -1;
@@ -1347,7 +1369,7 @@ static ChartScale histChart(const float* hist, int n, int x0, int cw, int top, i
     }
     px = qx; py = qy;
   }
-  if (zero == 2) for (int x = x0; x < x0 + cw; x += 6) fb.drawFastHLine(x, base, 2, C_BORDER);
+  if (sym) for (int x = x0; x < x0 + cw; x += 6) fb.drawFastHLine(x, zl, 2, C_BORDER);
   sc.mn = mn; sc.mx = mx; sc.ok = true;
   return sc;
 }
@@ -2315,7 +2337,7 @@ static void anchorPage(const DashState& s, bool online, bool red, uint16_t bg) {
     bool conf = !strcmp(aConfirm, bt[i].act) && millis() < aConfirmUntil;
     uint16_t bcol = bt[i].kind == 1 ? C_GREEN : bt[i].kind == 2 ? C_RED : C_GREY;
     const char* lbl = aReqBusy ? "..." : conf ? "CONFIRM?" : bt[i].lbl;
-    uint16_t fill = !strcmp(bt[i].act, "up") ? (gDay ? lgfx::color565(222, 222, 222) : lgfx::color565(52, 52, 52)) : C_BLACK;
+    uint16_t fill = !strcmp(bt[i].act, "up") ? (s.night ? C_BLACK : gDay ? lgfx::color565(222, 222, 222) : lgfx::color565(52, 52, 52)) : C_BLACK;
     btn(bx, 362, bw, 84, lbl, conf ? C_AMBER : bcol, conf ? C_INK : bcol, conf ? C_AMBER : fill, red, bg);
     bx += bw + 8;
   }
@@ -2866,7 +2888,9 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
     fb.fillRect(346, 14, 2, 20, C_ACC);
     static const char* PN[] = {"SUKI", "ENERGY", "WEATHER", "ENGINE", "SAILSTEER", "AIS", "ANCHOR", "EMERGENCY", "RADAR", "WATCH"};
     fb.setFont(&fonts::DejaVu12); fb.setTextDatum(textdatum_t::middle_left); fb.setTextColor(C_GREY, hb);
-    fb.drawString(showSettings ? "SETTINGS" : PN[constrain((int)page, 1, 10) - 1], 358, 25);
+    const char* pname = showSettings ? "SETTINGS" : PN[constrain((int)page, 1, 10) - 1];
+    fb.drawString(pname, 358, 25);
+    const int titleEnd = 358 + fb.textWidth(pname);
     {   // Uhrzeit lokal groß + UTC klein, gemeinsam um x 505 zentriert
       const char* lt = online ? s.time : "--:--";
       char ut[48] = "", nx[40] = "";
@@ -2877,7 +2901,7 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       fb.setFont(&fonts::DejaVu24); int wl = fb.textWidth(lt);
       const lgfx::IFont* uf = wpl ? (const lgfx::IFont*)&fonts::DejaVu12 : &fonts::DejaVu18;   // UTC einzeilig → größer
       fb.setFont(uf); int wu = ut[0] ? max(fb.textWidth(ut), nx[0] ? fb.textWidth(nx) : 0) + 8 : 0;
-      int tx = 505 - (wl + wu) / 2;
+      int tx = max(505 - (wl + wu) / 2, titleEnd + 16);   // mittig, aber nie auf dem Screennamen
       fb.setTextDatum(textdatum_t::baseline_left);
       fb.setFont(&fonts::DejaVu24); fb.setTextColor(C_WHITE, hb); fb.drawString(lt, tx, 34);
       fb.setFont(uf);
@@ -2898,6 +2922,10 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
   // Inhalt der Screens liegt zwischen y ≈ 60 und 400 (Settings-Seite immer zeichnen)
   if (showSettings || (bandY + BAND_H > 48 && bandY < 456)) {
 
+  if (gDay && !showSettings && page != 2 && boxPage == page && nBoxPrev) {
+    fb.fillRect(0, 48, 800, 408, lgfx::color565(230, 229, 225));
+    for (int i = 0; i < nBoxPrev; i++) { const BoxR& b = boxPrev[i]; sqFill(b.x, b.y, b.w, b.h, 1, bg); }
+  }
   if (showSettings) {
     settingsPage(red, bg);
   } else if (page == 1) {
@@ -2906,11 +2934,11 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
 
   // Mitte: Wind über die volle Höhe, Verlauf im Hintergrund
   {
-    const int x = 267, y = 48, w = 267, h = 408, cx = x + w / 2;
+    const int x = 271, y = 56, w = 258, h = 392, cx = x + w / 2;
     bool al = online && !strcmp(s.windSt, "alarm");
     const uint16_t tb = al ? C_ALBG : bg;
-    if (al) fb.fillRect(x, y, w - 1, h, tb);
-    if (online) { ChartScale sc = histChart(s.windHist, s.windN, x + 1, w - 2, y + 120, y + 400, 1, al, false, tb); thrLine(sc, s.windThr, x + 1, w - 2); }
+    if (al) fb.fillRect(x, y, w, h, tb);
+    if (online) { ChartScale sc = histChart(s.windHist, s.windN, x + 1, w - 2, y + 120, y + h - 2, 1, al, false, tb); thrLine(sc, s.windThr, x + 1, w - 2); }
     // Solarleistung: Sonne scheint aus der oberen rechten Ecke, Strahlen wachsen mit der Leistung; ohne Ertrag ausgeblendet
     bool sun = online && s.eOk && s.pvW != NA_I && s.pvW > 5;
     if (sun) {
@@ -2983,21 +3011,31 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       fb.setFont(&fonts::DejaVu12); fb.drawString("C", x0 + 18 + tw + 8, by);
     }
     gTransp = false;
-    if (al) alarmInset(x, y, w - 1, h);
-    fb.drawFastVLine(x + w - 1, y, h, C_BORDER);
+    if (al) alarmInset(x, y, w, h);
+    sqRect(x, y, w, h, 14, C_BORDER);
   }
 
   // Rechts oben: Anker
   {
-    const int x = 534, y = 48, w = 266, h = 188, cx = x + w / 2;
+    const int x = 539, y = 56, w = 249, h = 176, cx = x + w / 2;
     bool al = online && !strcmp(s.ancSt, "alarm");
     const uint16_t tb = al ? C_ALBG : bg;
-    if (al) fb.fillRect(x, y, w, h - 1, tb);
+    if (al) fb.fillRect(x, y, w, h, tb);
     homeLabel(x + 14, y + 16, "ANCHOR", online ? (s.ancCloud ? "cloud" : "cloud offline") : "", x + w - 14, tb, online && !s.ancCloud ? C_AMBER : 0);
-    const char* word = !online ? "--" : al ? "ALARM" : !strcmp(s.ancSt, "off") ? "OFF"
-                       : !strcmp(s.ancSt, "ok") ? "ACTIVE" : "--";
+    bool safe = online && !strcmp(s.ancSt, "ok");
+    const char* word = !online ? "--" : al ? "DANGER" : !strcmp(s.ancSt, "off") ? "OFF" : safe ? "SAFE" : "--";
     bool showBtn = online && (s.ancAct || aupState == AUP_BUSY);
-    centerText(word, cx, showBtn ? y + 60 : y + 98, &fonts::DejaVu40, online ? stColor(s.ancSt, false) : C_AMBER, tb);
+    const int wy = showBtn ? y + 60 : y + 98;
+    const uint16_t wc = online ? stColor(s.ancSt, false) : C_AMBER;
+    if (al || safe) {   // Ankersymbol + Wort, gemeinsam zentriert
+      fb.setFont(&fonts::DejaVu40);
+      const int tw = fb.textWidth(word), x0 = cx - (34 + tw) / 2, ax = x0 + 12;
+      fb.drawCircle(ax, wy - 13, 4, wc); fb.drawCircle(ax, wy - 13, 3, wc);
+      fbWideLine(ax, wy - 9, ax, wy + 15, 1, wc);
+      fbWideLine(ax - 8, wy - 4, ax + 8, wy - 4, 1, wc);
+      fb.drawArc(ax, wy + 3, 13, 11, 20, 160, wc);
+      centerText(word, x0 + 34 + tw / 2, wy, &fonts::DejaVu40, wc, tb);
+    } else centerText(word, cx, wy, &fonts::DejaVu40, wc, tb);
     if (online && s.ancAct && s.ancDist >= 0) {
       if (s.ancRad >= 0) snprintf(buf, sizeof(buf), "%d m / radius %d m", s.ancDist, s.ancRad);
       else snprintf(buf, sizeof(buf), "%d m from anchor", s.ancDist);
@@ -3007,24 +3045,25 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
       const char* lbl = aupState == AUP_CONFIRM ? "TAP TO CONFIRM" : aupState == AUP_BUSY ? "SENDING ..."
                         : aupState == AUP_ERR ? "FAILED - RETRY" : "LIFT ANCHOR NOW";
       bool conf = aupState == AUP_CONFIRM;
-      uint16_t fillC = conf ? C_AMBER : red ? tb : gDay ? lgfx::color565(222, 222, 222) : lgfx::color565(52, 52, 52);   // Taste mit Hintergrund
+      uint16_t fillC = conf ? C_AMBER : red || s.night ? tb : gDay ? lgfx::color565(222, 222, 222) : lgfx::color565(52, 52, 52);   // Taste mit Hintergrund
       uint16_t brd = conf ? C_AMBER : aupState == AUP_ERR ? C_RED : C_GREY;
       uint16_t txt = conf ? C_INK : aupState == AUP_ERR ? C_RED : C_WHITE;
-      fb.fillRect(AUP_X0, AUP_Y0, AUP_X1 - AUP_X0, AUP_Y1 - AUP_Y0, fillC);
-      fb.drawRect(AUP_X0, AUP_Y0, AUP_X1 - AUP_X0, AUP_Y1 - AUP_Y0, brd);
+      sqFill(AUP_X0, AUP_Y0, AUP_X1 - AUP_X0, AUP_Y1 - AUP_Y0, 4, fillC);
+      sqRect(AUP_X0, AUP_Y0, AUP_X1 - AUP_X0, AUP_Y1 - AUP_Y0, 4, brd);
       centerText(lbl, cx, (AUP_Y0 + AUP_Y1) / 2, &fonts::DejaVu18, txt, fillC);
     }
-    if (al) alarmInset(x, y, w, h - 1);
-    fb.drawFastHLine(x, y + h - 1, w, C_BORDER);
+    if (al) alarmInset(x, y, w, h);
+    sqRect(x, y, w, h, 14, C_BORDER);
   }
 
   // Rechts unten: Barometer mit Verlauf und Alarmschwelle
   {
-    const int x = 534, y = 236, w = 266, h = 220, cx = x + w / 2;
+    const int x = 539, y = 240, w = 249, h = 208, cx = x + w / 2;
     bool al = online && !strcmp(s.baroSt, "alarm");
     const uint16_t tb = al ? C_ALBG : bg;
     if (al) fb.fillRect(x, y, w, h, tb);
-    if (online) { ChartScale sc = histChart(s.baroHist, s.baroN, x + 1, w - 2, y + 104, y + 152, 0, al, false, tb); thrLine(sc, s.baroThr, x + 1, w - 2); }
+    if (online) { ChartScale sc = histChart(s.baroHist, s.baroN, x + 1, w - 2, y + 104, y + 152, 0, al, false, tb); thrLine(sc, s.baroThr, x + 1, w - 2);
+      if (s.baroN >= 2) fb.fillRect(x + 1, y + 152, w - 2, h - 154, al ? C_CHFILL_AL : C_CHFILL); }   // Fläche bis zur Unterkante, Skala bleibt oben
     char thr[16] = "HPA";
     if (s.baroThr >= 0) snprintf(thr, sizeof(thr), "HPA - < %d", s.baroThr);
     homeLabel(x + 14, y + 16, "BARO", thr, x + w - 14, tb);
@@ -3050,30 +3089,31 @@ static void renderScene(const DashState& s, bool online, bool redPhase) {
     gTransp = false;
     // darunter: nächste 3 × 6 h als Icon + Tau an Deck heute Nacht
     for (int i = 0; i < 4; i++) {
-      const int bx = x + 12 + i * 62, by = y + 158, bc = bx + 28;
-      fb.fillRect(bx, by, 56, 56, tb);
-      fb.drawRect(bx, by, 56, 56, red ? C_ONRED : C_BORDER);
+      const int bx = x + 10 + i * 58, by = y + 152, bc = bx + 26;
+      fb.fillRect(bx, by, 52, 50, tb);
+      fb.drawRect(bx, by, 52, 50, red ? C_ONRED : C_BORDER);
       bool wok = online && s.wOk;
       if (i < 3) {
         const WxNext* q = wok && i < s.nNx ? &s.nx[i] : nullptr;
         centerText(q ? q->hrs : "--", bc, by + 9, &fonts::DejaVu12, red ? C_ONRED : C_GREY, tb);
-        if (q) wxIcon(q->ic, q->night, bc, by + 36, 34, red, tb);
+        if (q) wxIcon(q->ic, q->night, bc, by + 32, 30, red, tb);
       } else {
         bool d = wok && s.dewTd != NA_I;
         centerText("DEW", bc, by + 9, &fonts::DejaVu12, red ? C_ONRED : C_GREY, tb);
         if (d) {
           snprintf(buf, sizeof(buf), "%d", s.dewTd);
           fb.setFont(&fonts::DejaVu18);
-          drawDeg(bc - (fb.textWidth(buf) + 8) / 2, by + 36, s.dewTd, &fonts::DejaVu18, 13, red ? C_ONRED : C_WHITE, tb);
+          drawDeg(bc - (fb.textWidth(buf) + 8) / 2, by + 33, s.dewTd, &fonts::DejaVu18, 13, red ? C_ONRED : C_WHITE, tb);
           char lv[6]; int k = 0;
           for (; s.dewLvl[k] && k < 5; k++) lv[k] = toupper(s.dewLvl[k]);
           lv[k] = 0;
           uint16_t lc = red ? C_ONRED : !strcmp(s.dewLvl, "wet") ? C_WRAIN : !strcmp(s.dewLvl, "damp") ? C_AMBER : C_GREEN;
-          centerText(lv, bc, by + 47, &fonts::DejaVu12, lc, tb);
+          centerText(lv, bc, by + 42, &fonts::DejaVu12, lc, tb);
         } else centerText("--", bc, by + 32, &fonts::DejaVu18, C_GREY, tb);
       }
     }
     if (al) alarmInset(x, y, w, h);
+    sqRect(x, y, w, h, 14, C_BORDER);
   }
 
   } else if (page == 2) {
@@ -3185,6 +3225,19 @@ static void render(const DashState& s, bool online, bool redPhase) {
   backlightPct(s.bri);
   static uint32_t bandSum[480 / 24 + 1];
   static bool bandValid = false;
+  // Tagmodus, Seitenwechsel: unsichtbarer Vorlauf (Clip-Höhe 0) sammelt nur die Box-Rahmen der neuen Seite,
+  // damit grauer Grund + weiße Boxen schon im ersten Bild stehen. Nicht Radar (schreibt direkt in den Puffer).
+  const int pk = showSettings ? 0 : page;
+  if (gDay && boxPage != pk && pk != 2 && pk != 9) {
+    const int sb = BAND_H;
+    BAND_H = 480; bandY = 0; bandNY = 0; bandNH = 0; gDy = 0;
+    fb.s.setBuffer(bandBuf, LCD_W, LCD_H);
+    fbUnclip();
+    nBoxCur = 0;
+    renderScene(s, online, redPhase);
+    memcpy(boxPrev, boxCur, sizeof(boxCur)); nBoxPrev = nBoxCur; nBoxCur = 0; boxPage = pk;
+    BAND_H = sb;
+  }
   for (bandY = 0; bandY < 480; bandY += BAND_H) {
     bandNY = fb.Y(bandY); bandNH = fb.Y(min(bandY + BAND_H, 480)) - bandNY;
     gDy = 0;
@@ -3202,6 +3255,8 @@ static void render(const DashState& s, bool online, bool redPhase) {
     if (bandY + BAND_H >= 480) bandValid = true;
   }
   bandY = 0;
+  memcpy(boxPrev, boxCur, sizeof(boxCur)); nBoxPrev = nBoxCur; nBoxCur = 0;
+  boxPage = showSettings ? 0 : page;
   lastRenderUs = micros() - t0;
 }
 
