@@ -22,6 +22,8 @@ export interface OwnAnch {
 	note: string;
 	bottom: string;
 	depth: number | null;
+	/** eigene Bewertung 1–5 (null = keine) */
+	rating?: number | null;
 	/** guter Schutz bei Wind aus diesen Richtungen */
 	shelter: string[];
 	t: number;
@@ -30,6 +32,8 @@ export interface OwnAnch {
 export const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const BOTTOMS = ['Sand', 'Mud', 'Seagrass', 'Weed', 'Rock', 'Shingle', 'Mixed'];
 export const ANCH_COLOR: Record<AnchKind | 'own', string> = { anchorage: '#d63af0', berth: '#d63af0', mooring: '#f2b705', marina: '#2f8fff', own: '#22c55e' };
+/** eigener Platz nach Bewertung: 4–5 grün, 3 orange, 1–2 rot, ohne Bewertung wie bisher */
+export const ratingColor = (r?: number | null) => (!r ? ANCH_COLOR.own : r >= 4 ? '#16c45a' : r === 3 ? '#f59e0b' : '#ef4444');
 
 export const anch = $state({ own: [] as OwnAnch[], version: 0, loading: 0, error: '', tooWide: false, count: 0 });
 
@@ -135,8 +139,8 @@ export function worldPx(z: number, lat: number, lon: number): [number, number] {
 
 const ANCHOR = new Path2D(ICONS.anchor);
 
-function symbol(ctx: CanvasRenderingContext2D, x: number, y: number, kind: AnchKind | 'own', big: boolean) {
-	const col = ANCH_COLOR[kind];
+function symbol(ctx: CanvasRenderingContext2D, x: number, y: number, kind: AnchKind | 'own', big: boolean, color?: string) {
+	const col = color ?? ANCH_COLOR[kind];
 	if (kind === 'mooring') {
 		ctx.beginPath();
 		ctx.arc(x, y, 4.5, 0, Math.PI * 2);
@@ -226,8 +230,9 @@ function drawTile(canvas: HTMLCanvasElement, c: L.Coords) {
 		const [wx, wy] = worldPx(c.z, a.lat, a.lon);
 		const x = wx - ox, y = wy - oy;
 		if (!inTile(x, y)) continue;
-		symbol(ctx, x, y, 'own', true);
-		if (c.z >= 10) label(ctx, x, y + 16, a.name, ANCH_COLOR.own);
+		const col = ratingColor(a.rating);
+		symbol(ctx, x, y, 'own', true, col);
+		if (c.z >= 10) label(ctx, x, y + 16, a.rating ? `${a.name} ★${a.rating}` : a.name, col);
 	}
 }
 

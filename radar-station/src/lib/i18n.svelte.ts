@@ -19,6 +19,9 @@ export const isDe = () => settings.lang === 'de';
 export const timeFmt = (d: Date | number, sec = false) =>
 	new Date(d).toLocaleTimeString(settings.lang === 'de' ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined });
 
+/** Datum im Sprachformat (TT.MM.JJJJ) */
+export const dateFmt = (d: Date | number) => new Date(d).toLocaleDateString(settings.lang === 'de' ? 'de-DE' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
 setNumberLocale(() => settings.lang);
 
 $effect.root(() => {

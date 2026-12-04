@@ -132,6 +132,21 @@
 		--ss-text: #e8e8e8;
 		--ss-muted: #8a9099;
 	}
+	:global([data-theme='day']) .ss {
+		--ss-face1: #ffffff;
+		--ss-face2: #e3eaf1;
+		--ss-bezel: #9fb0c0;
+		--ss-port: #d50000;
+		--ss-stbd: #00a046;
+		--ss-true: #0f7ad1;
+		--ss-tick: #5b6e80;
+		--ss-hull: #cfd9e3;
+		--ss-hullline: #6d8193;
+		--ss-hub: #e6edf3;
+		--ss-text: #0f1d2a;
+		--ss-muted: #5b6e80;
+	}
+	:global([data-theme='day']) .calc { fill: #b86e00; }
 	:global([data-theme='night']) .ss {
 		--ss-face1: #120000;
 		--ss-face2: #000;

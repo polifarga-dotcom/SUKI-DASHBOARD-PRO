@@ -4,7 +4,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-const ENDPOINTS = [
+export const ENDPOINTS = [
 	'https://overpass-api.de/api/interpreter',
 	'https://overpass.private.coffee/api/interpreter',
 	'https://overpass.kumi.systems/api/interpreter',
@@ -64,7 +64,7 @@ export function anchStore(dir, fetchImpl = fetch, query = overpassQuery, convert
 			try {
 				const r = await fetchImpl(url, {
 					method: 'POST',
-					headers: { 'User-Agent': 'suki-radar-station', 'Content-Type': 'application/x-www-form-urlencoded' },
+					headers: { 'User-Agent': 'radar-station', 'Content-Type': 'application/x-www-form-urlencoded' },
 					body: 'data=' + encodeURIComponent(query(la, lo)),
 					signal: AbortSignal.timeout(45e3)
 				});
@@ -137,6 +137,7 @@ export function cleanOwn(a) {
 		bottom: String(a.bottom ?? '').slice(0, 40),
 		depth: num(a.depth),
 		shelter: Array.isArray(a.shelter) ? a.shelter.filter((d) => DIRS.includes(d)) : [],
+		rating: [1, 2, 3, 4, 5].includes(Number(a.rating)) ? Number(a.rating) : null,
 		t: num(a.t) ?? Date.now()
 	};
 }

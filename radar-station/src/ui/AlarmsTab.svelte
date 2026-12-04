@@ -6,6 +6,8 @@
 	import { fmtDist, D2R, R2D, NM, dec } from '../lib/geo';
 	import { t, timeFmt } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
+	import AnchorCard from './AnchorCard.svelte';
+	import { anomaly, setFlow } from '../data/anomaly.svelte';
 	import { nr, pushAisConfig, setAisSource, setRigConfig, setGpsAlarm } from '../data/nodered.svelte';
 	const preset = (p: AlarmPreset) => {
 		applyAlarmPreset(p);
@@ -41,17 +43,19 @@
 		{/each}
 	</section>
 
+	<AnchorCard />
+
 	<section>
 		<b>{t('Collision alarm (CPA / TCPA)')}</b>
 		<div class="seg presets">
-			<button class:on={nr.source === 'suki'} onclick={() => setAisSource('suki')}>{t('SUKI calculation')}</button>
+			<button class:on={nr.source === 'suki'} onclick={() => setAisSource('suki')}>{t('Own calculation')}</button>
 			<button class:on={nr.source === 'cortex'} onclick={() => setAisSource('cortex')}>{t('Connected to Cortex')}</button>
 		</div>
 		{#if nr.source === 'cortex'}
 			{#if nr.src === 'cortex'}
 				<div class="small">{t('AIS alarms come from the Vesper Cortex (profile {p}). Change zones and limits on the Cortex.', { p: nr.cortexProfile || '?' })}</div>
 			{:else}
-				<div class="small warnline">{t('Cortex offline – SUKI alarm active with the limits below.')}</div>
+				<div class="small warnline">{t('Cortex offline – own alarm active with the limits below.')}</div>
 			{/if}
 		{/if}
 		<fieldset class="plain" disabled={nr.src === 'cortex'}>
@@ -106,6 +110,25 @@
 		<b>{t('Shallow water')}</b>
 		<label class="ctl"><span>{t('Alarm below')} <b class="num">{settings.shallowAlarm > 0 ? `${dec(settings.shallowAlarm, 1)} m` : t('off')}</b></span><input type="range" min="0" max="20" step="0.5" bind:value={settings.shallowAlarm} /></label>
 		<div class="muted small">{t('Uses depth below keel if available, otherwise below transducer.')}</div>
+	</section>
+
+	<section>
+		<b>{t('Anomaly detection')}</b>
+		<div class="muted small">{t('The Pi learns what is normal on board and points out deviations: power use per hour of day, engine temperature per rpm, rig tension at rest, fresh water at night or more than 100 l within an hour, and diesel with the engine off. Hints only – fixed alarm limits stay as they are.')}</div>
+		{#if anomaly.learn}
+			{@const l = anomaly.learn}
+			<div class="small num">{t('Learning for {d} days', { d: l.days })} · {t('power: {n} of 24 hours', { n: l.dcHours })} · {t('engine: {b}', { b: l.engBands.length ? l.engBands.join(', ') + ' rpm' : t('not yet') })} · {t('rig: {n} of {m} days', { n: Math.min(l.rigDays, l.rigNeed), m: l.rigNeed })}</div>
+		{:else}
+			<div class="muted small">{t('No connection to the Pi.')}</div>
+		{/if}
+		{#if anomaly.flow}
+			{@const f = anomaly.flow}
+			<div class="two">
+				<label class="ctl"><span>{t('Water pump flow')} <b class="num">{dec(f.pumpLpm, 1)} l/min</b></span><input type="number" min="1" max="60" step="0.5" value={f.pumpLpm} onchange={(e) => setFlow({ ...f, pumpLpm: Number(e.currentTarget.value) })} /></label>
+				<label class="ctl"><span>{t('Open tap flow')} <b class="num">{dec(f.tapLpm, 1)} l/min</b></span><input type="number" min="1" max="60" step="0.5" value={f.tapLpm} onchange={(e) => setFlow({ ...f, tapLpm: Number(e.currentTarget.value) })} /></label>
+			</div>
+			<div class="muted small">{t('Alarm on all displays when the fresh-water tank drops for 10 minutes at half the flow of an open tap or more ({v} l/min). Measure the tap: fill a bucket for 30 s with the tap fully open, litres × 2.', { v: dec(Math.min(f.pumpLpm, f.tapLpm) / 2, 1) })}</div>
+		{/if}
 	</section>
 
 	<section>

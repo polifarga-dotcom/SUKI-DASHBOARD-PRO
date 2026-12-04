@@ -3,8 +3,10 @@
 	import { untrack } from 'svelte';
 	import { ANCH_COLOR, BOTTOMS, DIRS, deleteOwn, newOwn, saveOwn, type OsmAnch, type OwnAnch } from '../chart/anchorages.svelte';
 	import { fmtLat, fmtLon } from '../lib/geo';
-	import { t } from '../lib/i18n.svelte';
+	import { t, tn, dateFmt } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
+	import Stars from './Stars.svelte';
+	import { alog } from '../chart/anchorlog.svelte';
 
 	let { osm = null, own = null, create = null, sx, sy, onclose }: { osm?: OsmAnch | null; own?: OwnAnch | null; create?: OwnAnch | null; sx: number; sy: number; onclose: () => void } = $props();
 
@@ -53,6 +55,9 @@
 		await deleteOwn(edit.id);
 		onclose();
 	}
+	const vs = $derived(edit ? alog.visits.filter((v) => v.anch === edit!.id).sort((a, b) => b.from - a.from) : []);
+	const nBoats = $derived(new Set(vs.flatMap((v) => v.boats.map((b) => b.m))).size);
+	const wmax = $derived(Math.max(0, ...vs.map((v) => v.wmax ?? 0)));
 	const toggle = (d: string) => edit && (edit.shelter = edit.shelter.includes(d) ? edit.shelter.filter((x) => x !== d) : [...edit.shelter, d]);
 </script>
 
@@ -83,6 +88,8 @@
 		</div>
 	{:else if edit}
 		<div class="muted small num">{fmtLat(edit.lat)} {fmtLon(edit.lon)}</div>
+		{#if vs.length}<div class="small">{tn(vs.length, '{n} visit', '{n} visits')} · {t('last {d}', { d: dateFmt(vs[0].from) })} · {tn(nBoats, '{n} boat', '{n} boats')}{wmax ? ` · ${t('max wind {w} kn', { w: Math.round(wmax) })}` : ''}</div>{/if}
+		<div class="f"><span>{t('My rating')}</span><Stars value={edit.rating ?? null} onchange={(r) => (edit!.rating = r)} /></div>
 		<label class="f"><span>{t('Name')}</span><input type="text" maxlength="80" bind:value={edit.name} /></label>
 		<div class="two">
 			<label class="f"><span>{t('Depth')} (m)</span><input type="number" min="0" max="100" step="0.5" value={edit.depth ?? ''} oninput={(e) => (edit!.depth = (e.target as HTMLInputElement).value === '' ? null : Number((e.target as HTMLInputElement).value))} /></label>

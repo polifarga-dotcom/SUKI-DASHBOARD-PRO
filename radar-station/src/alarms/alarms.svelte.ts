@@ -1,6 +1,7 @@
 // Alarmengine: wertet Ziele, Guard Zones und Sensorzustand aus; quittieren, stummschalten, Protokoll.
 import { settings } from '../lib/settings.svelte';
-import { fmtDist, norm2pi, NM, bearingOf, toLocal, dec } from '../lib/geo';
+import { fmtDist, norm2pi, NM, bearingOf, toLocal, dec, gcDist as gcDistM, gcBearing, R2D, KN as KN_ } from '../lib/geo';
+const gcBearingDeg = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => gcBearing(a, b) * R2D;
 import { own, sk, ownFresh } from '../data/signalk.svelte';
 import { radar, isLive, isTransmitting, ctlValue } from '../data/mayara.svelte';
 import { targets, type Target } from '../collision/targets.svelte';
@@ -8,14 +9,19 @@ import { tools } from '../radar/tools.svelte';
 import { squallEncounter, pruneSqualls } from '../collision/squall';
 import type { Situation } from '../collision/cpa';
 import { playAlarm, playWarning } from './audio';
-import { t, t as tr } from '../lib/i18n.svelte';
+import { t, t as tr, dateFmt } from '../lib/i18n.svelte';
 import { nr, nrAck } from '../data/nodered.svelte';
 import { starlink, ackStarlink } from '../data/starlink.svelte';
 import { coastw } from '../data/coastwatch.svelte';
+import { navNow } from '../chart/nav.svelte';
+import { nearWarnings } from '../data/seawarn.svelte';
+import { anomaly } from '../data/anomaly.svelte';
+import { boatName } from '../data/boat.svelte';
+import { openMeets, ackMeet, openFriends, ackNotice } from '../chart/anchorlog.svelte';
 
 export type Level = 'alarm' | 'warning';
 
-export type Category = 'collision' | 'guard' | 'sart' | 'lost' | 'system' | 'mob' | 'depth' | 'watch' | 'squall' | 'rig' | 'gps' | 'coast';
+export type Category = 'collision' | 'guard' | 'sart' | 'lost' | 'system' | 'mob' | 'depth' | 'watch' | 'squall' | 'rig' | 'gps' | 'coast' | 'social' | 'nav' | 'seawx' | 'anomaly';
 
 export interface Alarm {
 	id: string;
@@ -46,7 +52,11 @@ const CATEGORY_LABEL: Record<Category, string> = {
 	squall: 'Squall',
 	rig: 'Rig load',
 	gps: 'GPS',
-	coast: 'Coast'
+	coast: 'Coast',
+	social: 'Anchorage',
+	nav: 'Navigation',
+	seawx: 'Sea warning',
+	anomaly: 'Unusual'
 };
 export const categoryLabel = (c: Category) => t(CATEGORY_LABEL[c]);
 
@@ -81,7 +91,7 @@ const WATCH_ESCALATE_MS = 2 * 60e3;
 const SQUALL_CPA = 1852;
 const SQUALL_TCPA = 20 * 60;
 /** Alarme, die sofort enden (kein Nachlauf) und deren Quittung nicht gemerkt wird */
-const NO_HOLD = new Set<Category>(['system', 'watch']);
+const NO_HOLD = new Set<Category>(['system', 'watch', 'nav', 'seawx', 'anomaly']);
 
 const wasDangerous = new Map<string, number>();
 /** lokal quittierte Node-RED-Alarme, bis die nächste Abfrage die Quittung bestätigt */
@@ -207,9 +217,18 @@ export function evaluateAlarms(now = Date.now()) {
 			level: 'warning',
 			category: 'system',
 			title: t('Starlink Ocean Mode still on?'),
-			detail: t('SUKI was more than 12 nm from land and is now within {d} nm of the coast.', { d: starlink.distNm != null ? dec(starlink.distNm, 1) : '6' }),
+			detail: t('{b} was more than 12 nm from land and is now within {d} nm of the coast.', { b: boatName(), d: starlink.distNm != null ? dec(starlink.distNm, 1) : '6' }),
 			advice: t('Switch Starlink back from Ocean Mode in the Starlink app – otherwise data is billed per GB. Acknowledge here once done.')
 		});
+
+	// Ankerplatz-Logbuch: ein Boot aus einem früheren Ankerplatz liegt seit 1 h in der Nähe
+	for (const { visit, meet } of openMeets()) {
+		const where = meet.prev.map((p) => `${p.name || t('unknown anchorage')} (${dateFmt(p.from)})`).join(', ');
+		want.set(`meet:${visit.id}:${meet.m}`, { id: `meet:${visit.id}:${meet.m}`, level: 'warning', category: 'social', title: meet.nm || meet.m, detail: t('Anchored near us again. Met before at: {w}.', { w: where }), advice: t('Details in Routes → Anchorages.') });
+	}
+
+	for (const n of openFriends())
+		want.set(`friend:${n.id}`, { id: `friend:${n.id}`, level: 'warning', category: 'social', title: n.nm || n.m, detail: n.d != null ? t('Friend in AIS range, {d} away.', { d: fmtDist(n.d * NM) }) : t('Friend in AIS range.'), advice: t('Details in Routes → Anchorages → Boats.') });
 
 	// Küstenwache (Pi, alle 10 s): Korridor-Alarm bordweit über Node-RED quittiert, Warnungen nur hier
 	const cs = coastw.ok ? coastw.s : null;
@@ -330,6 +349,53 @@ export function evaluateAlarms(now = Date.now()) {
 				want.set(`squall:${s.id}`, { id: `squall:${s.id}`, level: 'warning', category: 'squall', title: `SQ${i + 1}`, detail: tr('Squall passes {d} from you in {t}.', { d: fmtDist(e.cpa), t: mins(e.tcpa) }), advice: tr('Reef early, secure the deck, close hatches.') });
 		});
 
+	// Aktive Navigation: Ankunft am Wegpunkt, Kursversatz (nur in Fahrt)
+	const n = navNow();
+	if (n) {
+		const key = n.route ? `${n.route.id}:${n.idx}` : 'goto';
+		if (n.c.dtw < settings.navArrive)
+			want.set(`nav:arr:${key}`, {
+				id: `nav:arr:${key}`, level: 'warning', category: 'nav', title: n.name,
+				detail: n.last ? tr('Destination reached ({d} away).', { d: fmtDist(n.c.dtw) }) : tr('Arriving at the waypoint ({d}). Next: {b}°T for {n}.', { d: fmtDist(n.c.dtw), b: Math.round((gcBearingDeg(n.to, n.next!))), n: fmtDist(gcDistM(n.to, n.next!)) }),
+				advice: n.last ? tr('Stop the navigation in the Routes tab.') : ''
+			});
+		if (n.c.xte != null && Math.abs(n.c.xte) > settings.navXte && (own.sog ?? 0) > 1 * KN_)
+			want.set('nav:xte', {
+				id: 'nav:xte', level: 'warning', category: 'nav', title: tr('Off course'),
+				detail: tr('{d} {s} of the course line to {w}.', { d: fmtDist(Math.abs(n.c.xte)), s: tr(n.c.xte > 0 ? 'starboard' : 'port'), w: n.name }),
+				advice: tr(n.c.xte > 0 ? 'Steer to port back to the line – or restart the navigation from here.' : 'Steer to starboard back to the line – or restart the navigation from here.')
+			});
+	}
+
+	// Anomalie-Erkennung (Pi): Abweichung von gelernten Normalwerten, nur Hinweis
+	for (const a of anomaly.alerts) {
+		const id = 'anom:' + a.id;
+		if (a.kind === 'waterFlow') { // bordweit über Node-RED (Taste quittiert überall)
+			want.set('nr:water', { id: 'nr:water', level: 'alarm', category: 'anomaly', title: tr('Fresh water running out'), detail: tr('Tank drops {f} l/min (an open tap gives about {t} l/min). {l} l left – empty in about {m} min.', { f: dec(a.lpm, 1), t: dec(a.flow, 1), l: a.l, m: a.min }), advice: tr('Close all taps, check the shower, hoses and the water pump. Switch the pump off if unsure.') });
+			continue;
+		}
+		const w = (title: string, detail: string, advice: string) => want.set(id, { id, level: 'warning', category: 'anomaly', title: tr(title), detail, advice: tr(advice) });
+		if (a.kind === 'eng')
+			w(a.dir === 'hi' ? 'Engine warmer than usual' : 'Engine cooler than usual', tr('{v} °C at {r} rpm – usually {b} °C at this speed.', { v: a.temp, r: a.rpm, b: a.base }),
+				a.dir === 'hi' ? 'Check raw-water flow at the exhaust, strainer and impeller; reduce rpm.' : 'Thermostat may be stuck open – check when convenient.');
+		else if (a.kind === 'dc')
+			w(a.dir === 'hi' ? 'Power use higher than usual' : 'Power use lower than usual', tr('{v} W on average {h}:00–{h2}:00 – usually {b} W at this time.', { v: a.w, b: a.base, h: a.h, h2: (a.h + 1) % 24 }),
+				a.dir === 'hi' ? 'Something may be left on or running constantly (pump, fridge, heater).' : 'A regular consumer may have stopped (fridge, freezer, watermaker).');
+		else if (a.kind === 'rig')
+			w(a.dir === 'lo' ? 'Rig tension lower than usual' : 'Rig tension higher than usual', tr('{v} t per shroud at rest – usually {b} t.', { v: dec(a.t, 2), b: dec(a.base, 2) }), 'Inspect shrouds, chainplates and turnbuckles.');
+		else if (a.kind === 'water') w('Fresh water dropping at night', tr('{l} l used since 01:00 while the boat was at rest.', { l: a.l }), 'Check for leaks and whether the water pump keeps running.');
+		else if (a.kind === 'waterFast') w('Fresh water dropping fast', tr('{l} l used within the last hour.', { l: a.l }), 'Check for open taps, a burst hose or leaks and whether the water pump keeps running.');
+		else if (a.kind === 'fuel') w('Diesel dropping with engine off', tr('{l} l less than after the engine was stopped.', { l: a.l }), 'Check for diesel in the bilge and whether a heater or generator was running. Can also be the tank sensor.');
+	}
+
+	// Offizielle Seewetter-Warnungen (WMO/GMDSS) für Seegebiete in Bootsnähe
+	for (const w of nearWarnings())
+		want.set(`seawx:${w.area}`, {
+			id: `seawx:${w.area}`, level: w.bft >= 10 ? 'alarm' : 'warning', category: 'seawx', title: w.area,
+			detail: w.nm ? tr('Official warning, Beaufort {b}, {d} away: {t}', { b: w.bft, d: fmtDist(w.nm * NM), t: w.text.replace(/\s+/g, ' ') }) : tr('Official warning for your area, Beaufort {b}: {t}', { b: w.bft, t: w.text.replace(/\s+/g, ' ') }),
+			advice: tr('Check the full bulletin in the Instruments tab and plan a safe harbour.')
+		});
+
 	// System
 	const sys = (id: string, level: Level, title: string, detail: string) => want.set(id, { id, level, category: 'system', title: tr(title), detail });
 	if (sk.connected) {
@@ -400,6 +466,8 @@ export function ackAlarm(id: string) {
 	if (a?.category === 'watch') confirmWatch();
 	if (a?.id.startsWith('nr:')) ackNr();
 	if (id === 'starlink') ackStarlink();
+	if (id.startsWith('meet:')) ackMeet(id.split(':')[1], id.split(':')[2]);
+	if (id.startsWith('friend:')) ackNotice(id.slice(7));
 }
 
 /** Node-RED quittiert alle dort aktiven Alarme auf einmal (wie die Taste am Mini Dash) */
@@ -416,6 +484,8 @@ export function ackAll() {
 			log(a, 'acked');
 		}
 		if (a.category === 'watch') confirmWatch();
+		if (a.id.startsWith('meet:')) ackMeet(a.id.split(':')[1], a.id.split(':')[2]);
+		if (a.id.startsWith('friend:')) ackNotice(a.id.slice(7));
 	}
 	if (alarms.active.some((a) => a.id.startsWith('nr:'))) ackNr();
 }

@@ -217,7 +217,7 @@ export function toGpx(routes) {
 	const r = routes
 		.map((x) => `<rte><name>${esc(x.name)}</name>\n${x.pts.map((p, i) => `<rtept lat="${f6(p.lat)}" lon="${f6(p.lon)}"><name>${esc(wpName(p, i))}</name></rtept>`).join('\n')}\n</rte>`)
 		.join('\n');
-	return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="SUKI Radar Station" xmlns="http://www.topografix.com/GPX/1/1">\n${r}\n</gpx>\n`;
+	return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Radar Station" xmlns="http://www.topografix.com/GPX/1/1">\n${r}\n</gpx>\n`;
 }
 
 export function toKml(routes) {
@@ -228,7 +228,7 @@ export function toKml(routes) {
 			return `<Folder><name>${esc(x.name)}</name>\n${line}\n${wps}\n</Folder>`;
 		})
 		.join('\n');
-	return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>SUKI routes</name>\n${pm}\n</Document></kml>\n`;
+	return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Routes</name>\n${pm}\n</Document></kml>\n`;
 }
 
 export function toGeoJson(routes) {

@@ -136,7 +136,8 @@ button {
 	gap: 6px;
 	touch-action: manipulation;
 }
-button:hover { background: var(--btn-hi); }
+/* nur mit Maus: auf Touch bleibt :hover sonst nach dem Tippen hängen */
+@media (hover: hover) { button:hover { background: var(--btn-hi); } }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button:disabled { opacity: .45; cursor: default; }
@@ -217,3 +218,22 @@ select, input[type='number'] {
 .seg button:last-child { border-right: 0; }
 .scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 svg.icon { width: 18px; height: 18px; flex: none; }
+
+/* Tablet/Touch: größere Tippflächen (Apple/Google empfehlen ≥ 44 px; hier ≥ 40 px, damit Listen kompakt bleiben).
+   :root erhöht die Spezifität über die komponenten-eigenen Regeln (.mini, .fav …). */
+@media (pointer: coarse) {
+	:root body button { min-height: 40px; }
+	:root body button.mini { min-height: 36px; padding-left: 10px; padding-right: 10px; }
+	/* Textknöpfe ohne Rahmen (Ebenen-Namen, Gruppenköpfe, Presets): Zeile hoch genug zum Antippen */
+	:root body button.plain { min-height: 36px; }
+	:root body .seg button { min-height: 40px; }
+	:root body button.fav { min-width: 40px; min-height: 40px; }
+	:root body select,
+	:root body input[type='number'],
+	:root body input[type='text'],
+	:root body input[type='password'] { min-height: 40px; }
+	:root body input[type='checkbox'] { width: 26px; height: 26px; border-radius: 6px; }
+	:root body input[type='checkbox']:checked::after { width: 7px; height: 13px; }
+	:root body input[type='range'] { height: 40px; }
+	:root body input[type='range']::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
+}

@@ -1,13 +1,19 @@
 <script lang="ts">
 	// Routen und Wegpunkte (Marker): anlegen, umbenennen, Favoriten, ein-/ausblenden, bearbeiten, löschen, importieren, exportieren
-	import { rt, saveRoute, deleteRoute, importFiles, exportRoutes, loadRoutes, type Route, type ExportFmt } from '../chart/routes.svelte';
+	import { rt, saveRoute, deleteRoute, importFiles, exportRoutes, loadRoutes, checkRouteOnPi, type Route, type ExportFmt, type RouteCheck } from '../chart/routes.svelte';
 	import { EXPORTS, ROUTE_COLORS, wpWeather } from '../../pi/chart-proxy/routes.mjs';
 	import { tools, removeMarker } from '../radar/tools.svelte';
 	import { settings } from '../lib/settings.svelte';
 	import { fmtDist, fmtDeg, fmtLat, fmtLon, routeLength, toLocal, bearingOf, D2R } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
+	import { plotter, loadPlotter, savePlotter, testPlotter, sendToPlotter } from '../chart/plotter.svelte';
 	import MarkIconPick from './MarkIconPick.svelte';
+	import NavCard from './NavCard.svelte';
+	import PassagePlan from './PassagePlan.svelte';
+	import { nav, navRoute, navGoto } from '../chart/nav.svelte';
+	import AnchorLogTab from './AnchorLogTab.svelte';
+	import { anch } from '../chart/anchorages.svelte';
 	import { MARK_ICONS, markIcon } from '../radar/markIcons';
 
 	const FMT_KEY = 'suki.routeFmt';
@@ -53,6 +59,39 @@
 	}
 	let msg = $state('');
 	let busy = $state(false);
+
+	// Plotter (B&G/Navico) im Bordnetz: Route als GPX auf seine SD-Karte legen
+	let plotOpen = $state(false);
+	let pIp = $state('');
+	let pDir = $state('');
+	let pMsg = $state('');
+	let sending = $state<string | null>(null);
+	// Routen-Check je Route (Ergebnis bleibt bis zum nächsten Check)
+	let checks = $state<Record<string, RouteCheck | { error: string } | 'busy'>>({});
+	async function check(r: Route) {
+		checks[r.id] = 'busy';
+		checks[r.id] = await checkRouteOnPi(r.id, settings.routeMinDepth);
+	}
+	const wpName = (r: Route, i: number) => (r.pts[i].name && r.pts[i].name!.length <= 24 ? r.pts[i].name : `WP${String(i + 1).padStart(2, '0')}`);
+	$effect(() => {
+		loadPlotter().then(() => ((pIp = plotter.ip), (pDir = plotter.dir)));
+	});
+	async function savePlot() {
+		pMsg = (await savePlotter(pIp.trim(), pDir.trim())) || t('Saved.');
+	}
+	async function testPlot() {
+		pMsg = t('Connecting …');
+		const e = await savePlotter(pIp.trim(), pDir.trim());
+		if (e) return (pMsg = e);
+		const r = await testPlotter();
+		pMsg = r.error != null ? t('Plotter not reachable: {e}', { e: r.error }) : r.dirs.length ? t('Connected. Folders on the plotter: {d}', { d: r.dirs.join(', ') }) : t('Connected, but the plotter lists no folder (SD card inserted?)');
+	}
+	async function toPlotter(r: Route) {
+		sending = r.id;
+		const x = await sendToPlotter(r.id);
+		sending = null;
+		msg = x.error != null ? t('Sending “{n}” to the plotter failed: {e}', { n: r.name, e: x.error }) : t('“{n}” is on the plotter as {p}. Import it there: Files → select the file → Import.', { n: r.name, p: x.path });
+	}
 
 	$effect(() => {
 		loadRoutes();
@@ -136,14 +175,17 @@
 		<div class="seg">
 			<button class:on={settings.routeSub === 'routes'} onclick={() => (settings.routeSub = 'routes')}><Icon name="route" size={14} /> {t('Routes')} ({rt.list.length})</button>
 			<button class:on={settings.routeSub === 'wps'} onclick={() => (settings.routeSub = 'wps')}>{t('Waypoints')} ({tools.markers.length})</button>
+			<button class:on={settings.routeSub === 'anch'} onclick={() => (settings.routeSub = 'anch')}><Icon name="anchor" size={14} /> {t('Anchorages')} ({anch.own.length})</button>
 		</div>
-		<div class="seg">
+		{#if settings.routeSub !== 'anch'}<div class="seg">
 			<button class:on={!settings.routeFavOnly} onclick={() => (settings.routeFavOnly = false)}>{t('All')}</button>
 			<button class:on={settings.routeFavOnly} onclick={() => (settings.routeFavOnly = true)}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favN })}</button>
-		</div>
+		</div>{/if}
 	</section>
 
-{#if settings.routeSub === 'wps'}
+{#if settings.routeSub === 'anch'}
+	<AnchorLogTab />
+{:else if settings.routeSub === 'wps'}
 	{#if tools.markers.length > 1}
 		<section class="top">
 			<span class="muted small">{t('Sort')}</span>
@@ -154,6 +196,7 @@
 			</div>
 		</section>
 	{/if}
+	<NavCard />
 	{#each marksShown as m, i (m.id)}
 		{#if settings.markSort === 'icon' && markIcon(m).id !== (i ? markIcon(marksShown[i - 1]).id : '')}<div class="grp">{t(markIcon(m).label)}</div>{/if}
 		<section class="mk">
@@ -161,6 +204,7 @@
 				{@render star('m:' + m.id)}
 				<button class="mini ic" class:on={pickFor === m.id} disabled={m.kind === 'mob'} onclick={() => (pickFor = pickFor === m.id ? null : m.id)} title={t('Symbol')} aria-label={t('Symbol')} aria-expanded={pickFor === m.id}><Icon name={markIcon(m).icon} size={16} /></button>
 				<input type="text" value={m.label} maxlength="40" onchange={(e) => renameMarker(m.id, e.currentTarget.value)} aria-label={t('Waypoint name')} />
+				<button class="mini" onclick={() => navGoto(m.pos, m.label)} title={t('Go to')}><Icon name="flag" size={14} /> {t('Go to')}</button>
 				<button class="mini" onclick={() => removeMarker(m.id)} aria-label={t('Delete marker')}><Icon name="trash" size={14} /></button>
 			</div>
 			{#if pickFor === m.id}<MarkIconPick value={m.icon} onpick={(id) => ((m.icon = id), (pickFor = null))} />{/if}
@@ -171,6 +215,7 @@
 	{/each}
 	<div class="muted small hint">{t('Waypoints (markers) are stored on this device.')}</div>
 {:else}
+	<NavCard />
 	<section>
 		<div class="btns">
 			<button onclick={newRoute}><Icon name="plus" size={16} /> {t('New route')}</button>
@@ -187,6 +232,19 @@
 			<select bind:value={fmt}>{#each Object.entries(EXPORTS) as [k, x]}<option value={k}>{x.label}</option>{/each}</select>
 		</label>
 		{#if rt.list.length > 1}<button class="mini" onclick={() => exportRoutes(rt.list, fmt)}><Icon name="download" size={14} /> {t('Export all routes')}</button>{/if}
+		<button class="mini" class:on={plotOpen} onclick={() => (plotOpen = !plotOpen)} aria-expanded={plotOpen}>
+			<Icon name="gear" size={14} /> {t('Plotter on the boat network')}: {plotter.ip || t('not set')}
+		</button>
+		{#if plotOpen}
+			<div class="muted small">{t('“Send to plotter” puts the route as a GPX file on the SD card of a B&G/Simrad/Lowrance plotter via FTP. Not officially documented by B&G – test it first. Then import the file on the plotter.')}</div>
+			<label class="ctl"><span>{t('Plotter IP')}</span><input type="text" inputmode="decimal" placeholder="192.168.0.111" bind:value={pIp} /></label>
+			<label class="ctl"><span>{t('Folder on the plotter')}</span><input type="text" placeholder={t('automatic (first SD card)')} bind:value={pDir} /></label>
+			<div class="btns">
+				<button class="mini" onclick={savePlot}><Icon name="save" size={14} /> {t('Save')}</button>
+				<button class="mini" onclick={testPlot} disabled={!pIp.trim()}>{t('Test connection')}</button>
+			</div>
+			{#if pMsg}<div class="small note">{pMsg}</div>{/if}
+		{/if}
 	</section>
 
 	{#each routesShown as r (r.id)}
@@ -210,6 +268,8 @@
 						{#if s.tws}<div><span class="muted">{t('Wind')}</span> <b class={windCls(s.twsMax)}>{s.tws}</b></div>{/if}
 						{#if s.pres}<div><span class="muted">{t('Pressure')}</span> <b>{s.pres}</b></div>{/if}
 					</div>
+				{:else}
+					<PassagePlan route={r} />
 				{/if}
 				<div class="wps num">
 					{#each legs(r) as l, i}
@@ -233,10 +293,34 @@
 				</div>
 			{/if}
 			<div class="btns">
+				<button class="mini" class:on={nav.route === r.id} onclick={() => navRoute(r.id)} title={t('Start navigation along this route from the nearest leg')}><Icon name="route" size={14} /> {nav.route === r.id ? t('Restart from here') : t('Navigate')}</button>
+				<button class="mini" onclick={() => check(r)} disabled={checks[r.id] === 'busy'}><Icon name="check" size={14} /> {checks[r.id] === 'busy' ? t('Checking …') : t('Check route')}</button>
 				<button class="mini" onclick={() => edit(r)}><Icon name="measure" size={14} /> {t('Edit on chart')}</button>
 				<button class="mini" onclick={() => exportRoutes([r], fmt)}><Icon name="download" size={14} /> {t('Export')}</button>
+				<button class="mini" onclick={() => toPlotter(r)} disabled={!plotter.ip || sending === r.id} title={plotter.ip ? '' : t('Set the plotter IP first (button “Plotter on the boat network” above the routes)')}><Icon name="upload" size={14} /> {sending === r.id ? t('Sending …') : t('Send to plotter')}</button>
 				<button class="mini" onclick={() => remove(r)} aria-label={t('Delete')}><Icon name="trash" size={14} /></button>
 			</div>
+			{#if checks[r.id] && checks[r.id] !== 'busy'}
+				{@const c = checks[r.id] as RouteCheck}
+				<div class="chk small">
+					{#if c.error}<div class="err">{t(c.error)}</div>
+					{:else}
+						{@const bad = c.legs.filter((l) => l.land || l.shallow || l.noChart)}
+						{#if !bad.length}<div class="ok">{t('No land, no water shallower than {d} m and own detail charts along the whole route.', { d: c.minDepth })}</div>{/if}
+						{#each bad as l}
+							<div>
+								<b>{wpName(r, l.i - 1)} → {wpName(r, l.i)}</b>
+								{#if l.land}<span class="err"> · {t('crosses land after {d}', { d: fmtDist(l.land.m) })}</span>{/if}
+								{#if l.shallow}<span class="warn"> · {t('shallower than {m} m after {d} (GEBCO {z} m)', { m: c.minDepth, d: fmtDist(l.shallow.m), z: Math.abs(l.shallow.z) })}</span>{/if}
+								{#if l.noChart}<span class="muted"> · {t('{p} % without own detail chart (z14+)', { p: Math.round(l.noChart.frac * 100) })}</span>{/if}
+							</div>
+						{/each}
+						{#if !c.data.coast || !c.data.depth}<div class="muted">{t('Missing offline data on the Pi: Settings → Coast watch → update data.')}</div>{/if}
+						<div class="muted">{t('Coarse safety net only: coastline simplified, GEBCO depth grid ~450 m, 300 m around each waypoint not checked. Always check the chart.')}</div>
+					{/if}
+					<label class="ctl"><span>{t('Report water shallower than')} <b class="num">{settings.routeMinDepth} m</b></span><input type="range" min="1" max="20" step="0.5" bind:value={settings.routeMinDepth} /></label>
+				</div>
+			{/if}
 		</section>
 	{:else}
 		<div class="muted empty">{settings.routeFavOnly ? t('No favourites yet – tap the star next to an entry under “All”.') : t('No routes yet. Create one on the chart or import a file.')}</div>
@@ -249,6 +333,9 @@
 	section { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 	.small { font-size: 12px; }
 	.err { color: var(--alarm); }
+	.chk { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+	.chk .warn { color: var(--warn); }
+	.chk .ok { color: var(--ok); }
 	.note { color: var(--accent); }
 	.btns { display: flex; gap: 6px; flex-wrap: wrap; }
 	.btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--btn); padding: 6px 12px; min-height: 36px; font-size: 14px; }

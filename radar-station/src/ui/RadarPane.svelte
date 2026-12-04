@@ -5,15 +5,17 @@
 	import { drawOverlay } from '../radar/overlay';
 	import { fromScreen, toScreen } from '../radar/view';
 	import { ChartLayer } from '../chart/chartLayer';
-	import { chartCfg, providers, activeAttributions, provider, mapView } from '../chart/layers.svelte';
+	import { chartCfg, providers, activeAttributions, provider, mapView, setLabel } from '../chart/layers.svelte';
 	import { imagery, updateImageryMeta, type ImageryMeta } from '../chart/imageryMeta.svelte';
 	import { settings } from '../lib/settings.svelte';
 	import { own, ownFresh } from '../data/signalk.svelte';
+	import { boatName } from '../data/boat.svelte';
 	import { radar, radarRange, isLive, setControl, spokeUrl, acquireTarget, ctlValue } from '../data/mayara.svelte';
 	import { targets, ui, visibleTargets } from '../collision/targets.svelte';
 	import { alarms } from '../alarms/alarms.svelte';
 	import { tools, addMarker, markSquall, removeSquall } from '../radar/tools.svelte';
 	import { squallPos } from '../collision/squall';
+	import { navNow } from '../chart/nav.svelte';
 	import { rt, saveRoute, nextColor } from '../chart/routes.svelte';
 	import { toGpx } from '../../pi/chart-proxy/routes.mjs';
 	import { bearingOf, fmtDeg, fmtDist, fmtLat, fmtLon, fmtRange, fmtSpeed, fmtTime, fromLocal, toLocal, routeLength, isNauticalRange, norm2pi, numStr, ringStep, NM, type LatLon } from '../lib/geo';
@@ -22,21 +24,27 @@
 	import { t as tr } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
 	import WxTimeBar from './WxTimeBar.svelte';
+	import ChartBar from './ChartBar.svelte';
 	import WxPopup from './WxPopup.svelte';
 	import AnchPopup from './AnchPopup.svelte';
 	import MarkPopup from './MarkPopup.svelte';
+	import { nr } from '../data/nodered.svelte';
 	import { anch, osmItems, newOwn, type OsmAnch, type OwnAnch } from '../chart/anchorages.svelte';
 	import { coast } from '../chart/coast.svelte';
 	import { wx, ensureWx } from '../chart/weather.svelte';
 	import { countryOf, shipTypeText, navStateText } from '../lib/ais';
 
-	let { radarId, pane = 0, label = '' }: { radarId: string; pane?: number; label?: string } = $props();
+	// chartSet 1 = Bild B des Karten-Splits (eigener Ebenen-Satz, ohne Radar)
+	let { radarId, pane = 0, label = '', chartSet = 0 }: { radarId: string; pane?: number; label?: string; chartSet?: number } = $props();
 
 	let host: HTMLDivElement;
 	let glCanvas: HTMLCanvasElement;
 	let ovCanvas: HTMLCanvasElement;
 	let renderer: RadarRenderer | null = null;
 	let chart: ChartLayer | null = null;
+	// Wischvergleich (nur Einzelbild): Bild B rechts vom Trennstrich, beschnitten per clip-path
+	let chartB: ChartLayer | null = null;
+	let clip: HTMLDivElement | null = null;
 	let worker: Worker | null = null;
 	let w = $state(800);
 	let h = $state(600);
@@ -46,6 +54,8 @@
 	let panAnchor: LatLon | null = $state(null);
 	let dragStart: { view: View; pos: LatLon } | null = null;
 	let lastBBox = 0;
+	/** sichtbarer Ausschnitt dieses Bildes [W, S, O, N] (Kartenleiste) */
+	let bbox = $state<[number, number, number, number] | null>(null);
 	let courseRef: number | null = $state(null);
 	let lastView: View | null = null;
 	let stabilized = $state(true);
@@ -58,11 +68,35 @@
 	const rangeAllowed = $derived(!!R && R.controls?.range?.allowed !== false);
 	/** Zoom = Radar-Range (wie am Plotter); sonst nur Kartenmaßstab */
 	const radarZoom = $derived(!!R && rangeAllowed && tx && !settings.chartZoomFree);
-	const range = $derived(radarZoom ? radarRange(radarId) || localRange : localRange);
-	// Preset-Ansicht: aktuellen Zoom melden, gewünschten Zoom übernehmen (Radar-Range wird dabei nie verstellt)
-	// shortcut: bei mehreren Radar-Fenstern meldet das zuletzt aktualisierte, alle übernehmen denselben Zoom
+	/** Karten-Split, verlinkt: Bild B zeigt Zoom und Ausschnitt von Bild A und lässt sich selbst nicht verschieben */
+	const linked = $derived(chartSet === 1 && settings.chartLink);
+	const range = $derived(linked && mapView.range ? mapView.range : radarZoom ? radarRange(radarId) || localRange : localRange);
+	const swipe = $derived(pane === 0 && !label && settings.chart && settings.chartSplit === 'swipe');
+	// Bild A meldet Zoom und Ausschnitt (Presets, verlinktes Bild B); alle übernehmen einen gewünschten Zoom
 	$effect(() => {
-		mapView.range = range;
+		if (pane === 0) mapView.range = range;
+	});
+	$effect(() => {
+		if (pane === 0) mapView.pan = panAnchor;
+	});
+	// Link aufheben: Bild B startet dort, wo es gerade war
+	let wasLinked = false;
+	$effect(() => {
+		const l = linked;
+		if (wasLinked && !l)
+			untrack(() => {
+				if (mapView.range) localRange = mapView.range;
+				panAnchor = mapView.pan ? { ...mapView.pan } : null;
+			});
+		wasLinked = l;
+	});
+	// „Auf der Karte zeigen“ (eigene Karten): Ansicht wie beim Ziehen verschieben, Zurück per „Eigenschiff“-Knopf
+	$effect(() => {
+		const g = mapView.goto;
+		if (g) {
+			panAnchor = { lat: g.lat, lon: g.lon };
+			untrack(() => queueMicrotask(() => (mapView.goto = null)));
+		}
 	});
 	$effect(() => {
 		if (mapView.want > 0) {
@@ -102,13 +136,14 @@
 
 	function exportGpx() {
 		const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-		const url = URL.createObjectURL(new Blob([toGpx([{ name: `SUKI ${stamp}`, pts: tools.measure! }])], { type: 'application/gpx+xml' }));
-		const a = Object.assign(document.createElement('a'), { href: url, download: `suki-route-${stamp.replace(/[ :]/g, '-')}.gpx` });
+		const url = URL.createObjectURL(new Blob([toGpx([{ name: `${boatName()} ${stamp}`, pts: tools.measure! }])], { type: 'application/gpx+xml' }));
+		const a = Object.assign(document.createElement('a'), { href: url, download: `route-${stamp.replace(/[ :]/g, '-')}.gpx` });
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(url), 10e3);
 	}
 
 	function stepRange(dir: 1 | -1) {
+		if (linked) return;
 		const idx = steps.findIndex((r) => r >= range - 1);
 		const cur = idx < 0 ? steps.length - 1 : idx;
 		const next = steps[Math.max(0, Math.min(steps.length - 1, cur + dir))];
@@ -140,9 +175,10 @@
 			rad = base * 1.15;
 		}
 		const ppm = rad / range;
-		if (panAnchor && own.pos) {
+		const anchor = linked ? mapView.pan : panAnchor;
+		if (anchor && own.pos) {
 			// Bildschirmmitte = verschobener Punkt; Eigenschiff relativ dazu
-			const [ax, ay] = toLocal(own.pos, panAnchor);
+			const [ax, ay] = toLocal(own.pos, anchor);
 			const c = Math.cos(up);
 			const s = Math.sin(up);
 			cx = w / 2 - (ax * c - ay * s) * ppm;
@@ -224,18 +260,48 @@
 		renderer?.setTrails(settings.trails, R?.revPeriod ?? 2500);
 	});
 	$effect(() => {
-		if (settings.chart && host && !chart) chart = new ChartLayer(host);
+		if (settings.chart && host && !chart) chart = new ChartLayer(host, chartSet);
 		else if (!settings.chart && chart) {
 			chart.destroy();
 			chart = null;
 		}
 	});
+	$effect(() => {
+		if (swipe && host && !chartB) {
+			clip = document.createElement('div');
+			Object.assign(clip.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' });
+			if (chart) chart.el.after(clip);
+			else host.prepend(clip);
+			chartB = new ChartLayer(clip, 1);
+		} else if (!swipe && chartB) {
+			chartB.destroy();
+			chartB = null;
+			clip?.remove();
+			clip = null;
+		}
+	});
+	function swipeDown(e: PointerEvent) {
+		e.stopPropagation();
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		markInput();
+	}
+	function swipeMove(e: PointerEvent) {
+		if (!(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) return;
+		const r = host.getBoundingClientRect();
+		settings.swipeX = Math.max(0.03, Math.min(0.97, (e.clientX - r.left) / r.width));
+		markInput();
+	}
+	function swipeKey(e: KeyboardEvent) {
+		const d = e.key === 'ArrowLeft' ? -0.05 : e.key === 'ArrowRight' ? 0.05 : 0;
+		if (d) settings.swipeX = Math.max(0.03, Math.min(0.97, settings.swipeX + d));
+	}
 	// Ebenen-Konfiguration → Kartenunterlage
 	$effect(() => {
 		JSON.stringify(chartCfg);
 		providers.list;
 		wx.models;
 		chart?.sync();
+		chartB?.sync();
 	});
 	// Wetter: fehlende Felder laden (Ebene an, Gebiet geändert, Schiff weitergefahren) und neu zeichnen
 	$effect(() => {
@@ -248,10 +314,18 @@
 	$effect(() => {
 		anch.version;
 		chart?.refreshAnch();
+		chartB?.refreshAnch();
+	});
+	$effect(() => {
+		const a = nr.anchor;
+		void [a?.act, a?.lat, a?.lon, a?.rad, a?.alarming];
+		chart?.refreshAncAlarm();
+		chartB?.refreshAncAlarm();
 	});
 	$effect(() => {
 		coast.version;
 		chart?.refreshCoast();
+		chartB?.refreshCoast();
 	});
 	$effect(() => {
 		wx.version;
@@ -261,7 +335,7 @@
 	const attribution = $derived.by(() => {
 		JSON.stringify(chartCfg);
 		providers.list;
-		return settings.chart ? activeAttributions().join(' · ') : '';
+		return settings.chart ? activeAttributions(chartSet === 1 ? [1] : swipe ? [0, 1] : [0]).join(' · ') : '';
 	});
 	$effect(() => {
 		if (settings.orientation === 'course') courseRef = heading() ?? own.cog ?? 0;
@@ -318,21 +392,33 @@
 				measure: pane === 0 ? tools.measure : null,
 				routes: rt.list.filter((r) => r.show && !(pane === 0 && r.id === rt.editing)),
 				alignFirst: pane === 0 ? (tools.align?.first ?? null) : null,
+				nav: navTarget(),
 				coast: coastw.ok ? coastw.s : null,
 				now: Date.now(),
 				label
 			});
 			// sichtbarer Ausschnitt für den Revier-Download (1×/s)
-			if (pane === 0 && own.pos && Date.now() - lastBBox > 1000) {
+			if (own.pos && Date.now() - lastBBox > 1000) {
 				lastBBox = Date.now();
 				const pts = [[0, 0], [w, 0], [0, h], [w, h]].map(([sx, sy]) => fromLocal(own.pos!, ...fromScreen(v, sx, sy)));
-				tools.viewBBox = [Math.min(...pts.map((p) => p.lon)), Math.min(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lon)), Math.max(...pts.map((p) => p.lat))];
-				// Bildschirmmitte + Kartenzoom für Aufnahmedatum/Auflösung der Satellitenbilder
-				const center = fromLocal(own.pos!, ...fromScreen(v, w / 2, h / 2));
-				const z = Math.round(Math.log2(156543.03392 * Math.cos((center.lat * Math.PI) / 180) * v.ppm));
-				updateImageryMeta(center, z);
+				const bb: [number, number, number, number] = [Math.min(...pts.map((p) => p.lon)), Math.min(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lon)), Math.max(...pts.map((p) => p.lat))];
+				if (bb.join() !== bbox?.join()) bbox = bb;
+				if (pane === 0) {
+					if (bb.join() !== tools.viewBBox?.join()) tools.viewBBox = bb;
+					// Bildschirmmitte + Kartenzoom für Aufnahmedatum/Auflösung der Satellitenbilder
+					const center = fromLocal(own.pos!, ...fromScreen(v, w / 2, h / 2));
+					const z = Math.round(Math.log2(156543.03392 * Math.cos((center.lat * Math.PI) / 180) * v.ppm));
+					updateImageryMeta(center, z);
+				}
 			}
-			chart?.update(v, ownFresh() || settings.sim ? own.pos : null, settings.chartOpacity, settings.theme === 'night' ? 'brightness(.35) sepia(1) hue-rotate(-40deg) saturate(3)' : settings.theme === 'dusk' ? 'brightness(.55) contrast(1.1)' : '');
+			const cPos = ownFresh() || settings.sim ? own.pos : null;
+			const cFilter = settings.theme === 'night' ? 'brightness(.35) sepia(1) hue-rotate(-40deg) saturate(3)' : settings.theme === 'dusk' ? 'brightness(.55) contrast(1.1)' : '';
+			chart?.update(v, cPos, settings.chartOpacity, cFilter);
+			if (chartB && clip) {
+				chartB.update(v, cPos, settings.chartOpacity, cFilter);
+				const cp = `inset(0 0 0 ${(settings.swipeX * 100).toFixed(2)}%)`;
+				if (clip.style.clipPath !== cp) clip.style.clipPath = cp;
+			}
 		};
 		raf = requestAnimationFrame(frame);
 		return () => {
@@ -341,6 +427,10 @@
 			renderer?.destroy();
 			chart?.destroy();
 			chart = null;
+			chartB?.destroy();
+			chartB = null;
+			clip?.remove();
+			clip = null;
 		};
 	});
 
@@ -401,7 +491,8 @@
 		} else if (ptrs.size === 1 && (dragPt = pickMeasure(x, y)) != null) {
 			clearTimeout(longTimer); // Routen-/Messpunkt greifen statt Karte schieben
 		} else if (ptrs.size === 1) {
-			if (settings.motion === 'custom' && !panAnchor) dragOffset = [...settings.offset] as [number, number];
+			if (linked) dragStart = null;
+			else if (settings.motion === 'custom' && !panAnchor) dragOffset = [...settings.offset] as [number, number];
 			else if (lastView && own.pos) dragStart = { view: lastView, pos: { ...own.pos } };
 			clearTimeout(longTimer);
 			if (e.pointerType !== 'mouse')
@@ -716,6 +807,10 @@
 		ui.version;
 		return heading() == null;
 	});
+	const navTarget = () => {
+		const n = navNow();
+		return n ? { to: n.to, name: n.name, arriveM: settings.navArrive } : null;
+	};
 </script>
 
 <div
@@ -762,20 +857,25 @@
 	</div>
 
 	<div class="hud tr" onpointerdown={(e) => e.stopPropagation()} role="toolbar" tabindex="-1">
-		<div class="txrow">
-			<span class="dot" class:tx class:stby={!tx && R} class:off={!R}></span>
-			<b>{R ? (tx ? 'TX' : tr(power === 3 ? 'WARMING UP' : power === 4 ? 'FAULT' : power === 0 ? 'OFF' : 'STANDBY')) : tr('NO RADAR')}</b>
-			{#if label}<span class="muted">{label}</span>{/if}
-		</div>
-		{#if R && (tx || power === 2 || power === 3)}
-			<div class="pickrow">
-				{@render radarPick()}
-				<button class="stbybtn" onclick={() => transmit(false)} disabled={R.replay} title={tr('Stop transmitting')}><Icon name="power" size={16} /> {tr('Standby')}</button>
+		{#if chartSet === 1}
+			<div class="txrow"><b>{label}</b><span class="setname">{setLabel(1)}</span></div>
+			<div class="muted small">{tr(linked ? 'Follows A (zoom and position)' : 'Own zoom and position')}</div>
+		{:else}
+			<div class="txrow">
+				<span class="dot" class:tx class:stby={!tx && R} class:off={!R}></span>
+				<b>{R ? (tx ? 'TX' : tr(power === 3 ? 'WARMING UP' : power === 4 ? 'FAULT' : power === 0 ? 'OFF' : 'STANDBY')) : tr('NO RADAR')}</b>
+				{#if label}<span class="muted">{label}</span>{/if}
 			</div>
-		{/if}
-		{#if R}
-			<div class="muted small num">{tr(modeName)} · G {ctlShort('gain')} · S {ctlShort('sea')} · R {ctlShort('rain')}</div>
-			{#if Number(ctlValue(radarId, 'doppler')) > 0}<div class="small dopp">VelocityTrack {tr(caps?.controls?.doppler?.descriptions?.[String(ctlValue(radarId, 'doppler'))] ?? '')}</div>{/if}
+			{#if R && (tx || power === 2 || power === 3)}
+				<div class="pickrow">
+					{@render radarPick()}
+					<button class="stbybtn" onclick={() => transmit(false)} disabled={R.replay} title={tr('Stop transmitting')}><Icon name="power" size={16} /> {tr('Standby')}</button>
+				</div>
+			{/if}
+			{#if R}
+				<div class="muted small num">{tr(modeName)} · G {ctlShort('gain')} · S {ctlShort('sea')} · R {ctlShort('rain')}</div>
+				{#if Number(ctlValue(radarId, 'doppler')) > 0}<div class="small dopp">VelocityTrack {tr(caps?.controls?.doppler?.descriptions?.[String(ctlValue(radarId, 'doppler'))] ?? '')}</div>{/if}
+			{/if}
 		{/if}
 	</div>
 
@@ -803,8 +903,11 @@
 	<div class="hud br" onpointerdown={(e) => e.stopPropagation()} role="toolbar" tabindex="-1">
 		<div class="col">
 			{#if panAnchor}<button class="big home" data-act="center-ship" onclick={() => (panAnchor = null)} title={tr('Back to own ship (C)')} aria-label={tr('Back to own ship (C)')}><Icon name="recenter" size={22} /></button>{/if}
-			<button class="big" data-act="range-in" onclick={() => stepRange(-1)} aria-label={tr('Range in')} title={tr('Range in (−)')}><Icon name="plus" size={22} /></button>
-			<button class="big" data-act="range-out" onclick={() => stepRange(1)} aria-label={tr('Range out')} title={tr('Range out (+)')}><Icon name="minus" size={22} /></button>
+			{#if chartSet === 1}<button class="big" class:on={settings.chartLink} onclick={() => (settings.chartLink = !settings.chartLink)} aria-pressed={settings.chartLink} title={tr(settings.chartLink ? 'Unlink: own zoom for picture B' : 'Link: picture B follows A')} aria-label={tr(settings.chartLink ? 'Unlink: own zoom for picture B' : 'Link: picture B follows A')}><Icon name={settings.chartLink ? 'link' : 'unlink'} size={22} /></button>{/if}
+			{#if !linked}
+				<button class="big" data-act="range-in" onclick={() => stepRange(-1)} aria-label={tr('Range in')} title={tr('Range in (−)')}><Icon name="plus" size={22} /></button>
+				<button class="big" data-act="range-out" onclick={() => stepRange(1)} aria-label={tr('Range out')} title={tr('Range out (+)')}><Icon name="minus" size={22} /></button>
+			{/if}
 		</div>
 		{#if pane === 0}
 			<div class="col">
@@ -844,15 +947,23 @@
 	{:else if power === 3}
 		<div class="standby"><div class="big-txt">{tr('WARMING UP')}</div></div>
 	{/if}
-	{#if !R}
+	{#if !R && chartSet !== 1}
 		<div class="standby passive"><div class="muted">{radar.error ? tr(radar.error) : tr('Waiting for radar…')}</div></div>
 	{/if}
 
 	{#if glError}<div class="standby"><div class="warn">{glError}</div></div>{/if}
 
+	{#if swipe}
+		<div class="swlbl l" style="right:{(1 - settings.swipeX) * 100}%">A · {setLabel(0)}</div>
+		<div class="swlbl r" style="left:{settings.swipeX * 100}%">B · {setLabel(1)}</div>
+		<div class="swipe" style="left:{settings.swipeX * 100}%" onpointerdown={swipeDown} onpointermove={swipeMove} onkeydown={swipeKey} role="slider" tabindex="0" aria-label={tr('Swipe compare')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(settings.swipeX * 100)}>
+			<span class="grip"><Icon name="split" size={16} /></span>
+		</div>
+	{/if}
 	{#if imageryLine && pane === 0}<div class="imgmeta">{imageryLine}</div>{/if}
 	{#if attribution}<div class="attrib">{attribution}</div>{/if}
 	{#if settings.chart && pane === 0}<WxTimeBar />{/if}
+	{#if settings.chart && (pane === 0 || chartSet === 1)}<ChartBar set={chartSet} {bbox} />{/if}
 
 	{#if tip}
 		<div class="tip {tip.t.lost ? 'lost' : tip.t.danger}" style="left:{tip.left}px; top:{tip.top}px" role="tooltip">
@@ -915,10 +1026,12 @@
 		backdrop-filter: blur(6px);
 		-webkit-backdrop-filter: blur(6px);
 	}
+	/* aktive Knöpfe (Link, Werkzeuge): volle Akzentfarbe statt durchscheinend, sonst Schrift in Akzent-Kontrastfarbe auf hellem/dunklem Grund */
+	.hud button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 	.tl { top: 0; left: 0; }
 	.tr { top: 0; right: 0; align-items: flex-end; text-align: right; }
-	.bl { bottom: 0; left: 0; }
-	.br { bottom: 0; right: 0; flex-direction: row; align-items: flex-end; gap: 8px; }
+	.bl { bottom: var(--piano, 0px); left: 0; }
+	.br { bottom: var(--piano, 0px); right: 0; flex-direction: row; align-items: flex-end; gap: 8px; }
 	.col { display: flex; flex-direction: column; gap: 6px; }
 	.row { display: flex; gap: 6px; margin-top: 4px; }
 	.range { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; color: var(--hud-strong); }
@@ -976,6 +1089,16 @@
 		gap: 10px;
 		align-items: center;
 	}
+	.swipe { position: absolute; top: 0; bottom: 0; width: 28px; margin-left: -14px; z-index: 6; cursor: ew-resize; touch-action: none; display: grid; place-items: center; }
+	.swipe::before { content: ''; position: absolute; top: 0; bottom: 0; left: 13px; width: 2px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+	@media (pointer: coarse) {
+		.swipe { width: 48px; margin-left: -24px; }
+		.swipe::before { left: 23px; }
+		.swipe .grip { width: 36px; height: 56px; border-radius: 18px; }
+	}
+	.swipe .grip { position: relative; width: 28px; height: 44px; border-radius: 14px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+	.swlbl { position: absolute; top: calc(50% + 30px); z-index: 5; font-size: 11.5px; font-weight: 700; padding: 2px 8px; margin: 0 16px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--text); pointer-events: none; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+	.setname { font-size: 12px; font-weight: 600; max-width: min(180px, 45vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.imgmeta {
 		position: absolute;
 		left: 12px;
@@ -995,7 +1118,7 @@
 	.attrib {
 		position: absolute;
 		left: 50%;
-		bottom: 2px;
+		bottom: calc(2px + var(--piano, 0px));
 		transform: translateX(-50%);
 		max-width: 70%;
 		font-size: 9.5px;

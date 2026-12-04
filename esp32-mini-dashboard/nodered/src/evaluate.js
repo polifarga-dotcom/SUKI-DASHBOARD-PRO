@@ -951,6 +951,9 @@ if (cwd) {
     if (cwd.anchorCirc) warns.push(ANCHOR_CIRC_TXT);
     if (cwd.drift) warns.push(`Drifting toward ${cwd.drift.kind === 'shallow' ? 'shallows' : 'land'} - ${Math.round(cwd.drift.min)} min`);
     if (cwd.starlink && cwd.starlink.warn) warns.push(STARLINK_TXT);
+    // Frischwasser läuft aus (offener Hahn / Schlauch), erkannt von der Anomalie-Erkennung im chart-proxy
+    const wf = cwd.waterFlow;
+    if (wf) alarms.push({ key: 'water', text: `FRESH WATER RUNNING OUT ${wf.lpm} l/min - tank empty in ${wf.min} min. Check taps!` });
 }
 
 const blink = alarms.some((a) => !isAcked(a.key));

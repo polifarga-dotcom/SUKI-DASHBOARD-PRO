@@ -37,9 +37,23 @@ export const nr = $state({
 	/** aktive GPS-Alarme (gps_lost / gps_jump) */
 	gpsAlarms: [] as string[],
 	gpsOn: null as null | boolean,
+	/** bordweiter Ankeralarm (Supabase mfd-anchor, über Node-RED): gleicher Zustand wie Pro App, B&G-App und Mini Dash */
+	anchor: null as null | { act: boolean; dist: number | null; rad: number | null; lat: number | null; lon: number | null; chain: number; brg: number; hdg: number | null; prev: boolean; alarming: boolean; muted: boolean; gps: boolean },
 	/** in Node-RED quittierte Alarm-Schlüssel */
 	acked: [] as string[]
 });
+
+/** Ankeralarm fernbedienen (drop_now / up / radius / mute) wie das Mini Dash; liefert Fehlertext oder '' */
+export async function anchorAction(body: { action: 'drop_now' | 'set' | 'restore' | 'move' | 'radius' | 'up' | 'mute' | 'dry'; radius_m?: number; chain_length_m?: number; bearing_deg?: number }) {
+	try {
+		const r = await fetch(`${BASE}/anchor`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+		const d = await r.json().catch(() => ({}));
+		poll();
+		return r.ok ? '' : String(d.error ?? r.status);
+	} catch (e) {
+		return String((e as Error).message ?? e);
+	}
+}
 
 export interface NrMob {
 	id: number;
@@ -172,6 +186,8 @@ async function poll() {
 		nr.gps = s?.gps ?? null;
 		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump');
 		nr.acked = s?.ackedKeys ?? [];
+		const a = s?.anchor, m = a?.map;
+		nr.anchor = m ? { act: !!a.act, dist: a.dist ?? null, rad: a.rad ?? null, lat: m.lat ?? null, lon: m.lon ?? null, chain: m.chain ?? 0, brg: m.brg ?? 0, hdg: m.hdg ?? null, prev: m.lat != null, alarming: !!m.alarming, muted: !!m.muted, gps: m.blat != null } : null;
 		if (Array.isArray(s?.mob)) syncShared('mob', s.mob);
 		if (Array.isArray(s?.marks)) syncShared('mark', s.marks);
 		nr.source = s?.ais?.cortex ? 'cortex' : 'suki';

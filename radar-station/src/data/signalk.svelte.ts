@@ -54,11 +54,15 @@ export interface OwnShip {
 	depthRank: number;
 	length: number;
 	beam: number;
+	hull: 'mono' | 'cat' | 'tri';
 }
+
+/** Felder, die das Bootsprofil (Setup → Boot) festlegt: SignalK überschreibt sie dann nicht */
+export const ownLock = { name: false, mmsi: false, dims: false };
 
 export const own: OwnShip = {
 	mmsi: '',
-	name: 'SUKI',
+	name: '',
 	pos: null,
 	posT: 0,
 	cog: null,
@@ -72,8 +76,9 @@ export const own: OwnShip = {
 	depthKeel: false,
 	depthT: 0,
 	depthRank: 9,
-	length: 14.3,
-	beam: 8.2
+	length: 12,
+	beam: 4,
+	hull: 'mono'
 };
 
 export const vessels = new Map<string, Vessel>();
@@ -214,16 +219,16 @@ function applyOwn(path: string, value: any, t: number) {
 			if (value && num(value.roll) != null) inst['navigation.attitude.roll'] = { v: value.roll, t };
 			break;
 		case 'name':
-			if (typeof value === 'string') own.name = value;
+			if (typeof value === 'string' && !ownLock.name) own.name = value;
 			break;
 		case 'mmsi':
-			if (typeof value === 'string') own.mmsi = value;
+			if (typeof value === 'string' && !ownLock.mmsi) own.mmsi = value;
 			break;
 		case 'design.length':
-			if (value && num(value.overall)) own.length = value.overall;
+			if (value && num(value.overall) && !ownLock.dims) own.length = value.overall;
 			break;
 		case 'design.beam':
-			if (num(value)) own.beam = value;
+			if (num(value) && !ownLock.dims) own.beam = value;
 			break;
 	}
 }

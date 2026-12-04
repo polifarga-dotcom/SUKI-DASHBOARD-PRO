@@ -35,6 +35,8 @@ export interface OverlayInput {
 	/** gespeicherte, eingeblendete Routen */
 	routes: { name: string; color: string; pts: (LatLon & { name?: string })[] }[];
 	alignFirst: LatLon | null;
+	/** aktive Navigation: Ziel-Wegpunkt (gestrichelte Linie vom Boot, Ankunftskreis) */
+	nav?: { to: LatLon; name: string; arriveM: number } | null;
 	/** Küstenwache vom Pi: Korridor voraus, Landfall-Punkt, MOB-Abdrift */
 	coast?: CoastState | null;
 	now: number;
@@ -534,21 +536,32 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 	ctx.fillStyle = C.ownFill;
 	ctx.lineWidth = 2;
 	if (lenPx > 26) {
-		// Trimaran-Umriss (Neel 47): Haupt- + Schwimmer
+		// Umriss nach Rumpfform aus dem Bootsprofil: Einrumpfer, Katamaran (2 Rümpfe + Brücke), Trimaran (Haupt- + Schwimmer)
 		const L = lenPx;
 		const B = own.beam * v.ppm;
-		ctx.beginPath();
-		ctx.moveTo(0, -L / 2);
-		ctx.quadraticCurveTo(L * 0.09, -L * 0.15, L * 0.08, L / 2);
-		ctx.lineTo(-L * 0.08, L / 2);
-		ctx.quadraticCurveTo(-L * 0.09, -L * 0.15, 0, -L / 2);
-		ctx.fill();
-		ctx.stroke();
-		for (const sgn of [-1, 1]) {
+		const hull = (x: number, w: number) => {
 			ctx.beginPath();
-			ctx.ellipse((sgn * B) / 2 - sgn * B * 0.04, L * 0.05, B * 0.05, L * 0.38, 0, 0, Math.PI * 2);
+			ctx.moveTo(x, -L / 2);
+			ctx.quadraticCurveTo(x + w * 1.1, -L * 0.15, x + w, L / 2);
+			ctx.lineTo(x - w, L / 2);
+			ctx.quadraticCurveTo(x - w * 1.1, -L * 0.15, x, -L / 2);
+			ctx.fill();
 			ctx.stroke();
-		}
+		};
+		if (own.hull === 'cat') {
+			const w = Math.min(B * 0.12, L * 0.06);
+			ctx.fillRect(-B / 2 + w, -L * 0.1, B - 2 * w, L * 0.45);
+			ctx.strokeRect(-B / 2 + w, -L * 0.1, B - 2 * w, L * 0.45);
+			hull(-B / 2 + w, w);
+			hull(B / 2 - w, w);
+		} else if (own.hull === 'tri') {
+			hull(0, L * 0.08);
+			for (const sgn of [-1, 1]) {
+				ctx.beginPath();
+				ctx.ellipse((sgn * B) / 2 - sgn * B * 0.04, L * 0.05, B * 0.05, L * 0.38, 0, 0, Math.PI * 2);
+				ctx.stroke();
+			}
+		} else hull(0, Math.min(B / 2, L * 0.17));
 	} else {
 		ctx.beginPath();
 		ctx.moveTo(0, -13);
@@ -584,6 +597,27 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 				if (nm) label(ctx, C, font(i === 0 ? 12 : 11, i === 0 ? 800 : 600), nm, x + 8, y - 6, r.color);
 			});
 		}
+	}
+
+	// ── aktive Navigation: Boot → Ziel-Wegpunkt ──
+	if (own.pos && I.nav) {
+		const [x, y] = toScreen(v, ...toLocal(own.pos, I.nav.to));
+		const [ox, oy] = toScreen(v, 0, 0);
+		const [rx] = toScreen(v, I.nav.arriveM, 0);
+		ctx.save();
+		ctx.strokeStyle = C.ebl;
+		ctx.lineWidth = 2;
+		ctx.setLineDash([8, 6]);
+		ctx.beginPath();
+		ctx.moveTo(ox, oy);
+		ctx.lineTo(x, y);
+		ctx.stroke();
+		ctx.setLineDash([]);
+		ctx.beginPath();
+		ctx.arc(x, y, Math.max(6, Math.abs(rx - ox)), 0, Math.PI * 2);
+		ctx.stroke();
+		ctx.restore();
+		label(ctx, C, font(12, 800), I.nav.name, x + 10, y + 14, C.ebl);
 	}
 
 	// ── Küstenwache: Korridor (Fächer ± Sicherheitsabstand bis Warnzeit), Treffer, Landfall, MOB-Abdrift ──

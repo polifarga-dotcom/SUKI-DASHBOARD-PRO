@@ -6,6 +6,7 @@
 	import { t } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
 	import MarkIconPick from './MarkIconPick.svelte';
+	import { navGoto } from '../chart/nav.svelte';
 
 	let { id, sx, sy, onclose }: { id: number; sx: number; sy: number; onclose: () => void } = $props();
 	const m = $derived(tools.markers.find((x) => x.id === id));
@@ -38,7 +39,10 @@
 		</div>
 		<div class="muted small num">{fmtLat(m.pos.lat)} {fmtLon(m.pos.lon)}</div>
 		{#if m.kind !== 'mob'}<MarkIconPick value={m.icon} onpick={(i) => (m.icon = i)} />{/if}
-		<div class="btns"><button class="mini" onclick={remove}><Icon name="trash" size={14} /> {t('Delete')}</button></div>
+		<div class="btns">
+			<button class="mini" onclick={() => (navGoto(m.pos, m.label), onclose())}><Icon name="flag" size={14} /> {t('Go to')}</button>
+			<button class="mini" onclick={remove}><Icon name="trash" size={14} /> {t('Delete')}</button>
+		</div>
 	</div>
 {/if}
 

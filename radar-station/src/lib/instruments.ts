@@ -2,7 +2,9 @@
 // wenn SignalK ihn nicht liefert, mit kurzer Glättung (Winkel als Vektoren gemittelt).
 import { own, inst } from '../data/signalk.svelte';
 import { nr } from '../data/nodered.svelte';
-import { D2R, KN, NM, dec, norm2pi, normPi, fmtLat, fmtLon } from './geo';
+import { navNow } from '../chart/nav.svelte';
+import { settings } from './settings.svelte';
+import { D2R, KN, NM, dec, norm2pi, normPi, fmtLat, fmtLon, fmtDist } from './geo';
 import { t } from './i18n.svelte';
 
 const FRESH = 10000;
@@ -125,6 +127,18 @@ export const BOXES: Box[] = [
 	{ id: 'pos', label: 'POS', name: 'Position', value: () => (own.pos ? `${fmtLat(own.pos.lat)}\n${fmtLon(own.pos.lon)}` : '—'), unit: '' },
 	{ id: 'rigp', label: 'RIG P', name: 'Rig load port', value: () => tons('port'), unit: 't', level: () => rigOn() && nr.rig?.pst },
 	{ id: 'rigs', label: 'RIG S', name: 'Rig load starboard', value: () => tons('sb'), unit: 't', level: () => rigOn() && nr.rig?.sst },
+	// aktive Navigation (Routen-Tab / Gehe zu)
+	{ id: 'btw', label: 'BTW', name: 'Bearing to waypoint', value: () => deg(navNow()?.c.btw ?? null), unit: '°T' },
+	{ id: 'dtw', label: 'DTW', name: 'Distance to waypoint', value: () => { const n = navNow(); return n ? fmtDist(n.c.dtw) : '—'; }, unit: '' },
+	{
+		id: 'xte', label: 'XTE', name: 'Cross-track error', unit: '',
+		value: () => { const x = navNow()?.c.xte; return x == null ? '—' : `${fmtDist(Math.abs(x))} ${x > 0 ? 'S' : 'P'}`; },
+		level: () => { const x = navNow()?.c.xte; return x != null && Math.abs(x) > settings.navXte && 'warn'; }
+	},
+	{
+		id: 'ttw', label: 'TTG', name: 'Time to waypoint (at VMG)', unit: '',
+		value: () => { const n = navNow(); if (!n || n.c.vmg == null || n.c.vmg < 0.15) return '—'; const m = Math.round(n.c.dtw / n.c.vmg / 60); return m > 99 * 60 ? '—' : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }
+	},
 	{ id: 'trip', label: 'TRIP', name: 'Trip log', value: () => nmVal(raw('navigation.trip.log')), unit: 'nm' },
 	{ id: 'log', label: 'LOG', name: 'Total log', value: () => nmVal(raw('navigation.log'), 0), unit: 'nm' }
 ];

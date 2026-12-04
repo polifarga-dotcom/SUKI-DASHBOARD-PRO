@@ -256,7 +256,7 @@ export function wxStore(dir, fetchImpl = fetch, usageFile = null, getKey = () =>
 			let r, j;
 			try {
 				const url = wxUrl(model, g);
-				r = await fetchImpl(paid ? wxPaidUrl(url, key) : url, { headers: { 'User-Agent': 'suki-radar-station' }, signal: AbortSignal.timeout(60e3) });
+				r = await fetchImpl(paid ? wxPaidUrl(url, key) : url, { headers: { 'User-Agent': 'radar-station' }, signal: AbortSignal.timeout(60e3) });
 				j = await r.json();
 			} catch (e) {
 				throw err('network', String(e.message ?? e).replaceAll(key || '\0', '***')); // Schlüssel nie in Meldungen
@@ -281,7 +281,7 @@ export function wxStore(dir, fetchImpl = fetch, usageFile = null, getKey = () =>
 		const c = metas.get(model.id);
 		if (c && Date.now() - c.at < META_TTL) return c.info;
 		try {
-			const r = await fetchImpl(wxMetaUrl(model), { headers: { 'User-Agent': 'suki-radar-station' }, signal: AbortSignal.timeout(15e3) });
+			const r = await fetchImpl(wxMetaUrl(model), { headers: { 'User-Agent': 'radar-station' }, signal: AbortSignal.timeout(15e3) });
 			const info = wxRun(await r.json()) ?? {};
 			metas.set(model.id, { at: Date.now(), info });
 			return info;

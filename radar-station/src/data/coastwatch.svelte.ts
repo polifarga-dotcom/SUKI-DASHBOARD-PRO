@@ -8,6 +8,8 @@ interface Hit { m: number; min: number; lat: number; lon: number }
 export interface CoastState {
 	t: number;
 	sog: number | null;
+	/** kürzester Abstand Boot → Küste in m (null: weiter als 10 km oder keine Küstendaten) */
+	shore?: number | null;
 	corridor: null | ({ level: 'ok' | 'warn' | 'alarm'; rangeM: number; dirs: number[]; safeM: number; snoozed: boolean; kind?: 'land' | 'shallow' } & Partial<Hit>);
 	landfall: null | { m: number | null; min: number | null; lat?: number; lon?: number };
 	lee: null | { m: number; tws: number };

@@ -26,6 +26,12 @@ export interface Settings {
 	radarId: string; // gewählte Range (z. B. nav6578A)
 	radarIdB: string; // zweite Range für Dual-Range
 	dualRange: boolean;
+	/** Karte: Einzelbild, zwei Bilder nebeneinander (A/B) oder Wischvergleich in einem Bild */
+	chartSplit: 'off' | 'split' | 'swipe';
+	/** Split: Bild B folgt Zoom und Ausschnitt von Bild A */
+	chartLink: boolean;
+	/** Wischvergleich: Lage des Trennstrichs (0…1 der Breite) */
+	swipeX: number;
 	orientation: Orientation;
 	motion: Motion;
 	offset: [number, number]; // custom: Bruchteil des Radius (x rechts, y unten)
@@ -56,7 +62,8 @@ export interface Settings {
 	aisGuard: boolean; // AIS-Ziele in Guard Zones alarmieren
 	sim: boolean;
 	sidePanel: boolean;
-	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'settings';
+	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch';
+	setupTopic: 'boat' | 'polar' | 'display' | 'targets' | 'radar' | 'charts' | 'safety' | 'network' | 'system' | 'help';
 	/** Instrumenten-Tab: angezeigte Boxen (Reihenfolge) und SailSteer */
 	instBoxes: string[];
 	/** Rigg-Boxen einmalig zu gespeicherten Instrumenten hinzugefügt */
@@ -84,21 +91,36 @@ export interface Settings {
 	/** Passage: Startzeit (ms, 0 = keine) und Ziel-Marker */
 	passageStart: number;
 	destId: number | null;
+	/** aktive Navigation: Ankunftskreis und erlaubter Kursversatz (m) */
+	navArrive: number;
+	/** Routen-Check: flacher als das (m) melden */
+	routeMinDepth: number;
+	/** Passage-Rechnung: Motorfahrt (kn) und Abfahrtsstunde für den Abfahrtsplaner */
+	passageMotorKn: number;
+	passageHour: number;
+	navXte: number;
 	/** Wettermodelle: Gebiet um das Schiff (Halbseite in sm) */
 	wxRadius: number;
 	/** Favoriten (Ebenen-IDs, Wettermodelle und Kartenebenen) und Listen nur mit Favoriten */
 	wxFavs: string[];
 	wxFavOnly: boolean;
 	layerFavOnly: boolean;
+	/** Ebenen-Liste nach Typ gruppiert (sonst Zeichenreihenfolge) und zugeklappte Gruppen */
+	layerGroup: boolean;
+	layerClosed: string[];
 	/** Ebenen-Tab: Karten / Wetter-API / PredictWind-GRIB */
 	layerSub: 'charts' | 'wx' | 'grib';
+	/** Karten-Ebenen: alle, nur Internet-Quellen oder nur offline (Pi/an Bord) */
+	layerShow: 'all' | 'api' | 'local';
 	watchSub: 'plan' | 'log';
 	/** Routen-Tab: Subtab und Favoriten (r:<Routen-ID>, m:<Marker-ID>) */
-	routeSub: 'routes' | 'wps';
+	routeSub: 'routes' | 'wps' | 'anch';
 	routeFavs: string[];
 	routeFavOnly: boolean;
 	/** Sortierung der Wegpunkte (Marker) im Routen-Tab */
 	markSort: 'time' | 'name' | 'icon';
+	/** eigene Visitenkarte (QR-Code im Tab Ankerplätze) */
+	boatCard: { name: string; crew: string; phone: string; email: string; web: string };
 }
 
 export const ALARM_PRESETS: Record<Exclude<AlarmPreset, 'custom' | 'off'>, { cpa: number; tcpa: number; label: string }> = {
@@ -122,6 +144,9 @@ const DEFAULTS: Settings = {
 	radarId: 'nav6578A',
 	radarIdB: 'nav6578B',
 	dualRange: false,
+	chartSplit: 'off',
+	chartLink: true,
+	swipeX: 0.5,
 	orientation: 'head',
 	motion: 'center',
 	offset: [0, 0.4],
@@ -153,6 +178,7 @@ const DEFAULTS: Settings = {
 	sim: false,
 	sidePanel: true,
 	sideTab: 'targets',
+	setupTopic: 'boat',
 	sortBy: 'danger',
 	chartZoomFree: false,
 	trackHours: 6,
@@ -163,16 +189,25 @@ const DEFAULTS: Settings = {
 	gpsStbd: 0,
 	passageStart: 0,
 	destId: null,
+	navArrive: 185,
+	routeMinDepth: 3,
+	passageMotorKn: 5.5,
+	passageHour: 8,
+	navXte: 463,
 	wxRadius: 100,
 	wxFavs: [],
 	wxFavOnly: false,
 	layerFavOnly: false,
+	layerGroup: true,
+	layerClosed: [],
 	layerSub: 'charts',
+	layerShow: 'all',
 	watchSub: 'plan',
 	routeSub: 'routes',
 	routeFavs: [],
 	routeFavOnly: false,
 	markSort: 'time',
+	boatCard: { name: '', crew: '', phone: '', email: '', web: '' },
 	instBoxes: ['aws', 'awa', 'tws', 'twd', 'sog', 'stw', 'dpt', 'cog', 'rigp', 'rigs'],
 	rigAdded: true,
 	tideCard: true,

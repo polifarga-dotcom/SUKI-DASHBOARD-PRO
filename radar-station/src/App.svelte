@@ -8,10 +8,14 @@
 	import { unlockAudio } from './alarms/audio';
 	import { startAlarmSync } from './alarms/alarmsync.svelte';
 	import { startNodeRed, nr, mobSet } from './data/nodered.svelte';
+	import { startAnchorLog } from './chart/anchorlog.svelte';
 	import { startStarlink, slUsage } from './data/starlink.svelte';
 	import StarlinkData from './ui/StarlinkData.svelte';
 	import StatusPop from './ui/StatusPop.svelte';
 	import { startCoastWatch } from './data/coastwatch.svelte';
+	import { startSeaWarn } from './data/seawarn.svelte';
+	import { startAnomaly } from './data/anomaly.svelte';
+	import { loadBoat, boat, boatName } from './data/boat.svelte';
 	import { startSim } from './sim/simulator';
 	import { tools, addMarker } from './radar/tools.svelte';
 	import { fmtDeg, fmtSpeed, fmtLat, fmtLon, dec } from './lib/geo';
@@ -19,18 +23,19 @@
 	import TargetsTab from './ui/TargetsTab.svelte';
 	import RadarTab from './ui/RadarTab.svelte';
 	import AlarmsTab from './ui/AlarmsTab.svelte';
-	import SettingsTab from './ui/SettingsTab.svelte';
+	import SetupScreen from './ui/SetupScreen.svelte';
 	import LayersTab from './ui/LayersTab.svelte';
 	import InstrumentsTab from './ui/InstrumentsTab.svelte';
 	import WatchTab from './ui/WatchTab.svelte';
 	import RoutesTab from './ui/RoutesTab.svelte';
 	import { startRoutes } from './chart/routes.svelte';
+	import { startNav, navTick } from './chart/nav.svelte';
 	import WatchCalendar from './ui/WatchCalendar.svelte';
 	import { wp, startWatchPlan, showTz } from './watch/watch.svelte';
 	import { watchNow, hhmm } from '../pi/chart-proxy/watch.mjs';
 	import Icon from './ui/Icon.svelte';
 	import AlarmBar from './ui/AlarmBar.svelte';
-	import { loadProviders } from './chart/layers.svelte';
+	import { loadProviders, loadPresets } from './chart/layers.svelte';
 	import { loadWxModels, tickWx, ensureWx } from './chart/weather.svelte';
 	import { ensureAnchorages, loadOwn } from './chart/anchorages.svelte';
 	import { ensureCoast } from './chart/coast.svelte';
@@ -51,18 +56,24 @@
 	onMount(() => {
 		connectSignalK();
 		connectMayara();
-		loadProviders();
+		loadProviders().then(loadPresets);
 		loadWxModels();
 		loadOwn();
+		loadBoat();
 		const stopSync = startAlarmSync();
 		const stopNr = startNodeRed();
 		const stopWatch = startWatchPlan();
 		const stopRoutes = startRoutes();
+		const stopNav = startNav();
 		const stopStarlink = startStarlink();
 		const stopCoast = startCoastWatch();
+		const stopSea = startSeaWarn();
+		const stopAnom = startAnomaly();
+		const stopAnchLog = startAnchorLog();
 		if (settings.sim) setTimeout(startSim, 1500);
 		const t1 = setInterval(() => computeTargets(), 500);
 		const t2 = setInterval(() => {
+			navTick();
 			evaluateAlarms();
 			tickWx();
 			if (settings.chart) ensureWx(own.pos, tools.viewBBox); // Position ist nicht tief reaktiv → hier regelmäßig prüfen (billig)
@@ -137,8 +148,12 @@
 			stopNr();
 			stopWatch();
 			stopRoutes();
+			stopNav();
 			stopStarlink();
 			stopCoast();
+			stopSea();
+			stopAnom();
+			stopAnchLog();
 			window.removeEventListener('keydown', onKey);
 			document.removeEventListener('visibilitychange', onVis);
 			window.removeEventListener('pageshow', onVis);
@@ -168,7 +183,7 @@
 			tools.menu = null;
 			tools.cursor = null;
 			ui.selected = null;
-		} else if (k === 'n' || k === 'N') settings.theme = settings.theme === 'night' ? 'dusk' : 'night';
+		} else if (k === 'n' || k === 'N') cycleTheme();
 		else if (k === 'Tab') {
 			settings.sidePanel = !settings.sidePanel;
 			e.preventDefault();
@@ -205,7 +220,26 @@
 		mobHold = false;
 		clearTimeout(mobTimer);
 	}
-	const dual = $derived(settings.dualRange && radar.list.length > 1);
+	// Mond-/Sonnenknopf: Tag → Dämmerung → Nacht → Tag (Sonne, sobald es dunkel ist)
+	const THEME_NEXT = { day: 'Dusk mode (N)', dusk: 'Night mode (N)', night: 'Day mode (N)' } as const;
+	const cycleTheme = () => (settings.theme = settings.theme === 'day' ? 'dusk' : settings.theme === 'dusk' ? 'night' : 'day');
+	const dualRadar = $derived(settings.dualRange && radar.list.length > 1);
+	// Karten-Split: Bild B ohne Radar, eigener Ebenen-Satz (Radar-Split hat Vorrang)
+	const chartSplit = $derived(!dualRadar && settings.chart && settings.chartSplit === 'split');
+	const dual = $derived(dualRadar || chartSplit);
+	const swipeOn = $derived(!dual && settings.chart && settings.chartSplit === 'swipe');
+	/** Split-Knopf: Aus → Karte A/B → Wischvergleich → Radar A/B (bei zwei Radaren) → Aus */
+	function cycleSplit() {
+		if (dualRadar) settings.dualRange = false;
+		else if (chartSplit) settings.chartSplit = 'swipe';
+		else if (swipeOn) {
+			settings.chartSplit = 'off';
+			if (radar.list.length > 1) settings.dualRange = true;
+		} else {
+			settings.chartSplit = 'split';
+			settings.chart = true;
+		}
+	}
 	// Split an → Seitenleiste zu (mehr Platz für zwei Radarbilder), Split aus → wieder auf; danach frei umschaltbar
 	let prevDual = settings.dualRange;
 	$effect(() => {
@@ -225,14 +259,16 @@
 		['layers', 'layers', 'Layers'],
 		['routes', 'route', 'Routes'],
 		['alarms', 'bell', 'Alarms'],
-		['watch', 'users', 'Watch'],
-		['settings', 'gear', 'Setup']
+		['watch', 'users', 'Watch']
 	] as const;
+	// Setup liegt im großen Kartenbereich (zu lang für die Seitenleiste)
+	let setupOpen = $state(false);
+	if ((settings.sideTab as string) === 'settings') settings.sideTab = 'instruments'; // alte gespeicherte Auswahl
 </script>
 
 <div class="app">
 	<header class="top">
-		<div class="brand"><Icon name="radar" size={20} /> <b>SUKI</b> <span class="muted">Radar</span></div>
+		<div class="brand"><Icon name="radar" size={20} /> <b>{boat.p ? boatName() : ''}</b> <span class="muted">Radar</span></div>
 		<div class="nav num">
 			<span><i>HDG</i> {fmtDeg(nav.hdg)}</span>
 			<span><i>COG</i> {fmtDeg(nav.cog)}</span>
@@ -268,8 +304,8 @@
 				<button onclick={() => setWatch(true)} title={t('Switch watch alarm on ({m} min)', { m: settings.watchMin })} aria-label={t('Switch watch alarm on ({m} min)', { m: settings.watchMin })}><Icon name="eye" /></button>
 			{/if}
 			<button class:on={settings.chart} onclick={() => (settings.chart = !settings.chart)} title={t('Chart overlay')} aria-label={t('Chart overlay')}><Icon name="map" /></button>
-			{#if radar.list.length > 1}<button class:on={settings.dualRange} onclick={() => (settings.dualRange = !settings.dualRange)} title={t('Dual range')} aria-label={t('Dual range')}><Icon name="split" /></button>{/if}
-			<button class:on={settings.theme === 'night'} onclick={() => (settings.theme = settings.theme === 'night' ? 'dusk' : 'night')} title={t('Night mode (N)')} aria-label={t('Night mode')}><Icon name="moon" /></button>
+			<button class:on={dual || swipeOn} onclick={cycleSplit} title={t(dualRadar ? 'Split screen: radar A/B' : chartSplit ? 'Split screen: chart A/B' : swipeOn ? 'Split screen: swipe compare' : 'Split screen')} aria-label={t('Split screen')}><Icon name="split" /></button>
+			<button class:on={settings.theme === 'night'} onclick={cycleTheme} title={t(THEME_NEXT[settings.theme])} aria-label={t(THEME_NEXT[settings.theme])}><Icon name={settings.theme === 'day' ? 'moon' : 'sun'} /></button>
 			{#if settings.alarmPreset === 'off' && nr.src !== 'cortex'}<button class="aisoff" onclick={() => { settings.sidePanel = true; settings.sideTab = 'alarms'; }} title={t('AIS collision alarms are off – tap to change')}>{t('AIS ALARM OFF')}</button>{/if}
 			<button class="mutebtn" class:muted={!settings.alarmSound} onclick={() => { unlockAudio(); settings.alarmSound = !settings.alarmSound; }} title={settings.alarmSound ? t('Mute all alarm sounds') : t('Switch alarm sounds on')} aria-label={settings.alarmSound ? t('Mute all alarm sounds') : t('Switch alarm sounds on')} aria-pressed={!settings.alarmSound}>
 				<Icon name={settings.alarmSound ? 'volume' : 'volumeOff'} />{#if !settings.alarmSound}<span>{t('MUTED')}</span>{/if}
@@ -289,10 +325,11 @@
 			<button class="sidetoggle" onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')} aria-expanded={settings.sidePanel}>
 				<Icon name={settings.sidePanel ? 'chevronRight' : 'chevronLeft'} size={18} />
 			</button>
+			{#if setupOpen}<SetupScreen onclose={() => (setupOpen = false)} />{/if}
 			<div class="panes" class:dual>
 				{#key settings.radarBase}
 					<RadarPane radarId={settings.radarId} pane={0} label={dual ? 'A' : ''} />
-					{#if dual}<RadarPane radarId={settings.radarIdB} pane={1} label="B" />{/if}
+					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} />{/key}{/if}
 				{/key}
 			</div>
 		</div>
@@ -302,6 +339,7 @@
 					{#each tabs as [id, icon, txt]}
 						<button class:on={settings.sideTab === id} onclick={() => (settings.sideTab = id)} title={t(TAB_FULL[id] ?? txt)}><Icon name={icon} size={16} /> {t(txt)}{#if id === 'alarms' && unacked}<span class="badge sm">{unacked}</span>{/if}</button>
 					{/each}
+					<button class:on={setupOpen} onclick={() => (setupOpen = !setupOpen)} title={t('Settings')}><Icon name="gear" size={16} /> {t('Setup')}</button>
 				</nav>
 				<div class="tabbody">
 					{#if settings.sideTab === 'instruments'}<InstrumentsTab />
@@ -310,8 +348,7 @@
 					{:else if settings.sideTab === 'layers'}<LayersTab />
 					{:else if settings.sideTab === 'routes'}<RoutesTab />
 					{:else if settings.sideTab === 'alarms'}<AlarmsTab />
-					{:else if settings.sideTab === 'watch'}<WatchTab now={clock.getTime()} />
-					{:else}<SettingsTab />{/if}
+					{:else}<WatchTab now={clock.getTime()} />{/if}
 				</div>
 			</aside>
 		{/if}
@@ -335,6 +372,10 @@
 	.status { display: flex; align-items: center; gap: 6px; }
 	/* Statusfelder kräftig: grün = ok, orange = veraltet, rot = fehlt */
 	.pill { font-size: 11px; font-weight: 800; letter-spacing: 0.3px; padding: 4px 7px; border-radius: 6px; background: var(--pill-bad); color: var(--pill-bad-fg); }
+	@media (pointer: coarse) {
+		:global(body) .pill { min-height: 32px; padding: 4px 9px; }
+		:global(body) .sidetoggle { width: 30px; }
+	}
 	.pill.ok, .pill.warn { color: var(--pill-fg); }
 	.pill.ok { background: var(--pill-ok); }
 	.pill.warn { background: var(--pill-warn); }
@@ -361,9 +402,11 @@
 	.badge.sm { position: static; margin-left: 2px; }
 	main { flex: 1; display: grid; grid-template-columns: 1fr; min-height: 0; }
 	main.withside { grid-template-columns: 1fr minmax(340px, 400px); }
-	.screens { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--radar-bg); }
+	.screens { container: screens / inline-size; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--radar-bg); }
 	.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; }
 	.panes.dual { grid-template-columns: 1fr 1fr; gap: 2px; background: var(--line); }
+	/* Hochformat (Tablet hochkant): zwei Bilder übereinander statt zwei schmale Streifen nebeneinander */
+	@media (orientation: portrait) { .panes.dual { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 	/* Griff am rechten Rand des Radarbereichs: Seitenleiste ein-/ausklappen */
 	.sidetoggle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 35; width: 22px; min-height: 64px; padding: 0; border-radius: 8px 0 0 8px; border-right: 0; background: color-mix(in srgb, var(--panel) 85%, transparent); }
 	.side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
@@ -378,5 +421,11 @@
 		.nav { gap: 12px; font-size: 14px; }
 		.nav .pos { display: flex; flex-direction: column; font-size: 11.5px; line-height: 1.15; justify-content: center; }
 		main.withside { grid-template-columns: 1fr 340px; }
+	}
+	/* Schmale Bildschirme (Handy, geteiltes Tablet): Seitenleiste legt sich über die Karte statt sie auf wenige px zu quetschen */
+	@media (max-width: 700px) {
+		main.withside { grid-template-columns: 1fr; position: relative; }
+		main.withside .side { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, calc(100% - 48px)); z-index: 30; box-shadow: -6px 0 18px rgb(0 0 0 / 35%); }
+		main.withside .sidetoggle { right: min(340px, calc(100% - 48px)); }
 	}
 </style>

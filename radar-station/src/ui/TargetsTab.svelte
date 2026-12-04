@@ -5,6 +5,10 @@
 	import { cancelTarget } from '../data/mayara.svelte';
 	import { fmtDeg, fmtDist, fmtSpeed, fmtTime, fmtLat, fmtLon, R2D } from '../lib/geo';
 	import { countryOf, shipTypeText, navStateText } from '../lib/ais';
+	import Flag from './Flag.svelte';
+	import { radioCall } from '../lib/radiocall';
+	import { own } from '../data/signalk.svelte';
+	import { boatName } from '../data/boat.svelte';
 	import { t } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
 
@@ -16,6 +20,8 @@
 		ui.version;
 		return ui.selected ? (targets.byKey.get(ui.selected) ?? null) : null;
 	});
+	let callFor = $state<string | null>(null);
+	const call = $derived(sel && callFor === sel.key ? radioCall({ name: sel.vessel?.name, callsign: sel.vessel?.callsign, pos: sel.pos, cog: sel.cog, sog: sel.sog, range: sel.range, bearing: sel.bearing }, boatName(), own.mmsi) : null);
 	const counts = $derived.by(() => {
 		ui.version;
 		const l = visibleTargets();
@@ -39,7 +45,7 @@
 		<section class="detail {cls(sel)}">
 			<header>
 				<div>
-					<div class="name">{sel.label}</div>
+					<div class="name"><Flag mmsi={sel.vessel?.mmsi} />{sel.label}</div>
 					<div class="muted small">{typeName(sel)}</div>
 				</div>
 				<button onclick={() => (ui.selected = null)} aria-label={t('Close')}><Icon name="x" /></button>
@@ -60,7 +66,7 @@
 					<span>HDG</span><b>{fmtDeg(sel.hdg)}</b>
 					<span>ROT</span><b>{sel.vessel?.rot != null ? `${(sel.vessel.rot * R2D * 60).toFixed(0)}°/min` : '—'}</b>
 					<span>MMSI</span><b>{sel.vessel?.mmsi}</b>
-					<span>{t('Country')}</span><b>{countryOf(sel.vessel?.mmsi, t)}</b>
+					<span>{t('Country')}</span><b><Flag mmsi={sel.vessel?.mmsi} />{countryOf(sel.vessel?.mmsi, t)}</b>
 					<span>{t('Call sign')}</span><b>{sel.vessel?.callsign || '—'}</b>
 					<span>{t('Length')}</span><b>{sel.vessel?.length ? `${sel.vessel.length} m` : '—'}</b>
 					<span>{t('Status')}</span><b>{navStateText(sel.vessel?.navState, t)}</b>
@@ -72,6 +78,13 @@
 				<span>{t('Position')}</span><b class="small">{fmtLat(sel.pos.lat)}<br />{fmtLon(sel.pos.lon)}</b>
 				<span>{t('Age')}</span><b>{fmtTime(sel.ageS)}</b>
 			</div>
+			<button class="call-btn" aria-expanded={!!call} onclick={() => (callFor = call ? null : sel.key)}><Icon name="volume" size={16} /> {t('Radio call')}</button>
+			{#if call}
+				<div class="call">
+					{#each call as l}<div>{l}</div>{/each}
+					<div class="muted small hint">{t(sel.vessel?.mmsi ? 'Channel 16, or first a DSC individual call to MMSI {m}. Then agree on a working channel.' : 'Channel 16. Then agree on a working channel.', { m: sel.vessel?.mmsi ?? '' })}</div>
+				</div>
+			{/if}
 			{#if sel.kind === 'arpa' && sel.arpa}
 				<button class="danger-btn" onclick={() => { cancelTarget(sel.arpa!.radarId, sel.arpa!.id); ui.selected = null; }}><Icon name="trash" /> {t('Cancel target')}</button>
 			{/if}
@@ -95,7 +108,7 @@
 			<button class="row {cls(x)}" class:sel={x.key === ui.selected} onclick={() => (ui.selected = x.key)}>
 				<span class="sym" class:arpa={x.kind === 'arpa'}></span>
 				<span class="nm">
-					{x.label}{#if x.radarMatch != null}<span class="muted"> ◦R</span>{/if}
+					<span class="lbl"><Flag mmsi={x.vessel?.mmsi} />{x.label}{#if x.radarMatch != null}<span class="muted"> ◦R</span>{/if}</span>
 					{#if x.situation !== 'none' && x.danger !== 'safe'}<small>{sit(x)}</small>{/if}
 				</span>
 				<span class="num">{fmtDist(x.range)}</span>
@@ -123,6 +136,9 @@
 	.grid { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 3px 10px; margin-top: 10px; font-size: 13px; }
 	.grid span { color: var(--muted); }
 	.danger-btn { margin-top: 10px; width: 100%; }
+	.call-btn { margin-top: 10px; width: 100%; }
+	.call { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--btn); font-size: 15px; line-height: 1.45; user-select: text; }
+	.call .hint { margin-top: 6px; line-height: 1.3; }
 	.bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; gap: 8px; border-bottom: 1px solid var(--line); }
 	.d { color: var(--alarm); }
 	.list { flex: 1; min-height: 0; }
@@ -148,6 +164,7 @@
 	.row.lost { color: var(--muted); }
 	.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; flex-direction: column; }
 	.nm small { font-size: 10.5px; opacity: 0.85; }
+	.lbl { overflow: hidden; text-overflow: ellipsis; }
 	.sym { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 12px solid currentColor; color: var(--ok); }
 	.row.dangerous .sym { color: var(--alarm); }
 	.row.caution .sym { color: var(--warn); }

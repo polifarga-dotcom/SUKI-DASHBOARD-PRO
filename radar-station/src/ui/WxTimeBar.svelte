@@ -102,7 +102,7 @@
 	.bar {
 		position: absolute;
 		left: 50%;
-		bottom: 16px;
+		bottom: calc(16px + var(--piano, 0px));
 		transform: translateX(-50%);
 		width: min(620px, calc(100% - 24px));
 		z-index: 12;

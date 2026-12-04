@@ -53,3 +53,9 @@ test('coast watch: corridor alarm with sound key, warnings without, Starlink war
 	// alte Daten (Pi-Dienst weg) → nichts
 	assert.ok(!run({ cfg: {}, coastw: { t: Date.now() - 120e3, data: { corridor: { level: 'alarm', m: 1, min: 1 } } } }).alarmKeys.includes('coast'));
 });
+
+test('Fresh water running out → board-wide alarm, ack key water', () => {
+	const s = run({ cfg: {}, coastw: coastw({ waterFlow: { lpm: 5.2, min: 80, l: 420 } }) });
+	assert.ok(s.alarmKeys.includes('water'));
+	assert.match(s.msg, /FRESH WATER RUNNING OUT 5\.2 l\/min - tank empty in 80 min/);
+});

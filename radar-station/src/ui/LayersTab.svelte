@@ -9,32 +9,32 @@
 		provider,
 		usable,
 		moveLayer,
+		setOf,
+		topLayer,
+		showChart,
 		savePreset,
 		applyPreset,
 		deletePreset,
-		putOptions,
-		prefetchEstimate,
-		prefetchStart,
-		prefetchJobs,
-		prefetchCancel,
-		cacheInfo,
-		cacheClear,
-		type PrefetchJob
+		putOptions
 	} from '../chart/layers.svelte';
-	import { CORAL_CLASSES, coralState, uploadCoral, deleteCoral } from '../chart/coralLayer';
+	import { CORAL_CLASSES, coralState } from '../chart/coralLayer';
 	import { tools } from '../radar/tools.svelte';
 	import { t } from '../lib/i18n.svelte';
-	import { dec, fmtRange } from '../lib/geo';
+	import { fmtRange } from '../lib/geo';
 	import Icon from './Icon.svelte';
 	import { wx, fields, wxModel, wxId, isWx, wxAbout, wxRunText, wxRegion, wxErrorText, loadUsage, wxKm } from '../chart/weather.svelte';
 	import { SCALES, UNIT, EXTRAS, type WxKind, type WxExtra } from '../chart/wxField';
+	import { nr } from '../data/nodered.svelte';
 	import { anch, ANCH_COLOR } from '../chart/anchorages.svelte';
 	import { coast } from '../chart/coast.svelte';
 	import { pwDelete } from '../chart/pw.svelte';
 	import PwSync from './PwSync.svelte';
 	import MoonCard from './MoonCard.svelte';
+	import { charts, loadCharts } from '../chart/charts.svelte';
 
 	let open = $state<string | null>(null);
+	// zuletzt gewählter Wetter-Unterreiter (Downloads zuerst)
+	let lastWx = $state<'grib' | 'wx'>(settings.layerSub === 'wx' ? 'wx' : 'grib');
 	let presetName = $state('');
 	let savedPreset = $state(''); // kurz Haken anzeigen nach dem Überschreiben
 	function overwrite(name: string) {
@@ -45,12 +45,70 @@
 	let coralVersion = $state(0);
 
 	const KIND: Record<string, string> = { satellite: 'Satellite', depth: 'Depth', overlay: 'Overlay', base: 'Map' };
-	const name = (id: string) => (id === 'coral' ? 'Allen Coral Atlas' : id === 'anch' ? t('Anchorages (OSM + own)') : id === 'coast' ? t('Coastline (outline only)') : (provider(id)?.name ?? id));
-	const kind = (id: string) => (id === 'coral' ? 'Reef' : id === 'anch' ? 'Anchorage' : id === 'coast' ? 'Overlay' : KIND[provider(id)?.kind ?? ''] ?? '');
+	const name = (id: string) => (id === 'coral' ? 'Allen Coral Atlas' : id === 'anch' ? t('Anchorages (OSM + own)') : id === 'ancalarm' ? t('Anchor alarm (position + radius)') : id === 'coast' ? t('Coastline (outline only)') : (provider(id)?.name ?? id));
+	const kind = (id: string) => (id === 'coral' ? 'Reef' : id === 'anch' || id === 'ancalarm' ? 'Anchorage' : id === 'coast' ? 'Overlay' : own(id) ? 'Own chart' : KIND[provider(id)?.kind ?? ''] ?? '');
 	const pct = (v: number) => `${Math.round(v * 100)} %`;
 	// Anzeige oben → unten (oberste Ebene zuerst)
 	const allLayers = $derived([...chartCfg.layers].reverse().filter((l) => !isWx(l.id)));
-	const shown = $derived(settings.layerFavOnly ? allLayers.filter((l) => settings.wxFavs.includes(l.id)) : allLayers);
+	// lokal = Daten liegen auf dem Pi bzw. kommen von Bord (eigene Karten, CM93, Offline-Tiefe/Küste, Coral-Import, Ankeralarm)
+	const isLocal = (id: string) => id === 'coral' || id === 'ancalarm' || provider(id)?.mode === 'local';
+	const own = (id: string) => id.startsWith('u_');
+	// oberster Ordner jeder eigenen Karte ('' = Hauptordner)
+	const folderOf = $derived(new Map(charts.tree.flatMap((x) => (x.chart ? [[x.chart.id, x.path.includes('/') ? x.path.split('/')[0] : '']] : []))));
+	const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+	// Typ-Gruppen der Liste
+	const GROUPS = [
+		['chart', 'Marine charts'],
+		['sat', 'Satellite'],
+		['depth', 'Depth'],
+		['aids', 'Overlays & anchoring'],
+		['other', 'Other']
+	] as const;
+	type Group = (typeof GROUPS)[number][0];
+	const groupOf = (id: string): Group => {
+		const k = provider(id)?.kind;
+		if (own(id) || id === 'cm93' || id === 'noaa_ncds') return 'chart';
+		if (k === 'satellite') return 'sat';
+		if (k === 'depth') return 'depth';
+		if (k === 'overlay' || ['coral', 'anch', 'ancalarm', 'coast'].includes(id)) return 'aids';
+		return 'other';
+	};
+	const shown = $derived(
+		allLayers.filter((l) => (settings.layerShow === 'all' || isLocal(l.id) === (settings.layerShow === 'local')) && (!settings.layerFavOnly || settings.wxFavs.includes(l.id)))
+	);
+	const nLocal = $derived(allLayers.filter((l) => isLocal(l.id)).length);
+	// OpenSeaMap ist keine Ebene in chartCfg.layers, gehört aber zu den Seekarten (online)
+	const withSea = $derived(settings.layerShow !== 'local' && (!settings.layerFavOnly || settings.wxFavs.includes('seamark')));
+	// eigene Karten ans Ende der Seekarten, nach Ordner und Name
+	const grouped = $derived(
+		GROUPS.map(([g, label]) => ({
+			g,
+			label,
+			items: shown
+				.filter((l) => groupOf(l.id) === g)
+				.sort((a, b) => +own(a.id) - +own(b.id) || (own(a.id) && own(b.id) ? cmp(folderOf.get(a.id) ?? '', folderOf.get(b.id) ?? '') || cmp(name(a.id), name(b.id)) : 0))
+		})).filter((x) => x.items.length || (x.g === 'chart' && withSea))
+	);
+	const isClosed = (g: string) => settings.layerClosed.includes(g);
+	const toggleGroup = (g: string) => (settings.layerClosed = isClosed(g) ? settings.layerClosed.filter((x) => x !== g) : [...settings.layerClosed, g]);
+	const nFolders = $derived(new Set(folderOf.values()).size);
+	// Ordner-Zwischenüberschrift, wenn sich der Ordner gegenüber der vorigen eigenen Karte ändert
+	const folderHead = (items: { id: string }[], i: number) => {
+		const id = items[i].id;
+		if (!own(id) || nFolders < 2) return null;
+		const f = folderOf.get(id) ?? '';
+		return i > 0 && own(items[i - 1].id) && (folderOf.get(items[i - 1].id) ?? '') === f ? null : f || t('Main folder');
+	};
+	// Split / Wischvergleich: welches Bild die Liste bearbeitet (B: eigene Grundkarte und Häkchen, sonst wie A)
+	let editB = $state(false);
+	const ed = $derived(settings.chartSplit !== 'off' && editB ? 1 : 0);
+	const isOn = (l: { id: string; on: boolean }) => (ed ? chartCfg.b.on.includes(l.id) : l.on);
+	function setOn(l: { id: string; on: boolean }, v: boolean) {
+		if (!ed) l.on = v;
+		else chartCfg.b.on = v ? [...new Set([...chartCfg.b.on, l.id])] : chartCfg.b.on.filter((x) => x !== l.id);
+	}
+	const seaOn = () => setOf(ed).seamarks;
+	const setSea = (v: boolean) => (ed ? (chartCfg.b.seamarks = v) : (chartCfg.seamarks = v));
 	const favCount = (ls: { id: string }[]) => ls.filter((l) => settings.wxFavs.includes(l.id)).length;
 	const wxAll = $derived([...chartCfg.layers].reverse().filter((l) => isWx(l.id) && wxModel(l.id)));
 	const wxShown = $derived(settings.wxFavOnly ? wxAll.filter((l) => settings.wxFavs.includes(l.id)) : wxAll);
@@ -89,61 +147,13 @@
 		tools.tapMode = 'align';
 	}
 
-	// ── Offline-Revier ──
-	let pfProvider = $state('eox');
-	let pfZmin = $state(10);
-	let pfZmax = $state(15);
-	let estimate = $state<null | { total: number; estMB: number; limit: number; error?: string }>(null);
-	let jobs = $state<PrefetchJob[]>([]);
-	let cache = $state<Record<string, { bytes: number; files: number }>>({});
-	const prefetchable = $derived(providers.list.filter((p) => p.prefetch && p.mode === 'cache' && (!p.needsKey || p.keySet)));
-	const mb = (b: number) => `${dec(b / 1048576, 1)} MB`;
-
-	async function refreshJobs() {
-		const j = await prefetchJobs();
-		if (Array.isArray(j)) jobs = j;
-		const c = await cacheInfo();
-		if (!c.error) cache = c;
-	}
-	async function estimateArea() {
-		estimate = null;
-		if (!tools.viewBBox) return;
-		estimate = await prefetchEstimate(pfProvider, tools.viewBBox, pfZmin, pfZmax);
-	}
-	async function startArea() {
-		if (!tools.viewBBox) return;
-		const r = await prefetchStart(pfProvider, tools.viewBBox, pfZmin, pfZmax);
-		if (r.error) estimate = { total: 0, estMB: 0, limit: 0, error: r.error };
-		refreshJobs();
-	}
-
 	onMount(() => {
-		refreshJobs();
+		if (!charts.tree.length) loadCharts();
 		loadUsage();
-		const iv = setInterval(() => {
-			if (jobs.some((j) => j.state === 'running')) refreshJobs();
-			coralVersion++;
-		}, 2000);
+		const iv = setInterval(() => coralVersion++, 2000);
 		return () => clearInterval(iv);
 	});
 
-	// ── Coral Atlas Import ──
-	let coralMsg = $state('');
-	async function importCoral(e: Event) {
-		const input = e.target as HTMLInputElement;
-		const f = input.files?.[0];
-		if (!f) return;
-		const n = f.name.replace(/\.(geo)?json$/i, '').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40) || 'reef';
-		coralMsg = t('Uploading…');
-		const r = await uploadCoral(n, f);
-		coralMsg = r.ok ? t('{n} areas imported.', { n: r.features ?? 0 }) : t('Import failed: {e}', { e: r.error ?? '' });
-		input.value = '';
-		chartCfg.rev++;
-	}
-	async function removeCoral(n: string) {
-		await deleteCoral(n);
-		chartCfg.rev++;
-	}
 	const coralLegend = $derived.by(() => {
 		coralVersion;
 		return CORAL_CLASSES.filter(([c]) => coralState.classes.has(c));
@@ -212,13 +222,108 @@
 	</div>
 {/snippet}
 
+{#snippet layerRow(l: (typeof allLayers)[number], arrows: boolean)}
+	{@const p = provider(l.id)}
+	{@const ok = usable(l.id)}
+	<div class="layer" class:off={!isOn(l)}>
+		<div class="lrow">
+			<input type="checkbox" checked={isOn(l)} onchange={(e) => setOn(l, e.currentTarget.checked)} disabled={!ok} aria-label={name(l.id)} />
+			{@render star(l.id)}
+			<button class="lname plain" onclick={() => (open = open === l.id ? null : l.id)}>
+				{name(l.id)}
+				{#if p?.resolution}<span class="resv">{t(p.resolution)}</span>{/if}
+				{#if !ok}<span class="warn small">{t('key missing')}</span>{/if}
+				{#if p?.status && !p.status.ok}<span class="err small">{t('error')}</span>{/if}
+				<span class="badge">{t(kind(l.id))}</span>
+				<span class="src" class:loc={isLocal(l.id)} title={t(isLocal(l.id) ? 'Offline on the Pi / on board' : 'From the internet')}><Icon name={isLocal(l.id) ? 'save' : 'cloud'} size={13} /></span>
+			</button>
+			<span class="num pctv">{pct(l.opacity)}</span>
+			{#if arrows}
+				<button class="mini" onclick={() => moveLayer(l.id, 1)} aria-label={t('Move up')}>▲</button>
+				<button class="mini" onclick={() => moveLayer(l.id, -1)} aria-label={t('Move down')}>▼</button>
+			{/if}
+		</div>
+		{#if isOn(l)}<input type="range" min="0" max="1" step="0.05" bind:value={l.opacity} aria-label={t('Opacity')} />{/if}
+		{#if open === l.id}
+			<div class="details">
+				{#if p?.info}<div class="muted small">{t(p.info)}</div>{/if}
+				{#if p?.center}<button class="mini del" onclick={() => showChart(p)}><Icon name="pin" size={14} /> {t('Show on map')}</button>{/if}
+				{#if p}
+					<div class="muted small">{t(p.mode === 'cache' ? 'Stored on the Pi, works offline' : p.mode === 'live' ? 'Live only (provider terms)' : 'Loaded directly by the browser (provider terms)')}</div>
+					{#each Object.entries(p.options) as [k, d]}
+						<label class="ctl">
+							<span>{t(k)}</span>
+							{#if d.type === 'select'}
+								<select value={String(p.values[k])} onchange={(e) => putOptions(p.id, { [k]: (e.target as HTMLSelectElement).value })}>
+									{#each d.values ?? [] as v}<option value={v}>{v}</option>{/each}
+								</select>
+							{:else}
+								<input type={d.type === 'number' ? 'number' : 'text'} min={d.min} max={d.max} value={p.values[k]} onchange={(e) => putOptions(p.id, { [k]: (e.target as HTMLInputElement).value })} />
+							{/if}
+						</label>
+					{/each}
+					{#if p.status && !p.status.ok}<div class="err small">{t(p.status.err ?? '')}</div>{/if}
+				{/if}
+				{#if l.id === 'anch'}
+					<div class="legend">
+						<span><i style="background:{ANCH_COLOR.anchorage}"></i>{t('Anchorage')}</span>
+						<span><i style="background:{ANCH_COLOR.mooring}"></i>{t('Mooring buoy')}</span>
+						<span><i style="background:{ANCH_COLOR.marina}"></i>{t('Marina')}</span>
+						<span><i style="background:{ANCH_COLOR.own}"></i>{t('My anchorages')} ({anch.own.length})</span>
+					</div>
+					<div class="muted small">{t('From OpenStreetMap: often official anchorage areas, cruising anchorages only where someone mapped them. Tap a symbol for details; long-press / right-click the chart → “Save anchorage here” for your own.')}</div>
+					<div class="muted small">{anch.tooWide ? t('Zoom in to load anchorages (area too large).') : anch.loading ? t('loading…') : t('{n} OSM entries loaded', { n: anch.count })}</div>
+					{#if anch.error}<div class="err small">{t('OpenStreetMap server busy or offline – retrying in 2 min.')} ({anch.error})</div>{/if}
+				{/if}
+				{#if l.id === 'ancalarm'}
+					<div class="muted small">{nr.anchor?.act ? t('Anchor alarm active: radius {r} m.', { r: nr.anchor.rad ?? '—' }) : t('No anchor alarm active – nothing is shown.')}</div>
+				{/if}
+				{#if l.id === 'coast'}
+					<div class="muted small">{t('White coastline with dark edge, always drawn above the weather. Far out: Natural Earth (about 1 km accurate); zoomed in: OpenStreetMap coastline (harbour accurate), stored on the Pi.')}</div>
+					<div class="muted small">{!coast.ne ? t('loading…') : coast.tooWide ? t('Overview: Natural Earth') : coast.loading ? t('loading…') : t('{n} OSM coastline pieces loaded', { n: coast.count })}</div>
+					{#if coast.error}<div class="err small">{t('OpenStreetMap server busy or offline – retrying in 2 min.')} ({coast.error})</div>{/if}
+				{/if}
+				{#if l.id === 'coral'}
+					<div class="legend">
+						{#each coralLegend as [c, col]}<span><i style="background:{col}"></i>{t(c)}</span>{:else}<span class="muted small">{t('No reef data imported yet.')}</span>{/each}
+					</div>
+				{/if}
+				<div class="offs">
+					<span class="small">{t('Offset')}</span>
+					<label class="small">{t('N')} <input type="number" step="1" bind:value={l.dy} /></label>
+					<label class="small">{t('E')} <input type="number" step="1" bind:value={l.dx} /> m</label>
+					<button class="mini" onclick={() => startAlign(l.id)} disabled={!l.on}>{t('Align')}</button>
+					{#if l.dx || l.dy}<button class="mini" onclick={() => ((l.dx = 0), (l.dy = 0))}>{t('Reset')}</button>{/if}
+				</div>
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet seamarkRow()}
+	<div class="layer" class:off={!seaOn()}>
+		<div class="lrow">
+			<input type="checkbox" checked={seaOn()} onchange={(e) => setSea(e.currentTarget.checked)} aria-label="OpenSeaMap" />
+			{@render star('seamark')}
+			<span class="lname">OpenSeaMap <span class="badge">{t('Seamarks')}</span><span class="src" title={t('From the internet')}><Icon name="cloud" size={13} /></span></span>
+		</div>
+		{#if seaOn()}<input type="range" min="0" max="1" step="0.05" bind:value={chartCfg.seamarkOpacity} aria-label={t('Opacity')} />{/if}
+	</div>
+{/snippet}
+
 <div class="wrap scroll">
 	<section class="subtabs">
 		<div class="seg">
 			<button class:on={settings.layerSub === 'charts'} onclick={() => (settings.layerSub = 'charts')}><Icon name="map" size={14} /> {t('Charts')}</button>
-			<button class:on={settings.layerSub === 'wx'} onclick={() => (settings.layerSub = 'wx')} title={t('Weather API')}><Icon name="cloud" size={14} /> {t('Weather')}</button>
-			<button class:on={settings.layerSub === 'grib'} onclick={() => (settings.layerSub = 'grib')} title={t('PredictWind GRIB')}><Icon name="download" size={14} /> GRIB ({gribAll.length})</button>
+			<button class:on={settings.layerSub !== 'charts'} onclick={() => settings.layerSub === 'charts' && (settings.layerSub = lastWx)}><Icon name="cloud" size={14} /> {t('Weather')}</button>
 		</div>
+		<!-- Wetter: Downloads (PredictWind-GRIB) zuerst, dann Online-Modelle (Open-Meteo-API) -->
+		{#if settings.layerSub !== 'charts'}
+			<div class="seg">
+				<button class:on={settings.layerSub === 'grib'} onclick={() => (settings.layerSub = lastWx = 'grib')} title={t('PredictWind GRIB')}><Icon name="download" size={14} /> GRIB ({gribAll.length})</button>
+				<button class:on={settings.layerSub === 'wx'} onclick={() => (settings.layerSub = lastWx = 'wx')} title={t('Weather API')}><Icon name="cloud" size={14} /> {t('Online ({n})', { n: apiAll.length })}</button>
+			</div>
+		{/if}
 	</section>
 
 {#if settings.layerSub === 'wx'}
@@ -275,14 +380,44 @@
 			<label class="chk"><input type="checkbox" bind:checked={settings.chart} /> {t('Show')}</label>
 		</div>
 		{#if providers.error}<div class="err small">{t(providers.error)}</div>{/if}
+		<div class="ctl">
+			<span>{t('View')}</span>
+			<div class="seg srcs">
+				<button class:on={settings.chartSplit === 'off'} onclick={() => (settings.chartSplit = 'off')}>{t('Single')}</button>
+				<button class:on={settings.chartSplit === 'split'} onclick={() => ((settings.chartSplit = 'split'), (settings.dualRange = false), (settings.chart = true))}><Icon name="split" size={14} /> {t('Side by side')}</button>
+				<button class:on={settings.chartSplit === 'swipe'} onclick={() => ((settings.chartSplit = 'swipe'), (settings.chart = true))}>{t('Swipe')}</button>
+			</div>
+		</div>
+		{#if settings.chartSplit === 'split'}
+			<label class="chk"><input type="checkbox" bind:checked={settings.chartLink} /> {t('Picture B follows A (zoom and position)')}</label>
+			{#if settings.dualRange}<div class="warn small">{t('Radar split (A/B) is on – it takes priority. Switch it off with the split button.')}</div>{/if}
+		{:else if settings.chartSplit === 'swipe'}
+			<div class="muted small">{t('Drag the line in the picture: left picture A, right picture B.')}</div>
+		{/if}
+		{#if settings.chartSplit !== 'off'}
+			<div class="seg srcs">
+				{#each [0, 1] as set}
+					{@const top = topLayer(set)}
+					<button class="abbtn" class:on={editB === !!set} onclick={() => (editB = !!set)}>
+						{t(set ? 'Edit picture B' : 'Edit picture A')}
+						<span class="toplyr" title={t('Top layer')}>{top ? `↑ ${top.name} · ${pct(top.opacity)}` : t('no chart')}</span>
+					</button>
+				{/each}
+			</div>
+			{#if ed}<div class="muted small">{t('Picture B has its own base map and layers; opacity, offset and order are shared with A. Weather only shows in A.')}</div>{/if}
+		{/if}
+		{#if settings.chartSplit === 'off'}
+			{@const top = topLayer(0)}
+			<div class="muted small">{t('Top layer')}: <b>{top ? `${top.name} · ${pct(top.opacity)}` : t('no chart')}</b></div>
+		{/if}
 		<label class="ctl">
-			<span>{t('Base map')}</span>
-			<select bind:value={chartCfg.base}>
+			<span>{t('Base map')}{ed ? ' (B)' : ''}</span>
+			<select value={ed ? chartCfg.b.base : chartCfg.base} onchange={(e) => (ed ? (chartCfg.b.base = e.currentTarget.value) : (chartCfg.base = e.currentTarget.value))}>
 				<option value="none">{t('None')}</option>
 				{#each bases as p}<option value={p.id} disabled={!usable(p.id)}>{p.name}{p.resolution && p.kind === 'satellite' ? ' · ' + t(p.resolution) : ''}{usable(p.id) ? '' : ' – ' + t('key missing')}</option>{/each}
 			</select>
 		</label>
-		{#if chartCfg.base !== 'none'}
+		{#if setOf(ed).base !== 'none'}
 			<label class="ctl"><span>{t('Opacity')} <b class="num">{pct(chartCfg.baseOpacity)}</b></span><input type="range" min="0" max="1" step="0.05" bind:value={chartCfg.baseOpacity} /></label>
 		{/if}
 		<label class="chk"><input type="checkbox" bind:checked={settings.chartZoomFree} /> {t('Zoom chart independently of the radar range')}</label>
@@ -292,88 +427,38 @@
 
 	<section>
 		<b>{t('Layers')}</b>
-		<div class="muted small">{t('Top of the list is drawn on top. Satellite images are often offset by 5–30 m – use “Align”.')}</div>
-		<div class="layer">
-			<div class="lrow">
-				<input type="checkbox" bind:checked={chartCfg.seamarks} aria-label="OpenSeaMap" />
-				<span class="lname">OpenSeaMap <span class="badge">{t('Seamarks')}</span></span>
-			</div>
-			{#if chartCfg.seamarks}<input type="range" min="0" max="1" step="0.05" bind:value={chartCfg.seamarkOpacity} aria-label={t('Opacity')} />{/if}
+		<div class="seg srcs">
+			<button class:on={settings.layerShow === 'local'} onclick={() => (settings.layerShow = 'local')}><Icon name="save" size={14} /> {t('Offline ({n})', { n: nLocal })}</button>
+			<button class:on={settings.layerShow === 'api'} onclick={() => (settings.layerShow = 'api')}><Icon name="cloud" size={14} /> {t('Online ({n})', { n: allLayers.length - nLocal + 1 })}</button>
+			<button class:on={settings.layerShow === 'all'} onclick={() => (settings.layerShow = 'all')}>{t('All ({n})', { n: allLayers.length + 1 })}</button>
 		</div>
-		<div class="seg">
-			<button class:on={!settings.layerFavOnly} onclick={() => (settings.layerFavOnly = false)}>{t('All layers')}</button>
-			<button class:on={settings.layerFavOnly} onclick={() => (settings.layerFavOnly = true)}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favCount(allLayers) })}</button>
+		<div class="seg srcs">
+			<button class:on={settings.layerGroup} onclick={() => (settings.layerGroup = true)}>{t('By type')}</button>
+			<button class:on={!settings.layerGroup} onclick={() => (settings.layerGroup = false)}>{t('Drawing order')}</button>
+			<button class="favbtn" class:on={settings.layerFavOnly} onclick={() => (settings.layerFavOnly = !settings.layerFavOnly)} aria-pressed={settings.layerFavOnly} title={t('Favourites only')} aria-label={t('Favourites only')}><Icon name="star" size={14} /> {favCount([...allLayers, { id: 'seamark' }])}</button>
 		</div>
-		{#if settings.layerFavOnly && !shown.length}<div class="muted small">{t('No favourites yet – tap the star next to a layer under “All layers”.')}</div>{/if}
-		{#each shown as l (l.id)}
-			{@const p = provider(l.id)}
-			{@const ok = usable(l.id)}
-			<div class="layer" class:off={!l.on}>
-				<div class="lrow">
-					<input type="checkbox" bind:checked={l.on} disabled={!ok} aria-label={name(l.id)} />
-					{@render star(l.id)}
-					<button class="lname plain" onclick={() => (open = open === l.id ? null : l.id)}>
-						{name(l.id)} <span class="badge">{t(kind(l.id))}</span>
-						{#if p?.resolution}<span class="resv">{t(p.resolution)}</span>{/if}
-						{#if !ok}<span class="warn small">{t('key missing')}</span>{/if}
-						{#if p?.status && !p.status.ok}<span class="err small">{t('error')}</span>{/if}
-					</button>
-					<span class="num pctv">{pct(l.opacity)}</span>
-					<button class="mini" onclick={() => moveLayer(l.id, 1)} aria-label={t('Move up')}>▲</button>
-					<button class="mini" onclick={() => moveLayer(l.id, -1)} aria-label={t('Move down')}>▼</button>
-				</div>
-				{#if l.on}<input type="range" min="0" max="1" step="0.05" bind:value={l.opacity} aria-label={t('Opacity')} />{/if}
-				{#if open === l.id}
-					<div class="details">
-						{#if p?.info}<div class="muted small">{t(p.info)}</div>{/if}
-						{#if p}
-							<div class="muted small">{t(p.mode === 'cache' ? 'Stored on the Pi, works offline' : p.mode === 'live' ? 'Live only (provider terms)' : 'Loaded directly by the browser (provider terms)')}</div>
-							{#each Object.entries(p.options) as [k, d]}
-								<label class="ctl">
-									<span>{t(k)}</span>
-									{#if d.type === 'select'}
-										<select value={String(p.values[k])} onchange={(e) => putOptions(p.id, { [k]: (e.target as HTMLSelectElement).value })}>
-											{#each d.values ?? [] as v}<option value={v}>{v}</option>{/each}
-										</select>
-									{:else}
-										<input type={d.type === 'number' ? 'number' : 'text'} min={d.min} max={d.max} value={p.values[k]} onchange={(e) => putOptions(p.id, { [k]: (e.target as HTMLInputElement).value })} />
-									{/if}
-								</label>
-							{/each}
-							{#if p.status && !p.status.ok}<div class="err small">{t(p.status.err ?? '')}</div>{/if}
-						{/if}
-						{#if l.id === 'anch'}
-							<div class="legend">
-								<span><i style="background:{ANCH_COLOR.anchorage}"></i>{t('Anchorage')}</span>
-								<span><i style="background:{ANCH_COLOR.mooring}"></i>{t('Mooring buoy')}</span>
-								<span><i style="background:{ANCH_COLOR.marina}"></i>{t('Marina')}</span>
-								<span><i style="background:{ANCH_COLOR.own}"></i>{t('My anchorages')} ({anch.own.length})</span>
-							</div>
-							<div class="muted small">{t('From OpenStreetMap: often official anchorage areas, cruising anchorages only where someone mapped them. Tap a symbol for details; long-press / right-click the chart → “Save anchorage here” for your own.')}</div>
-							<div class="muted small">{anch.tooWide ? t('Zoom in to load anchorages (area too large).') : anch.loading ? t('loading…') : t('{n} OSM entries loaded', { n: anch.count })}</div>
-							{#if anch.error}<div class="err small">{t('OpenStreetMap server busy or offline – retrying in 2 min.')} ({anch.error})</div>{/if}
-						{/if}
-						{#if l.id === 'coast'}
-							<div class="muted small">{t('White coastline with dark edge, always drawn above the weather. Far out: Natural Earth (about 1 km accurate); zoomed in: OpenStreetMap coastline (harbour accurate), stored on the Pi.')}</div>
-							<div class="muted small">{!coast.ne ? t('loading…') : coast.tooWide ? t('Overview: Natural Earth') : coast.loading ? t('loading…') : t('{n} OSM coastline pieces loaded', { n: coast.count })}</div>
-							{#if coast.error}<div class="err small">{t('OpenStreetMap server busy or offline – retrying in 2 min.')} ({coast.error})</div>{/if}
-						{/if}
-						{#if l.id === 'coral'}
-							<div class="legend">
-								{#each coralLegend as [c, col]}<span><i style="background:{col}"></i>{t(c)}</span>{:else}<span class="muted small">{t('No reef data imported yet.')}</span>{/each}
-							</div>
-						{/if}
-						<div class="offs">
-							<span class="small">{t('Offset')}</span>
-							<label class="small">{t('N')} <input type="number" step="1" bind:value={l.dy} /></label>
-							<label class="small">{t('E')} <input type="number" step="1" bind:value={l.dx} /> m</label>
-							<button class="mini" onclick={() => startAlign(l.id)} disabled={!l.on}>{t('Align')}</button>
-							{#if l.dx || l.dy}<button class="mini" onclick={() => ((l.dx = 0), (l.dy = 0))}>{t('Reset')}</button>{/if}
-						</div>
-					</div>
+		<div class="muted small">{settings.layerGroup ? t('Cloud = loaded from the internet (cached on the Pi where allowed), disk = offline on the Pi or from on board. To change which layer is drawn on top, switch to “Drawing order”.') : t('Top of the list is drawn on top. Satellite images are often offset by 5–30 m – use “Align”.')}</div>
+		{#if settings.layerFavOnly && !shown.length && !withSea}<div class="muted small">{t('No favourites yet – tap the star next to a layer under “All layers”.')}</div>{/if}
+		{#if settings.layerGroup}
+			{#each grouped as gr (gr.g)}
+				{@const sea = gr.g === 'chart' && withSea}
+				<button class="ghead plain" onclick={() => toggleGroup(gr.g)} aria-expanded={!isClosed(gr.g)}>
+					<span class="chev" class:shut={isClosed(gr.g)}>▾</span>{t(gr.label)}
+					<span class="muted small num">{gr.items.filter(isOn).length + (sea && seaOn() ? 1 : 0)} / {gr.items.length + (sea ? 1 : 0)}</span>
+				</button>
+				{#if !isClosed(gr.g)}
+					{#if sea}{@render seamarkRow()}{/if}
+					{#each gr.items as l, i (l.id)}
+						{@const fh = folderHead(gr.items, i)}
+						{#if fh}<div class="fhead small"><Icon name="folder" size={13} /> {fh}</div>{/if}
+						{@render layerRow(l, false)}
+					{/each}
 				{/if}
-			</div>
-		{/each}
+			{/each}
+		{:else}
+			{#if withSea}{@render seamarkRow()}{/if}
+			{#each shown as l (l.id)}{@render layerRow(l, true)}{/each}
+		{/if}
 	</section>
 
 	<section>
@@ -395,55 +480,6 @@
 		</div>
 	</section>
 
-	<section>
-		<b>{t('Offline area')}</b>
-		<div class="muted small">{t('Downloads the visible area to the Pi so it works without internet. Only providers whose terms allow it.')}</div>
-		<label class="ctl"><span>{t('Provider')}</span>
-			<select bind:value={pfProvider} onchange={() => (estimate = null)}>
-				{#each prefetchable as p}<option value={p.id}>{p.name}</option>{/each}
-			</select>
-		</label>
-		<div class="two">
-			<label class="ctl"><span>{t('Zoom from')}</span><input type="number" min="1" max="20" bind:value={pfZmin} onchange={() => (estimate = null)} /></label>
-			<label class="ctl"><span>{t('Zoom to')}</span><input type="number" min="1" max="20" bind:value={pfZmax} onchange={() => (estimate = null)} /></label>
-		</div>
-		<div class="muted small">{t('Zoom 13 ≈ 3 nm range, 16 ≈ 1/4 nm.')}</div>
-		<div class="row">
-			<button class="mini" onclick={estimateArea} disabled={!tools.viewBBox}>{t('Estimate')}</button>
-			{#if estimate && !estimate.error && estimate.total <= estimate.limit}<button class="mini on" onclick={startArea}>{t('Download {n} tiles', { n: estimate.total })}</button>{/if}
-		</div>
-		{#if estimate}
-			{#if estimate.error}<div class="err small">{t(estimate.error)}</div>
-			{:else}<div class="small num">{t('{n} tiles, approx. {m} MB', { n: estimate.total, m: estimate.estMB })}{estimate.total > estimate.limit ? ' – ' + t('too many, zoom in or reduce zoom levels') : ''}</div>{/if}
-		{/if}
-		{#each jobs as j (j.id)}
-			<div class="job small num">
-				<span>{provider(j.provider)?.name ?? j.provider} · z{j.zmin}–{j.zmax}</span>
-				<progress max={j.total} value={j.done}></progress>
-				<span>{j.done}/{j.total}{j.failed ? ` · ${j.failed} ${t('failed')}` : ''}</span>
-				{#if j.state === 'running'}<button class="mini" onclick={() => prefetchCancel(j.id).then(refreshJobs)}>{t('Cancel')}</button>{:else}<span class="muted">{t(j.state)}</span>{/if}
-			</div>
-		{/each}
-		<div class="cache small num">
-			{#each Object.entries(cache) as [id, c]}
-				{#if c.files}
-					<div class="row"><span>{provider(id)?.name ?? id}: {mb(c.bytes)} ({c.files})</span><button class="mini" onclick={() => cacheClear(id).then(refreshJobs)}>{t('Clear')}</button></div>
-				{/if}
-			{/each}
-		</div>
-	</section>
-
-	<section>
-		<b>Allen Coral Atlas</b>
-		<div class="muted small">{t('Download Geomorphic and/or Benthic maps as GeoJSON for your area on allencoralatlas.org (free account), then import them here.')}</div>
-		<label class="filebtn"><Icon name="plus" size={14} /> {t('Import GeoJSON')}<input type="file" accept=".geojson,.json,application/geo+json" onchange={importCoral} /></label>
-		{#if coralMsg}<div class="small">{coralMsg}</div>{/if}
-		{#key coralVersion}
-			{#each coralState.files as f}
-				<div class="row small"><span>{f}</span><button class="mini" onclick={() => removeCoral(f)} aria-label={t('Delete')}><Icon name="trash" size={14} /></button></div>
-			{/each}
-		{/key}
-	</section>
 {/if}
 </div>
 
@@ -456,7 +492,6 @@
 	.warn { color: var(--warn); }
 	.ctl { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 	.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; }
-	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 	.row { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 	.row input[type='text'] { flex: 1; }
 	input[type='text'], input[type='number'] { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-height: 32px; width: 100%; }
@@ -466,6 +501,17 @@
 	.layer.off { opacity: 0.75; }
 	.lrow { display: flex; align-items: center; gap: 8px; }
 	.lname { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; font-weight: 600; }
+	.ghead { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 6px 0 0; color: var(--text); }
+	.ghead .num { margin-left: auto; }
+	.chev { display: inline-block; width: 12px; transition: transform 0.15s; }
+	.chev.shut { transform: rotate(-90deg); }
+	.fhead { display: flex; align-items: center; gap: 4px; color: var(--muted); padding: 2px 2px 0; }
+	.src { display: inline-flex; color: var(--muted); }
+	.src.loc { color: var(--accent); }
+	.srcs .favbtn { flex: 0 0 auto; }
+	.srcs .abbtn { flex-direction: column; gap: 1px; min-width: 0; padding-top: 4px; padding-bottom: 4px; }
+	.toplyr { font-size: 10.5px; font-weight: 500; opacity: 0.85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.lname .badge { margin-left: auto; }
 	.badge { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 	.resv { font-size: 11px; font-weight: 600; color: var(--accent); }
 	.pctv { font-size: 12px; color: var(--muted); min-width: 38px; text-align: right; }
@@ -477,17 +523,15 @@
 	.preset { display: flex; justify-content: space-between; align-items: center; }
 	.preset .btns { display: flex; gap: 4px; }
 	.pname { font-weight: 600; color: var(--accent); }
-	.job { display: grid; grid-template-columns: 1fr; gap: 2px; }
-	.job progress { width: 100%; accent-color: var(--accent); }
-	.cache { display: flex; flex-direction: column; gap: 4px; }
-	.filebtn { display: inline-flex; gap: 6px; align-items: center; align-self: flex-start; background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
-	.filebtn input { display: none; }
 	.wxscale { height: 10px; border-radius: 3px; }
 	.fav { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0; color: var(--muted); cursor: pointer; }
 	.fav.faved { color: #f2b705; }
 	.fav.faved :global(svg path) { fill: currentColor; }
+	.srcs { display: flex; }
+	.srcs button { flex: 1; justify-content: center; white-space: nowrap; }
 	.subtabs { position: sticky; top: 0; z-index: 2; background: var(--panel); }
 	.subtabs .seg { display: flex; flex-wrap: nowrap; }
+	.subtabs .seg + .seg { margin-top: 6px; }
 	.subtabs .seg button { white-space: nowrap; flex: 1; justify-content: center; }
 	.del { align-self: flex-start; display: inline-flex; gap: 4px; align-items: center; }
 	.fillsel { flex-wrap: wrap; align-self: flex-start; }

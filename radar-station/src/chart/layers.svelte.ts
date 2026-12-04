@@ -14,6 +14,8 @@ export interface OptionDef {
 
 export interface ProviderInfo {
 	id: string;
+	/** eigene Karten: frühere, pfadabhängige ID (Umstellung gespeicherter Auswahl) */
+	legacy?: string;
 	name: string;
 	kind: Kind;
 	resolution: string | null;
@@ -33,6 +35,12 @@ export interface ProviderInfo {
 	values: Record<string, string | number>;
 	directUrl?: string;
 	status: { ok: boolean; err?: string; t: number } | null;
+	/** Offline-Karten: Abdeckung [W, S, O, N] (null = unbekannt/überall) */
+	bounds?: number[] | null;
+	/** eigene Karten: Punkt mit Kacheln [Lon, Lat] für „Auf der Karte zeigen“ */
+	center?: number[] | null;
+	/** eigene Karten: kleinste vorhandene Zoomstufe */
+	minNativeZoom?: number | null;
 }
 
 export interface LayerCfg {
@@ -59,7 +67,20 @@ export interface PresetView {
 	radarOpacity: number;
 }
 /** aktuelle Kartenansicht (schreibt RadarPane) und gewünschter Zoom aus einem Preset (liest RadarPane) */
-export const mapView = $state({ range: 0, want: 0 });
+export const mapView = $state({ range: 0, want: 0, goto: null as null | { lat: number; lon: number }, pan: null as null | { lat: number; lon: number } });
+
+/** eigene Karte einschalten und die Karte dorthin schieben (Zoom etwa eine Stufe über ihrem kleinsten) */
+export function showChart(p: ProviderInfo) {
+	if (!p.center) return;
+	const l = chartCfg.layers.find((x) => x.id === p.id);
+	if (l) l.on = true;
+	const [lon, lat] = p.center;
+	const minZ = Number(p.resolution?.match(/^z(\d+)/)?.[1] ?? p.maxNativeZoom - 3);
+	const z = Math.min(p.maxNativeZoom, minZ + 1);
+	settings.chart = true;
+	mapView.goto = { lat, lon };
+	mapView.want = Math.round((400 * 156543 * Math.cos((lat * Math.PI) / 180)) / 2 ** z); // m bis zum Rand bei ~400 px Radius
+}
 
 export interface ChartCfg {
 	base: string; // 'osm' | 'none' | Satelliten-ID als Basis
@@ -70,14 +91,16 @@ export interface ChartCfg {
 	presets: { name: string; cfg: Omit<ChartCfg, 'presets'>; view?: PresetView }[];
 	/** Zähler, der bei Anbieter-Optionsänderungen hochgeht (Kacheln neu laden) */
 	rev: number;
+	/** Bild B (Split / Wischvergleich): eigene Grundkarte und eingeschaltete Ebenen; Deckkraft, Versatz, Reihenfolge wie A */
+	b: { base: string; on: string[]; seamarks: boolean };
 }
 
 export const providers = $state({ list: [] as ProviderInfo[], loaded: false, error: '' });
 
 const KEY = 'suki-radar-chart-v1';
 
-const DEFAULT_ORDER = ['emodnet', 'gebco', 'eox', 'copernicus', 'esri', 'mapbox', 'maptiler', 'google', 'gibs', 'coral', 'anch', 'coast'];
-const DEFAULT_OPACITY: Record<string, number> = { emodnet: 0.5, gebco: 0.5, coral: 0.6, anch: 1, coast: 1 };
+const DEFAULT_ORDER = ['emodnet', 'gebco', 'eox', 'copernicus', 'esri', 'mapbox', 'maptiler', 'google', 'gibs', 'coral', 'anch', 'ancalarm', 'coast'];
+const DEFAULT_OPACITY: Record<string, number> = { emodnet: 0.5, gebco: 0.5, coral: 0.6, anch: 1, ancalarm: 1, coast: 1 };
 
 function defaults(): ChartCfg {
 	return {
@@ -87,7 +110,8 @@ function defaults(): ChartCfg {
 		seamarks: true,
 		seamarkOpacity: 1,
 		presets: [],
-		rev: 0
+		rev: 0,
+		b: { base: 'eox', on: [], seamarks: false }
 	};
 }
 
@@ -129,6 +153,9 @@ export async function loadProviders() {
 		const r = await fetch('/tiles/api/providers', { cache: 'no-store' });
 		if (!r.ok) throw new Error(String(r.status));
 		providers.list = await r.json();
+		migrateIds();
+		// gelöschte eigene Karten (u_…) aus der Ebenenliste entfernen
+		chartCfg.layers = chartCfg.layers.filter((l) => !l.id.startsWith('u_') || providers.list.some((p) => p.id === l.id));
 		providers.loaded = true;
 		providers.error = '';
 		for (const p of providers.list)
@@ -139,11 +166,48 @@ export async function loadProviders() {
 	}
 }
 
+/** alte pfadabhängige Karten-IDs (u_…) auf die neuen Inhalts-IDs umstellen – Auswahl, Presets, Favoriten */
+function migrateIds() {
+	const m = new Map(providers.list.flatMap((p) => (p.legacy && p.legacy !== p.id ? [[p.legacy, p.id]] : [])));
+	if (!m.size) return;
+	const fix = (ls: LayerCfg[]) => {
+		let n = 0;
+		for (const l of ls) if (m.has(l.id) && !ls.some((x) => x.id === m.get(l.id))) (l.id = m.get(l.id)!), n++;
+		return n;
+	};
+	fix(chartCfg.layers);
+	if (chartCfg.presets.reduce((n, p) => n + fix(p.cfg.layers), 0)) pushPresets();
+	if (settings.wxFavs.some((id) => m.has(id))) settings.wxFavs = settings.wxFavs.map((id) => m.get(id) ?? id);
+}
+
+// Layer-Presets liegen auf dem Pi (für alle Geräte); die laufende Auswahl bleibt pro Gerät
+const PRESETS = '/tiles/api/presets';
+function pushPresets() {
+	fetch(PRESETS, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify($state.snapshot(chartCfg.presets)) }).catch(() => null);
+}
+export async function loadPresets() {
+	const r = await fetch(PRESETS, { cache: 'no-store' }).catch(() => null);
+	if (!r?.ok) return; // offline: lokale Kopie bleibt
+	const pi: ChartCfg['presets'] = await r.json();
+	// einmalig je Gerät: Presets, die bisher nur hier lagen, mit hochladen (danach gilt der Pi – sonst kämen gelöschte wieder)
+	let first = false;
+	try {
+		first = !localStorage.getItem('suki-presets-on-pi');
+		localStorage.setItem('suki-presets-on-pi', '1');
+	} catch {
+		/* ignore */
+	}
+	const extra = first ? chartCfg.presets.filter((p) => !pi.some((x) => x.name === p.name)) : [];
+	chartCfg.presets = [...pi, ...extra];
+	if (extra.length) pushPresets();
+	if (providers.loaded) migrateIds();
+}
+
 export const provider = (id: string) => providers.list.find((p) => p.id === id);
 
 /** Ist die Ebene nutzbar (Schlüssel vorhanden)? */
 export const usable = (id: string) => {
-	if (id === 'coral' || id === 'anch' || id === 'coast' || id.startsWith('wx:')) return true;
+	if (id === 'coral' || id === 'anch' || id === 'ancalarm' || id === 'coast' || id.startsWith('wx:')) return true;
 	const p = provider(id);
 	return !!p && (!p.needsKey || p.keySet);
 };
@@ -165,6 +229,7 @@ export function savePreset(name: string) {
 	const entry = { name, cfg, view: { range: mapView.range, free: settings.chartZoomFree, radarOpacity: settings.radarOpacity } };
 	if (i >= 0) chartCfg.presets[i] = entry;
 	else chartCfg.presets.push(entry);
+	pushPresets();
 }
 
 export function applyPreset(name: string) {
@@ -182,6 +247,7 @@ export function applyPreset(name: string) {
 
 export function deletePreset(name: string) {
 	chartCfg.presets = chartCfg.presets.filter((p) => p.name !== name);
+	pushPresets();
 }
 
 export async function putKey(id: string, key: string) {
@@ -208,12 +274,52 @@ export async function testProvider(id: string): Promise<{ ok: boolean; error?: s
 	}
 }
 
-/** Quellenangaben der aktiven Ebenen (Lizenzpflicht) */
-export function activeAttributions(): string[] {
+/** Ebenen-Satz eines Bildes: 0 = A (Hauptkarte), 1 = B; Wetter gibt es nur in A */
+export function setOf(set: number) {
+	const b = set === 1 ? chartCfg.b : null;
+	return {
+		base: b ? b.base : chartCfg.base,
+		seamarks: b ? b.seamarks : chartCfg.seamarks,
+		isOn: (l: LayerCfg) => (b ? b.on.includes(l.id) && !l.id.startsWith('wx:') : l.on)
+	};
+}
+
+// Stapelung (Leaflet zIndex), unabhängig davon, wie lang die Ebenenliste wird:
+// eigene Offline-Karten/CM93 ganz unten, darüber die übrigen Ebenen in Listenreihenfolge,
+// dann Küstenlinie, Seezeichen und zuoberst der Ankeralarm (muss immer sichtbar sein).
+export const Z_SEAMARK = 5000;
+export const zOf = (id: string, i: number) => (id === 'ancalarm' ? 6000 : id === 'coast' ? 4000 : id === 'cm93' || id.startsWith('u_') ? 10 + i : 1000 + i);
+// Ebenen, die nur zeichnen/beschriften und keine Karte verdecken
+const NOT_CHART = (id: string) => id.startsWith('wx:') || ['anch', 'ancalarm', 'coast', 'coral'].includes(id);
+
+/** oberste sichtbare Karte eines Bildes (verdeckt alles darunter, je nach Deckkraft), Grundkarte zählt mit */
+export function topLayer(set: number): { name: string; opacity: number } | null {
+	const c = setOf(set);
+	let best: { id: string; z: number; opacity: number } | null = c.base !== 'none' && usable(c.base) ? { id: c.base, z: 1, opacity: chartCfg.baseOpacity } : null;
+	chartCfg.layers.forEach((l, i) => {
+		if (!c.isOn(l) || !usable(l.id) || NOT_CHART(l.id) || l.id === c.base) return;
+		const z = zOf(l.id, i);
+		if (!best || z > best.z) best = { id: l.id, z, opacity: l.opacity };
+	});
+	return best && { name: provider(best.id)?.name ?? best.id, opacity: best.opacity };
+}
+
+/** Kurzname eines Bildes für die Anzeige: Grundkarte + Karten-Ebenen (ohne Ankerplätze/Küste), z. B. „EOX + GEBCO +2“ */
+export function setLabel(set: number) {
+	const c = setOf(set);
+	const names = [c.base !== 'none' ? (provider(c.base)?.name ?? c.base) : '', ...chartCfg.layers.filter((l) => c.isOn(l) && !l.id.startsWith('wx:') && !['anch', 'ancalarm', 'coast'].includes(l.id)).map((l) => provider(l.id)?.name ?? l.id)].filter(Boolean);
+	return names.length > 2 ? `${names.slice(0, 2).join(' + ')} +${names.length - 2}` : names.join(' + ') || '—';
+}
+
+/** Quellenangaben der aktiven Ebenen (Lizenzpflicht) der angegebenen Bilder */
+export function activeAttributions(sets: number[] = [0]): string[] {
 	const ids = new Set<string>();
-	if (chartCfg.base !== 'none') ids.add(chartCfg.base);
-	for (const l of chartCfg.layers) if (l.on && usable(l.id)) ids.add(l.id);
-	if (chartCfg.seamarks) ids.add('seamark');
+	for (const set of sets) {
+		const c = setOf(set);
+		if (c.base !== 'none') ids.add(c.base);
+		for (const l of chartCfg.layers) if (c.isOn(l) && usable(l.id)) ids.add(l.id);
+		if (c.seamarks) ids.add('seamark');
+	}
 	const out: string[] = [];
 	for (const id of ids) {
 		if (id === 'coral') out.push('Allen Coral Atlas');

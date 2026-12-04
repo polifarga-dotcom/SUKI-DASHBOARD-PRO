@@ -6,24 +6,26 @@
 	import { BOXES, readWind, type Wind } from '../lib/instruments';
 	import { nmUnit, gcDist, gcBearing, fmtDist, fmtDeg, fmtSpeed } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
+	import { nav, navNow } from '../chart/nav.svelte';
 	import { tools } from '../radar/tools.svelte';
 	import SailSteer from './SailSteer.svelte';
 	import TideCard from './TideCard.svelte';
+	import SeaWarnCard from './SeaWarnCard.svelte';
 	import { startTide } from '../data/tide.svelte';
 	import { layline } from '../lib/layline';
 	import { D2R, normPi, KN } from '../lib/geo';
-	import { parsePolar, bestAngles, type Polar } from '../lib/polar';
+	import { bestAngles } from '../lib/polar';
+	import { boat } from '../data/boat.svelte';
 	import Icon from './Icon.svelte';
 	import { coastw, snoozeCoast } from '../data/coastwatch.svelte';
 
 	let w: Wind = $state({ aws: null, awa: null, tws: null, twa: null, twd: null, calc: false });
 	let tick = $state(0);
 	let edit = $state(false);
-	// Polare (public/polar.txt, PredictWind-Export): Wende-/Halsenwinkel je Windstärke; ohne Polare gelten die Regler
-	let polar = $state<Polar | null>(null);
+	// Polare aus dem Bootsprofil (Setup → Boot): Wende-/Halsenwinkel je Windstärke; ohne Polare gelten die Regler
+	const polar = $derived(boat.polar);
 
 	onMount(() => {
-		fetch('/polar.txt', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((x) => (polar = parsePolar(x))).catch(() => {});
 		const iv = setInterval(() => {
 			w = readWind();
 			tick++;
@@ -67,7 +69,16 @@
 		if (ms > 60 * 86400e3) return '—';
 		return new Date(Date.now() + ms).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 	};
-	const dest = $derived(tools.markers.find((m) => m.id === settings.destId) ?? null);
+	// Ziel: aktive Navigation (Wegpunkt der Route / Gehe zu) vor dem gewählten Zielmarker
+	const navDest = $derived.by(() => {
+		tick;
+		nav.route;
+		nav.leg;
+		nav.goto;
+		const n = navNow();
+		return n ? { pos: n.to, label: n.name } : null;
+	});
+	const dest = $derived(navDest ?? tools.markers.find((m) => m.id === settings.destId) ?? null);
 	const toDest = $derived.by(() => {
 		tick;
 		if (!dest || !own.pos) return null;
@@ -138,12 +149,14 @@
 		return own.stw == null && own.sog == null;
 	});
 	const shown = $derived(settings.instBoxes.filter((id) => BOXES.some((b) => b.id === id)));
+	// Editor: aktive Kacheln in Anzeige-Reihenfolge, danach die übrigen
+	const editList = $derived([...shown.map((id) => BOXES.find((b) => b.id === id)!), ...BOXES.filter((b) => !shown.includes(b.id))]);
 
 	function toggle(id: string) {
 		settings.instBoxes = settings.instBoxes.includes(id) ? settings.instBoxes.filter((x) => x !== id) : [...settings.instBoxes, id];
 	}
 	function move(id: string, dir: -1 | 1) {
-		const a = [...settings.instBoxes];
+		const a = [...shown]; // ohne veraltete IDs, sonst tauscht ▲/▼ mit einer unsichtbaren Kachel
 		const i = a.indexOf(id);
 		const j = i + dir;
 		if (i < 0 || j < 0 || j >= a.length) return;
@@ -164,7 +177,7 @@
 			<label class="ctl"><span>{t('Tacking angle (TWA)')} <b class="num">{settings.tackTwa}°</b></span><input type="range" min="30" max="70" step="1" bind:value={settings.tackTwa} /></label>
 			<label class="ctl"><span>{t('Gybing angle (TWA)')} <b class="num">{settings.gybeTwa}°</b></span><input type="range" min="120" max="175" step="1" bind:value={settings.gybeTwa} /></label>
 			<div class="muted small">{polar ? t('Polar loaded: the layline uses the best angles for the current wind speed. These sliders only apply without wind data or polar.') : t('Used for the layline with a destination marker: the boat’s typical true wind angle close-hauled and downwind.')}</div>
-			{#each BOXES as b (b.id)}
+			{#each editList as b (b.id)}
 				{@const on = settings.instBoxes.includes(b.id)}
 				<div class="erow">
 					<label class="chk"><input type="checkbox" checked={on} onchange={() => toggle(b.id)} /> <b>{b.label}</b> <span class="muted">{t(b.name)}</span></label>
@@ -233,10 +246,10 @@
 			{/if}
 			<label class="prow">
 				<span>{t('Destination')}</span>
-				<select bind:value={settings.destId}>
+				{#if navDest}<b>{navDest.label} <span class="muted small">({t('active navigation')})</span></b>{:else}<select bind:value={settings.destId}>
 					<option value={null}>—</option>
 					{#each tools.markers as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
-				</select>
+				</select>{/if}
 			</label>
 			{#if toDest}
 				<div class="prow"><span>DTG · BRG</span><b class="num">{fmtDist(toDest.dtg)} · {fmtDeg(toDest.brg)}</b></div>
@@ -257,6 +270,7 @@
 			{/if}
 		</section>
 		{#if settings.tideCard}<TideCard />{/if}
+		<SeaWarnCard />
 	{/if}
 </div>
 

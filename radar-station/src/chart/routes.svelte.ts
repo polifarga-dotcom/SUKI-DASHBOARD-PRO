@@ -46,6 +46,27 @@ export async function deleteRoute(id: string) {
 	await loadRoutes();
 }
 
+export interface LegCheck {
+	i: number;
+	len: number;
+	land: { m: number; lat: number; lon: number } | null;
+	shallow: { m: number; z: number; lat: number; lon: number } | null;
+	noChart: { frac: number; lat: number; lon: number } | null;
+}
+export interface RouteCheck {
+	legs: LegCheck[];
+	data: { coast: boolean; depth: boolean; charts: number };
+	minDepth: number;
+	error?: string;
+}
+/** Sicherheitscheck auf dem Pi (Küste, GEBCO-Tiefe, eigene Detailkarten) */
+export async function checkRouteOnPi(id: string, minDepth: number): Promise<RouteCheck | { error: string }> {
+	const r = await fetch(`${URL_}/check/${encodeURIComponent(id)}?min=${minDepth}`, { cache: 'no-store' }).catch(() => null);
+	if (!r) return { error: 'Pi not reachable' };
+	const j = await r.json().catch(() => ({ error: String(r.status) }));
+	return r.ok ? j : { error: j.error ?? String(r.status) };
+}
+
 export const nextColor = () => ROUTE_COLORS[rt.list.length % ROUTE_COLORS.length];
 
 /** ZIP (KMZ) ohne Bibliothek: erste .kml-Datei aus dem Archiv lesen */
@@ -83,7 +104,7 @@ export async function importFiles(files: FileList | File[]) {
 
 export function exportRoutes(routes: Route[], fmt: ExportFmt) {
 	const e = EXPORTS[fmt];
-	const base = routes.length === 1 ? routes[0].name.replace(/[^\w\-äöüÄÖÜß ]+/g, '').trim().replace(/\s+/g, '-') || 'route' : 'suki-routes';
+	const base = routes.length === 1 ? routes[0].name.replace(/[^\w\-äöüÄÖÜß ]+/g, '').trim().replace(/\s+/g, '-') || 'route' : 'routes';
 	const url = URL.createObjectURL(new Blob([e.make(routes)], { type: e.mime }));
 	Object.assign(document.createElement('a'), { href: url, download: `${base}.${e.ext}` }).click();
 	setTimeout(() => URL.revokeObjectURL(url), 10e3);

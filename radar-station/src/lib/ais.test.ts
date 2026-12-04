@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { countryOf, shipTypeText, navStateText } from './ais';
+import { countryOf, shipTypeText, navStateText, flagOf, COUNTRY_ISO, ALL_COUNTRIES } from './ais';
+import { existsSync } from 'node:fs';
 
 describe('countryOf', () => {
 	it('ship MMSIs', () => {
@@ -30,5 +31,17 @@ describe('texts', () => {
 		expect(navStateText('moored')).toBe('Moored');
 		expect(navStateText('motoring')).toBe('Under way using engine');
 		expect(navStateText(undefined)).toBe('—');
+	});
+});
+
+describe('flagOf', () => {
+	it('ISO-Code aus der MMSI, jede Flagge als SVG vorhanden', () => {
+		expect(flagOf('211255730')).toBe('DE');
+		expect(flagOf('235112233')).toBe('GB');
+		expect(flagOf('248000903')).toBe('MT');
+		expect(flagOf('970123456')).toBe(null);
+		expect(flagOf('')).toBe(null);
+		for (const c of ALL_COUNTRIES()) expect(COUNTRY_ISO[c], c).toBeTruthy();
+		for (const iso of new Set(Object.values(COUNTRY_ISO))) expect(existsSync(`public/flags/${iso}.svg`), iso).toBe(true);
 	});
 });

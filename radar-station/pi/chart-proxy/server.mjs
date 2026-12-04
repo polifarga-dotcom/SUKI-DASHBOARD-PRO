@@ -2,7 +2,8 @@
 // Kielspur-Aufzeichnung (SignalK) und Allen-Coral-Atlas-Dateien. Läuft auf dem Pi hinter nginx (/tiles/ → :8091).
 // Node 22, keine externen Pakete.
 import http from 'node:http';
-import { promises as fs, createReadStream } from 'node:fs';
+import { promises as fs, createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -11,28 +12,42 @@ import { PROVIDERS, byId } from './providers.mjs';
 import { tileBBox3857, countTiles, iterTiles } from './tilemath.mjs';
 import { trackStore, trackDistance } from './track.mjs';
 import { WX_MODELS, wxModel, wxStore } from './wx.mjs';
-import { anchStore, cleanOwn, coastQuery, coastConvert } from './anchorages.mjs';
+import { anchStore, cleanOwn, coastQuery, coastConvert, ENDPOINTS } from './anchorages.mjs';
 import { cleanWatch, watchNow, watchList } from './watch.mjs';
-import { cleanRoute, MAX_ROUTES } from './routes.mjs';
+import { cleanRoute, MAX_ROUTES, toGpx } from './routes.mjs';
+import { checkRoute } from './routecheck.mjs';
+import { cleanPlotter, listDirs, sendGpx, gpxName } from './plotter.mjs';
 import { pwStore } from './pwstore.mjs';
 import { logStore, snapshot, events, voyage, hourDue } from './logbook.mjs';
+import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName, mapName, AUTO_NAME } from './anchorlog.mjs';
 import { starlinkStep, starlinkAck, OFF_NM, BACK_NM } from './land.mjs';
 import { fetchHistory, accumulate, liveStatus } from './starlink.mjs';
 import { coastCells, gebco, depthTile, coastTile } from './coastdata.mjs';
 import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
 import { spawn } from 'node:child_process';
 import { tideUrl, tideConvert } from './tides.mjs';
+import { wwmiwsUrl, parseBulletins, forPosition, metareaFor } from './seawarn.mjs';
+import { chartStore, safeRel, CHART_EXT, CONVERT_EXT } from './charts.mjs';
+import { cleanBoat, validPolar } from './boat.mjs';
+import { sample as anomSample, step as anomStep, list as anomList, learning as anomLearning, describe as anomDescribe, cleanFlow } from './anomaly.mjs';
+import { cm93Store } from './cm93.mjs';
+import { enforceLimit } from './cachelimit.mjs';
 
 const PORT = Number(process.env.PORT ?? 8091);
 const DATA = process.env.CHART_DATA ?? '/home/admin/chart-proxy-data';
 const CACHE = process.env.CHART_CACHE ?? '/home/admin/chart-cache';
+// Kachel-Speicher (alle angesehenen Kacheln der „cache“-Anbieter): Obergrenze, älteste Zugriffe fliegen zuerst raus
+const CACHE_MAX = (Number(process.env.CHART_CACHE_MAX_GB) || 10) * 1e9;
 const SIGNALK = process.env.SIGNALK_WS ?? 'ws://127.0.0.1:3000/signalk/v1/stream?subscribe=none';
 const NODERED = process.env.NODERED ?? 'http://127.0.0.1:1880/esp-dash/api';
 const SK_SELF = SIGNALK.replace(/^ws/, 'http').replace(/\/stream.*$/, '/api/vessels/self');
-const UA = 'SUKI-Radar-Station/0.3 (private yacht, chart-proxy)';
+const UA = 'Radar-Station/0.3 (private yacht, chart-proxy)';
 
 await fs.mkdir(path.join(DATA, 'coral'), { recursive: true });
 await fs.mkdir(CACHE, { recursive: true });
+// früh deklariert: Timer weiter unten (Logbuch) laufen schon, während der Start noch Karten einliest
+let coastSeg = null, depth = null;
+let waterFlow = null; // offener Hahn (Anomalie-Erkennung) → über /coastwatch an Node-RED (bordweiter Alarm)
 
 // ── Persistente Einstellungen ────────────────────────────────────────────────
 async function readJson(file, def) {
@@ -60,8 +75,9 @@ function locked(file, fn) {
 }
 
 // ── Herunterfahren der Pis ───────────────────────────────────────────────────
-const OPENCPN_HOST = '192.168.0.99';
-const OPENCPN_KEY = path.join(process.env.HOME ?? '/home/admin', '.ssh/power_opencpn');
+// Bootsprofil: Name, Kennungen, Maße, Geräte-Adressen (boat.json); OpenCPN-Pi leer = keine Abschaltfunktion
+let boat = cleanBoat(await readJson('boat.json', {}));
+const OPENCPN_KEY = path.join(process.env.HOME ?? '/home/admin', '.ssh/power_opencpn'); // ein Schlüssel für alle Rechner
 function reachable(host, port, ms = 1500) {
 	return new Promise((resolve) => {
 		const s = net.connect({ host, port, timeout: ms }, () => (s.destroy(), resolve(true)));
@@ -69,10 +85,10 @@ function reachable(host, port, ms = 1500) {
 		s.on('timeout', () => (s.destroy(), resolve(false)));
 	});
 }
-function powerOffOpenCpn() {
-	// Der Schlüssel ist auf dem OpenCPN-Pi auf command="sudo systemctl poweroff" beschränkt → kein Befehl nötig
+/** anderen Rechner herunterfahren: Schlüssel ist dort auf command="sudo systemctl poweroff" beschränkt → kein Befehl nötig */
+function powerOffPi(pi) {
 	return new Promise((resolve) =>
-		execFile('ssh', ['-i', OPENCPN_KEY, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', `admin@${OPENCPN_HOST}`], { timeout: 15000 }, (err, _o, e) => {
+		execFile('ssh', ['-i', OPENCPN_KEY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', `${pi.user}@${pi.host}`], { timeout: 15000 }, (err, _o, e) => {
 			// Abbruch der Verbindung durch den herunterfahrenden Pi zählt als Erfolg
 			if (!err || /closed by remote|Connection reset|closed\.$/m.test(String(e))) return resolve({ ok: true });
 			resolve({ ok: false, err: String(e || err.message).trim().split('\n').pop().slice(0, 200) });
@@ -228,6 +244,8 @@ async function getTile(p, z, x, y, { forceNet = false } = {}) {
 			/* nicht im Cache */
 		}
 		const fresh = st && Date.now() - st.mtimeMs < (p.ttlDays ?? 30) * 86400e3;
+		// Zugriffszeit merken (nur atime; mtime bleibt das Alter für ttlDays) → Grundlage für die Obergrenze
+		if (fresh && !forceNet) fs.utimes(cp, new Date(), st.mtime).catch(() => {});
 		if (fresh && !forceNet) return { buf: await fs.readFile(cp), ct: `image/${p.ext === 'jpg' ? 'jpeg' : p.ext}`, src: 'cache' };
 	}
 	const k = cp;
@@ -341,6 +359,9 @@ const wx = wxStore(path.join(DATA, 'wx'), fetch, path.join(DATA, 'wx-usage.json'
 const anch = anchStore(path.join(DATA, 'anchorages'));
 const coast = anchStore(path.join(DATA, 'coast'), fetch, coastQuery, coastConvert);
 setInterval(() => wx.prune(3).catch(() => {}), 6 * 3600e3);
+const pruneTiles = () => enforceLimit(CACHE, CACHE_MAX).then((n) => n && (invalidateSizes(), console.log(`tile cache: ${n} old tiles removed`)), () => {});
+setTimeout(pruneTiles, 120e3);
+setInterval(pruneTiles, 6 * 3600e3);
 
 // ── Logbuch: stündlich ein Eintrag auf See (sonst alle 6 h), Ablegen/Ankommen, Ereignisse aus Node-RED (Alarme, Anker, Motor, MOB) und Wachwechsel ──
 const book = logStore(path.join(DATA, 'logbook'));
@@ -354,6 +375,7 @@ async function logEntry(k, txt, by) {
 	return e;
 }
 const tideCache = new Map();
+const seaCache = new Map(); // METAREA → {at, date, parts}
 // Fahrtzustand übersteht Neustarts (sonst nach jedem Neustart unterwegs erneut „Departed“)
 const vst = await readJson('logvoyage.json', {});
 let snap = null;
@@ -377,12 +399,69 @@ setInterval(async () => {
 	if (vst.moving !== was) await writeJson('logvoyage.json', vst).catch(() => {});
 	if (cur) nrPrev = cur;
 	watchPrev = w;
+	if (cur) await anchorLogTick(cur).catch((e) => console.error('anchorlog:', e.message));
 }, 30e3);
+
+// ── Ankerplatz-Logbuch: Besuche, Boote vor Anker (≥ 6 h), Wiedersehen (≥ 1 h) – siehe anchorlog.mjs ──
+const alog = await readJson('anchorlog.json', emptyLog());
+const alogKey = () => JSON.stringify([alog.visits, alog.notices, alog.profiles]);
+let alogSaved = alogKey(), alogT = Date.now();
+async function saveAlog(force = false) {
+	const v = alogKey();
+	// Zähler (cand, seen) nur alle 10 min auf die SD-Karte, Besuche sofort
+	if (!force && v === alogSaved && Date.now() - alogT < 600e3) return;
+	await writeJson('anchorlog.json', alog);
+	alogSaved = v;
+	alogT = Date.now();
+}
+// Plätze mit automatischem Namen („Anchorage Datum“): lokalen Namen aus der Karte holen (Bucht/Strand/Ort, sonst OSM-Ankerplatz).
+// Bei Netzfehler alle 30 min erneut; vom Nutzer umbenannte Plätze bleiben unberührt.
+const nameTry = new Map();
+let naming = false;
+async function nameAuto() {
+	for (const a of await readJson('my-anchorages.json', [])) {
+		if (!AUTO_NAME.test(a.name) || Date.now() - (nameTry.get(a.id) ?? 0) < 1800e3) continue;
+		nameTry.set(a.id, Date.now());
+		let name = await mapName(a, ENDPOINTS);
+		if (!name) name = osmName((await anch.get(Math.floor(a.lat), Math.floor(a.lon)).catch(() => null))?.items, a);
+		if (!name) continue;
+		await locked('my-anchorages.json', async () => writeJson('my-anchorages.json', (await readJson('my-anchorages.json', [])).map((x) => (x.id === a.id && AUTO_NAME.test(x.name) ? { ...x, name } : x))));
+		console.log(`anchorlog: named ${a.id} "${name}"`);
+	}
+}
+async function anchorLogTick(cur) {
+	const full = (await getJson(`${NODERED}/state`)) ?? cur; // mit AIS-Zielen (Boote vor Anker, Freunde)
+	const r = anchTick(alog, full, await readJson('my-anchorages.json', []), Date.now());
+	if (r.newAnch) await locked('my-anchorages.json', async () => writeJson('my-anchorages.json', [...(await readJson('my-anchorages.json', [])), r.newAnch]));
+	if (!naming) (naming = true), nameAuto().catch(() => {}).finally(() => (naming = false)); // läuft neben dem Takt (Overpass kann dauern)
+	for (const f of r.friends) console.log(`anchorlog: friend ${f.nm || f.m} in AIS range`);
+	for (const m of r.met) console.log(`anchorlog: met ${m.nm || m.m} again (${m.prev.length} earlier visit(s))`);
+	await saveAlog();
+}
 
 // ── Küsten- und Tiefendaten (DATA/coastdata, nur per Knopf aktualisiert) ──
 const COAST_DIR = path.join(DATA, 'coastdata');
 await fs.mkdir(COAST_DIR, { recursive: true });
-let coastSeg = null, depth = null;
+// ── Eigene Karten (MBTiles) in DATA/charts ──
+const charts = chartStore(path.join(DATA, 'charts'), () => rescanCharts().catch(() => {}));
+let userProv = [];
+let cm93 = null; // { dir, store } des ersten CM93-Ordners
+async function rescanCharts() {
+	const tree = await charts.scan();
+	const dir = charts.cm93Dirs()[0];
+	if (dir !== cm93?.dir) cm93 = dir ? { dir, store: cm93Store(charts.abs(dir)) } : null;
+	userProv = [
+		...charts.providers(),
+		...(cm93
+			? [{ id: 'cm93', name: 'CM93 vector charts', kind: 'overlay', type: 'cm93', mode: 'local', maxNativeZoom: 18, prefetch: false, resolution: 'Z…G 1:20M–1:7500', attribution: 'CM93 (C-MAP)', info: `Rendered on the Pi from charts/${dir}: depth areas, contours, soundings, coastline, buoys, lights and dangers. Scale follows the zoom like in OpenCPN. Old data (2015) – not for navigation.` }]
+			: [])
+	];
+	return tree;
+}
+await charts.cleanup().catch(() => {});
+rescanCharts().catch((e) => console.error('charts:', e.message)); // nicht abwarten: große Karten brauchen beim ersten Einlesen lange
+const prov = (id) => byId(id) ?? userProv.find((p) => p.id === id);
+
 function loadCoast() {
 	depth?.close?.();
 	try {
@@ -432,7 +511,7 @@ let slLive = { t: 0, reachable: false, online: false };
 let slSaved = 0;
 async function starlinkUsage() {
 	try {
-		const h = await fetchHistory();
+		const h = await fetchHistory(boat.hosts.starlink || undefined);
 		// shortcut: Tag nach Uhrzeit des Pi (Systemzeitzone), nicht nach Bordzeitzone
 		const day = new Date().toLocaleDateString('sv');
 		const d0 = { dl: 0, ul: 0, ...slUse.days[day] };
@@ -500,7 +579,9 @@ async function coastTick() {
 				depth
 			)
 		: {};
-	cw = { t, ...r, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT } };
+	// kürzester Abstand Boot → Küstenlinie (m, bis 10 km), z. B. für die Anker-Karte
+	const shoreM = coastSeg && sn.lat != null && sn.lon != null ? nearestCoast(coastSeg, sn, 10000) : Infinity;
+	cw = { t, ...r, shore: Number.isFinite(shoreM) ? Math.round(shoreM) : null, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT }, waterFlow };
 	// Logbuch: Küstenalarm einmal je Annäherung
 	const lv = cw.corridor?.level ?? 'ok';
 	if (lv === 'alarm' && cwLevelPrev !== 'alarm') await logEntry('e', `Coast alarm: ${cw.corridor.kind === 'shallow' ? 'shallow water' : 'land'} ahead in ${Math.round(cw.corridor.min)} min`).catch(() => {});
@@ -509,6 +590,18 @@ async function coastTick() {
 	if (slst.warn && (nr?.wackd ?? []).includes(STARLINK_TXT)) await starlinkAckNow('Mini Dash');
 }
 setInterval(() => coastTick().catch((e) => console.error('coast watch:', e.message)), 10e3);
+
+// Anomalie-Erkennung: jede Minute Messwerte lernen bzw. vergleichen, neue Meldungen ins Logbuch
+const anom = await readJson('anomaly.json', {});
+async function anomTick() {
+	const [sk, nr] = await Promise.all([getJson(SK_SELF), nrState()]);
+	if (!nr) return;
+	const now = Date.now(), before = new Set(Object.keys(anom.al ?? {}));
+	for (const a of anomStep(anom, anomSample(nr, sk, now), now)) if (!before.has(a.id)) await logEntry('e', `Anomaly: ${anomDescribe(a)}`).catch(() => {});
+	waterFlow = anom.al.waterFlow ?? null;
+	await writeJson('anomaly.json', anom);
+}
+setInterval(() => anomTick().catch((e) => console.error('anomaly:', e.message)), 60e3);
 
 function onPosition(lat, lon) {
 	const t = Date.now();
@@ -658,6 +751,7 @@ async function imageryMeta(id, lat, lon, z) {
 function publicProvider(p) {
 	return {
 		id: p.id,
+		legacy: p.legacy,
 		name: p.name,
 		kind: p.kind,
 		resolution: p.resolution ?? null,
@@ -676,11 +770,15 @@ function publicProvider(p) {
 		values: opts(p),
 		// direct-Anbieter: der Browser braucht URL + Key (Bedingungen erlauben keinen Proxy)
 		directUrl: p.mode === 'direct' && (!p.needsKey || keyOf(p)) ? p.url.replace('{key}', encodeURIComponent(keyOf(p))) : undefined,
-		status: status[p.id] ?? null
+		status: status[p.id] ?? null,
+		bounds: p.bounds ?? null,
+		center: p.center ?? null,
+		minNativeZoom: p.minNativeZoom ?? null
 	};
 }
 
 const CORAL_NAME = /^[a-z0-9_-]{1,40}$/i;
+const DEV_NAME = /^[\w .-]{1,40}$/;
 
 const server = http.createServer(async (req, res) => {
 	try {
@@ -689,7 +787,7 @@ const server = http.createServer(async (req, res) => {
 
 		// Kachel: /tiles/t/{id}/{z}/{x}/{y}
 		if (parts[0] === 't' && parts.length === 5) {
-			const p = byId(parts[1]);
+			const p = prov(parts[1]);
 			const [z, x, y] = parts.slice(2).map((s) => parseInt(s, 10));
 			if (!p || p.mode === 'direct' || ![z, x, y].every(Number.isInteger) || z < 0 || z > 22 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z)
 				return json(res, 404, { error: 'unknown tile' });
@@ -698,6 +796,17 @@ const server = http.createServer(async (req, res) => {
 				if (!coastSeg) return json(res, 404, { error: 'no coastline data – Settings → Coast watch → update data' });
 				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
 				return res.end(coastTile(coastSeg, z, x, y));
+			}
+			if (p.type === 'cm93') {
+				if (!cm93) return json(res, 404, { error: 'no CM93 folder' });
+				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
+				return res.end(await cm93.store.tile(z, x, y));
+			}
+			if (p.type === 'user') {
+				const t = charts.tile(p.id, z, x, y);
+				if (!t) return json(res, 404, { error: 'no tile' });
+				res.writeHead(200, { 'Content-Type': t.ct, 'Cache-Control': 'max-age=86400' });
+				return res.end(t.buf);
 			}
 			if (p.type === 'local') {
 				if (!depth) return json(res, 404, { error: 'no depth data – Settings → Coast watch → update data' });
@@ -721,7 +830,7 @@ const server = http.createServer(async (req, res) => {
 		if (parts[0] !== 'api') return json(res, 404, { error: 'not found' });
 		const [, what, a1, a2] = parts;
 
-		if (what === 'providers' && req.method === 'GET') return json(res, 200, PROVIDERS.map(publicProvider));
+		if (what === 'providers' && req.method === 'GET') return json(res, 200, [...PROVIDERS, ...userProv].map(publicProvider));
 
 		if (what === 'keys' && req.method === 'PUT') {
 			const { id, key } = JSON.parse((await body(req)).toString());
@@ -976,8 +1085,89 @@ const server = http.createServer(async (req, res) => {
 			}
 		}
 
+		if (what === 'nav') {
+			// aktive Navigation (Route + Ziel-Wegpunkt oder „Gehe zu“) – für alle Geräte gleich
+			if (req.method === 'GET') return json(res, 200, await readJson('nav.json', { route: null, leg: 1, goto: null }));
+			if (req.method === 'PUT') {
+				const b = JSON.parse((await body(req, 1e4)).toString() || '{}');
+				const g = b.goto;
+				const okGoto = g == null || (Number.isFinite(g.lat) && Math.abs(g.lat) <= 90 && Number.isFinite(g.lon) && Math.abs(g.lon) <= 180);
+				if (!(b.route == null || (typeof b.route === 'string' && b.route.length <= 40)) || !Number.isInteger(b.leg) || b.leg < 1 || b.leg > 9999 || !okGoto) return json(res, 400, { error: 'bad nav state' });
+				const s = { route: b.route ?? null, leg: b.leg, goto: g ? { lat: g.lat, lon: g.lon, name: String(g.name ?? '').slice(0, 60) } : null };
+				await writeJson('nav.json', s);
+				return json(res, 200, s);
+			}
+		}
+		if (what === 'presets') {
+			// Layer-Presets der App (für alle Geräte gleich); die laufende Kartenauswahl bleibt pro Gerät
+			if (req.method === 'GET') return json(res, 200, await readJson('presets.json', []));
+			if (req.method === 'PUT') {
+				const list = JSON.parse((await body(req, 1e6)).toString() || '[]');
+				const ok = Array.isArray(list) && list.length <= 100 && list.every((p) => typeof p?.name === 'string' && p.name.length && p.name.length <= 60 && Array.isArray(p.cfg?.layers));
+				if (!ok) return json(res, 400, { error: 'invalid presets' });
+				await writeJson('presets.json', list);
+				return json(res, 200, { ok: true });
+			}
+		}
+		// Sicherung der Geräte-Einstellungen (Anzeige, Alarme, Kartenauswahl) unter einem Gerätenamen
+		if (what === 'devbackup') {
+			const all = await readJson('devbackup.json', {});
+			const dn = a1 == null ? null : decodeURIComponent(a1);
+			if (req.method === 'GET' && dn == null) return json(res, 200, Object.entries(all).map(([name, b]) => ({ name, at: b.at })));
+			if (!DEV_NAME.test(dn ?? '')) return json(res, 400, { error: 'invalid device name' });
+			if (req.method === 'GET') return all[dn] ? json(res, 200, all[dn]) : json(res, 404, { error: 'no backup' });
+			if (req.method === 'DELETE') {
+				delete all[dn];
+				await writeJson('devbackup.json', all);
+				return json(res, 200, { ok: true });
+			}
+			if (req.method === 'PUT') {
+				const b = JSON.parse(String(await body(req, 1e6)));
+				const obj = (v) => typeof v === 'string' && v.length < 5e5 && JSON.parse(v) && typeof JSON.parse(v) === 'object';
+				if (!obj(b?.settings) || (b.chart != null && !obj(b.chart))) return json(res, 400, { error: 'invalid backup' });
+				if (!all[dn] && Object.keys(all).length >= 30) return json(res, 400, { error: 'too many devices' });
+				all[dn] = { at: Date.now(), settings: b.settings, chart: b.chart ?? null };
+				await writeJson('devbackup.json', all);
+				return json(res, 200, { ok: true, at: all[dn].at });
+			}
+		}
+		if (what === 'plotter') {
+			// Plotter im Bordnetz (FTP auf die SD-Karte): GET/PUT Einstellung, GET /test = Ordner auflisten, POST /send {id} = Route als GPX
+			const cfg = { ip: '', dir: '', ...(await readJson('plotter.json', {})) };
+			if (req.method === 'GET' && !a1) return json(res, 200, cfg);
+			if (req.method === 'PUT' && !a1) {
+				const c = cleanPlotter(JSON.parse((await body(req, 1e4)).toString() || '{}'));
+				if (!c) return json(res, 400, { error: 'invalid IP (only addresses on the boat network) or folder name' });
+				await writeJson('plotter.json', c);
+				return json(res, 200, c);
+			}
+			try {
+				if (req.method === 'GET' && a1 === 'test') {
+					if (!cfg.ip) return json(res, 400, { error: 'no plotter IP set' });
+					return json(res, 200, { dirs: await listDirs(cfg.ip) });
+				}
+				if (req.method === 'POST' && a1 === 'send') {
+					const { id } = JSON.parse((await body(req, 1e4)).toString() || '{}');
+					const r = (await readJson('routes.json', [])).find((x) => x.id === id);
+					if (!r) return json(res, 404, { error: 'unknown route' });
+					return json(res, 200, { path: await sendGpx(cfg, gpxName(r.name), toGpx([r])) });
+				}
+			} catch (e) {
+				return json(res, 502, { error: String(e.message ?? e) });
+			}
+		}
+
 		if (what === 'routes') {
 			// Routen für alle Geräte: GET Liste, PUT = eine anlegen/ändern, DELETE /<id>
+			if (req.method === 'GET' && a1 === 'check' && a2) {
+				// Sicherheitscheck einer Route: Land, Flachwasser (GEBCO) und fehlende eigene Detailkarten (≥ z14)
+				const r = (await readJson('routes.json', [])).find((x) => x.id === a2);
+				if (!r) return json(res, 404, { error: 'route not found' });
+				const minDepth = Math.max(0, Math.min(50, Number(u.searchParams.get('min') ?? 3) || 0));
+				const det = [...charts.providers()].filter((p) => p.maxNativeZoom >= 14).map((p) => ({ id: p.id, b: charts.get(p.id)?.bounds }));
+				const hasDetail = (lat, lon) => det.some((c) => (!c.b || (lon >= c.b[0] && lat >= c.b[1] && lon <= c.b[2] && lat <= c.b[3])) && charts.hasTiles(c.id, [lon - 5e-4, lat - 5e-4, lon + 5e-4, lat + 5e-4], 14));
+				return json(res, 200, { legs: checkRoute(r.pts, { cells: coastSeg, depth, minDepth, hasDetail }), data: { coast: !!coastSeg, depth: !!depth, charts: det.length }, minDepth });
+			}
 			if (req.method === 'GET') return json(res, 200, await readJson('routes.json', []));
 			if (req.method === 'PUT') {
 				const r = cleanRoute(JSON.parse((await body(req, 5e5)).toString() || '{}'));
@@ -1007,6 +1197,36 @@ const server = http.createServer(async (req, res) => {
 			}
 			if (req.method === 'DELETE' && a1) {
 				await locked(F, async () => writeJson(F, (await readJson(F, [])).filter((x) => x.id !== a1)));
+				// Besuche des gelöschten Platzes mit löschen (der laufende bleibt, sonst würde er sofort neu angelegt)
+				alog.visits = alog.visits.filter((v) => v.anch !== a1 || v.to == null);
+				await saveAlog(true);
+				return json(res, 200, { ok: true });
+			}
+		}
+
+		if (what === 'anchorlog') {
+			// Ankerplatz-Logbuch: GET alle Besuche, PUT /<visit> = Notiz (Besuch oder Boot), DELETE /<visit>
+			if (req.method === 'GET') return json(res, 200, { visits: alog.visits, profiles: alog.profiles ?? {}, notices: alog.notices ?? [] });
+			if (req.method === 'PUT' && a1 === 'boat' && a2) {
+				const p = editProfile(alog, a2, JSON.parse((await body(req, 1e5)).toString() || '{}'));
+				if (!p) return json(res, 400, { error: 'bad mmsi or link' });
+				await saveAlog(true);
+				return json(res, 200, p);
+			}
+			if (req.method === 'PUT' && a1 === 'notice' && a2) {
+				if (!ackNotice(alog, a2)) return json(res, 404, { error: 'unknown notice' });
+				await saveAlog(true);
+				return json(res, 200, { ok: true });
+			}
+			if (req.method === 'PUT' && a1) {
+				const v = editVisit(alog, a1, JSON.parse((await body(req, 1e5)).toString() || '{}'));
+				if (!v) return json(res, 404, { error: 'unknown visit' });
+				await saveAlog(true);
+				return json(res, 200, v);
+			}
+			if (req.method === 'DELETE' && a1) {
+				alog.visits = alog.visits.filter((v) => v.id !== a1 || v.to == null);
+				await saveAlog(true);
 				return json(res, 200, { ok: true });
 			}
 		}
@@ -1041,6 +1261,39 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		if (what === 'status' && req.method === 'GET') return json(res, 200, { status, lastPt, lastFix });
+		// Bootsprofil + Polare
+		if (what === 'boat') {
+			if (!a1 && req.method === 'GET') return json(res, 200, boat);
+			if (!a1 && req.method === 'PUT') {
+				boat = cleanBoat(JSON.parse(String(await body(req, 4e3))), boat);
+				await writeJson('boat.json', boat);
+				return json(res, 200, boat);
+			}
+			if (a1 === 'polar' && req.method === 'GET') {
+				const txt = await fs.readFile(path.join(DATA, 'polar.txt'), 'utf8').catch(() => null);
+				if (txt == null) return json(res, 404, { error: 'no polar' });
+				res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+				return res.end(txt);
+			}
+			if (a1 === 'polar' && req.method === 'PUT') {
+				const txt = String(await body(req, 200e3));
+				if (!validPolar(txt)) return json(res, 400, { error: 'not a polar table' });
+				const tmp = path.join(DATA, `polar.txt.${crypto.randomUUID().slice(0, 8)}.tmp`);
+				await fs.writeFile(tmp, txt);
+				await fs.rename(tmp, path.join(DATA, 'polar.txt'));
+				return json(res, 200, { ok: true });
+			}
+			if (a1 === 'polar' && req.method === 'DELETE') {
+				await fs.rm(path.join(DATA, 'polar.txt'), { force: true });
+				return json(res, 200, { ok: true });
+			}
+		}
+		if (what === 'anomaly' && req.method === 'GET') return json(res, 200, { alerts: anomList(anom), learn: anomLearning(anom, Date.now()), flow: cleanFlow(anom.flow) });
+		if (what === 'anomaly' && a1 === 'flow' && req.method === 'PUT') {
+			anom.flow = cleanFlow(JSON.parse(String(await body(req, 1e3))));
+			await writeJson('anomaly.json', anom);
+			return json(res, 200, anom.flow);
+		}
 
 		// Gezeiten am Schiffsort (oder ?lat&lon): Open-Meteo-Meerespegel, je 0,1°-Zelle 6 h zwischengespeichert
 		if (what === 'tide' && req.method === 'GET') {
@@ -1055,6 +1308,21 @@ const server = http.createServer(async (req, res) => {
 			if (!v) return json(res, 502, { error: j?.reason ?? 'no tide data' });
 			tideCache.set(key, { at: Date.now(), v });
 			return json(res, 200, v);
+		}
+
+		// Offizielle Seewetter-Warnungen (WMO/GMDSS) für die METAREA am Schiffsort (oder ?lat&lon), je METAREA 30 min zwischengespeichert
+		if (what === 'seawarn' && req.method === 'GET') {
+			const lat = Number(u.searchParams.get('lat') ?? lastFix?.lat), lon = Number(u.searchParams.get('lon') ?? lastFix?.lon);
+			if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return json(res, 400, { error: 'no position' });
+			const area = metareaFor(lat, lon);
+			if (!area) return json(res, 200, { metarea: null, parts: [] });
+			let c = seaCache.get(area);
+			if (!c || Date.now() - c.at > 30 * 60e3) {
+				const j = await getJson(wwmiwsUrl(area));
+				if (j?.bulletin) seaCache.set(area, (c = { at: Date.now(), date: j.date ?? null, parts: parseBulletins(j) }));
+				else if (!c) return json(res, 502, { error: 'WMO warning service not reachable' });
+			}
+			return json(res, 200, { metarea: area, at: c.at, date: c.date, parts: forPosition(c.parts, lat, lon) });
 		}
 
 		// Logbuch: GET ?from&to (ms), POST {txt, by} = Notiz (mit aktuellen Messwerten), DELETE /log/<t> = Notiz löschen
@@ -1095,6 +1363,101 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		// Küstenwache: Ergebnis lesen, Einstellungen, „Ansteuerung“ (Korridor stumm), Datenstand + Aktualisieren
+		// Eigene Karten: Ordnerbaum, Upload (Datei roh im Body), Ordner anlegen, umbenennen/verschieben, löschen
+		if (what === 'charts') {
+			const q = (k) => safeRel(u.searchParams.get(k));
+			// Offline-Karten mit Daten im Ausschnitt (für die Kartenleiste unten auf der Karte)
+			if (req.method === 'GET' && a1 === 'inview') {
+				const bb = (u.searchParams.get('bbox') ?? '').split(',').map(Number);
+				const z = Math.max(0, Math.min(22, parseInt(u.searchParams.get('z'), 10) || 10));
+				if (bb.length !== 4 || !bb.every(Number.isFinite)) return json(res, 400, { error: 'bbox=w,s,e,n' });
+				const ids = userProv.filter((p) => p.type === 'user' && charts.hasTiles(p.id, bb, z)).map((p) => p.id);
+				if (cm93 && (await cm93.store.hasData(bb, z))) ids.push('cm93');
+				return json(res, 200, { ids });
+			}
+			if (req.method === 'GET') {
+				const sf = await fs.statfs(charts.root);
+				return json(res, 200, { tree: await rescanCharts(), free: sf.bavail * sf.bsize, total: sf.blocks * sf.bsize, jobs: charts.jobList() });
+			}
+			if (req.method === 'PUT' && a1 === 'file') {
+				const rel = q('path');
+				const conv = !!rel && CONVERT_EXT.test(rel);
+				if (!rel || !(conv || CHART_EXT.test(rel))) return json(res, 400, { error: 'only .mbtiles, .kap, .tif/.tiff or .zip files' });
+				const len = Number(req.headers['content-length']) || 0;
+				const sf = await fs.statfs(charts.root);
+				if (len > sf.bavail * sf.bsize - 2e9) return json(res, 507, { error: 'not enough free space on the Pi' });
+				if (conv) {
+					// roh in den Arbeitsordner, dann im Hintergrund per GDAL umwandeln
+					const dir = await charts.inbox();
+					const src = path.join(dir, path.basename(rel));
+					try {
+						await pipeline(req, createWriteStream(src));
+					} catch (e) {
+						await fs.rm(dir, { recursive: true, force: true });
+						return json(res, 500, { error: String(e.message ?? e).slice(0, 200) });
+					}
+					charts.enqueue(dir, src, path.dirname(rel) === '.' ? '' : path.dirname(rel));
+					return json(res, 202, { ok: true, converting: true, jobs: charts.jobList() });
+				}
+				const dst = charts.abs(rel);
+				await fs.mkdir(path.dirname(dst), { recursive: true });
+				const tmp = path.join(path.dirname(dst), `.upload-${crypto.randomUUID()}`);
+				try {
+					await pipeline(req, createWriteStream(tmp));
+					const fh = await fs.open(tmp);
+					const head = Buffer.alloc(16);
+					await fh.read(head, 0, 16, 0);
+					await fh.close();
+					if (head.toString('latin1') !== 'SQLite format 3\0') throw Object.assign(new Error('not an MBTiles (SQLite) file'), { code: 400 });
+					charts.close(rel);
+					await fs.rename(tmp, dst);
+				} catch (e) {
+					await fs.rm(tmp, { force: true });
+					return json(res, e.code === 400 ? 400 : 500, { error: String(e.message ?? e).slice(0, 200) });
+				}
+				const tree = await rescanCharts();
+				return json(res, 200, { ok: true, chart: tree.find((x) => x.path === rel)?.chart ?? null });
+			}
+			if (req.method === 'POST' && (a1 === 'mkdir' || a1 === 'rename')) {
+				const b = JSON.parse((await body(req, 1e4)).toString() || '{}');
+				if (a1 === 'mkdir') {
+					const rel = safeRel(b.path);
+					if (!rel) return json(res, 400, { error: 'invalid folder name' });
+					await fs.mkdir(charts.abs(rel), { recursive: true });
+				} else {
+					const from = safeRel(b.from), to = safeRel(b.to);
+					if (!from || !to || to === from || to.startsWith(from + '/')) return json(res, 400, { error: 'invalid name' });
+					// Karte aus gleichnamigem Ordner eine Ebene hoch (X.mbtiles/X.mbtiles → X.mbtiles): Ordner muss danach leer sein und verschwindet
+					if (!(await fs.stat(charts.abs(from)).catch(() => null))) return json(res, 404, { error: `“${from}” no longer exists – the list was out of date` });
+					const up = path.dirname(from) === to;
+					if (!up && (await fs.stat(charts.abs(to)).catch(() => null))) return json(res, 409, { error: 'name already exists' });
+					charts.close(from);
+					if (up) {
+						const tmp = path.join(path.dirname(charts.abs(to)), `.mv-${process.pid}-${Date.now()}`);
+						await fs.rename(charts.abs(from), tmp);
+						try {
+							await fs.rmdir(charts.abs(to));
+						} catch {
+							await fs.rename(tmp, charts.abs(from));
+							return json(res, 409, { error: `folder “${to}” is not empty – move the other files first` });
+						}
+						await fs.rename(tmp, charts.abs(to));
+					} else {
+						await fs.mkdir(path.dirname(charts.abs(to)), { recursive: true });
+						await fs.rename(charts.abs(from), charts.abs(to));
+					}
+				}
+				return json(res, 200, { tree: await rescanCharts() });
+			}
+			if (req.method === 'DELETE') {
+				const rel = q('path');
+				if (!rel) return json(res, 400, { error: 'invalid path' });
+				charts.close(rel);
+				await fs.rm(charts.abs(rel), { recursive: true });
+				return json(res, 200, { tree: await rescanCharts() });
+			}
+		}
+
 		if (what === 'coastwatch') {
 			if (req.method === 'GET' && !a1) return json(res, 200, cw);
 			if (req.method === 'PUT' && a1 === 'cfg') {
@@ -1152,15 +1515,23 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		// Herunterfahren (Einstellungen → System): OpenCPN-Pi per SSH-Schlüssel, der dort nur „poweroff“ darf; dieser Pi per sudo
+		// Herunterfahren: dieser Pi (signalk), weitere Rechner aus dem Bootsprofil (pi/<i>), alle (all)
 		if (what === 'power') {
-			if (req.method === 'GET') return json(res, 200, { opencpn: await reachable(OPENCPN_HOST, 22), keyReady: await fs.access(OPENCPN_KEY).then(() => true, () => false) });
-			if (req.method === 'POST' && ['opencpn', 'signalk', 'both'].includes(a1)) {
-				if (a1 !== 'signalk') {
-					const r = await powerOffOpenCpn();
-					if (!r.ok) return json(res, 502, { error: `OpenCPN-Pi: ${r.err}` });
+			if (req.method === 'GET') {
+				const pis = await Promise.all(boat.pis.map(async (p, i) => ({ i, name: p.name, host: p.host, up: await reachable(p.host, 22) })));
+				return json(res, 200, { pis, keyReady: await fs.access(OPENCPN_KEY).then(() => true, () => false) });
+			}
+			if (req.method === 'POST') {
+				const idx = a1 === 'pi' ? Number(a2) : null;
+				const targets = a1 === 'all' ? boat.pis : idx != null && boat.pis[idx] ? [boat.pis[idx]] : a1 === 'signalk' ? [] : null;
+				if (!targets) return json(res, 404, { error: 'unknown target' });
+				const errs = [];
+				for (const p of targets) {
+					const r = await powerOffPi(p);
+					if (!r.ok) errs.push(`${p.name}: ${r.err}`);
 				}
-				if (a1 !== 'opencpn') setTimeout(() => execFile('sudo', ['-n', '/usr/bin/systemctl', 'poweroff'], () => {}), 1500); // erst antworten
-				return json(res, 200, { ok: true });
+				if (a1 !== 'pi' && (a1 === 'signalk' || !errs.length)) setTimeout(() => execFile('sudo', ['-n', '/usr/bin/systemctl', 'poweroff'], () => {}), 1500); // erst antworten
+				return errs.length ? json(res, 502, { error: errs.join(' · ') }) : json(res, 200, { ok: true });
 			}
 		}
 
@@ -1171,4 +1542,5 @@ const server = http.createServer(async (req, res) => {
 	}
 });
 
+server.requestTimeout = 0; // große Karten-Uploads dauern länger als die 5-min-Vorgabe
 server.listen(PORT, '127.0.0.1', () => console.log(`chart-proxy on 127.0.0.1:${PORT}, cache ${CACHE}`));

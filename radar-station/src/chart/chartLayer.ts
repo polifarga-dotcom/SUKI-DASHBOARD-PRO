@@ -8,9 +8,10 @@
 import L from 'leaflet';
 import { R2D, fromLocal, type LatLon } from '../lib/geo';
 import type { View } from '../radar/view';
-import { chartCfg, provider, usable } from './layers.svelte';
+import { chartCfg, provider, usable, setOf, zOf, Z_SEAMARK } from './layers.svelte';
 import { createCoralLayer } from './coralLayer';
 import { createAnchLayer, type AnchLayer } from './anchorages.svelte';
+import { createAnchorAlarmLayer, type AncAlarmLayer } from './anchorAlarmLayer';
 import { createCoastLayer, type CoastLayer } from './coast.svelte';
 import { createWeatherLayer, type WeatherLayer } from './weatherLayer';
 import { FlowLayer } from './flowLayer';
@@ -20,6 +21,34 @@ const MAX_Z = 21;
 
 /** Abstand zweier Positionen in m (klein, eben) */
 const moved = (a: LatLon, b: LatLon, cosLat: number) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * cosLat);
+
+/**
+ * Eigene Karten (SAS.Planet & Co.) haben oft lückenhafte Pyramiden: fehlt eine Kachel, wird die nächstgröbere
+ * vorhandene (bis 6 Stufen) ausgeschnitten und hochskaliert statt einer leeren Stelle.
+ */
+class FallbackTiles extends L.TileLayer {
+	createTile(c: L.Coords, done: L.DoneCallback) {
+		const box = document.createElement('div');
+		const img = document.createElement('img');
+		img.alt = '';
+		img.setAttribute('role', 'presentation');
+		Object.assign(img.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%' });
+		box.appendChild(img);
+		box.style.overflow = 'hidden';
+		const min = this.options.minNativeZoom ?? 0;
+		let dz = 0;
+		const load = () => {
+			const f = 2 ** dz;
+			img.src = L.Util.template((this as unknown as { _url: string })._url, { z: c.z - dz, x: Math.floor(c.x / f), y: Math.floor(c.y / f) });
+			Object.assign(img.style, { width: `${f * 100}%`, height: `${f * 100}%`, left: `${-(c.x % f) * 100}%`, top: `${-(c.y % f) * 100}%` });
+		};
+		img.onload = () => done(undefined, box);
+		img.onerror = () => (c.z - dz > min && dz < 6 ? (dz++, load()) : done(new Error('no tile'), box));
+		load();
+		return box;
+	}
+}
+
 
 interface Entry {
 	layer: L.GridLayer;
@@ -38,7 +67,11 @@ export class ChartLayer {
 	private lastCss = '';
 	private mpp = 1; // m je Leaflet-Pixel bei der aktuellen Ganzzahl-Zoomstufe
 
-	constructor(host: HTMLElement) {
+	/** @param set Ebenen-Satz: 0 = Bild A, 1 = Bild B (Split / Wischvergleich) */
+	constructor(
+		host: HTMLElement,
+		private set = 0
+	) {
 		this.wrap = document.createElement('div');
 		this.wrap.className = 'chart-wrap';
 		Object.assign(this.wrap.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none', transformOrigin: '50% 50%' });
@@ -63,24 +96,30 @@ export class ChartLayer {
 		this.sync();
 	}
 
+	/** äußeres Element (Wischvergleich legt Bild B direkt darüber) */
+	get el() {
+		return this.wrap;
+	}
+
 	/** Ebenen an die Konfiguration angleichen (aus einem $effect aufrufen) */
 	sync() {
 		const want: { id: string; z: number; opacity: number; dx: number; dy: number }[] = [];
-		if (chartCfg.base !== 'none' && usable(chartCfg.base)) want.push({ id: chartCfg.base, z: 1, opacity: chartCfg.baseOpacity, dx: 0, dy: 0 });
+		const cfg = setOf(this.set);
+		if (cfg.base !== 'none' && usable(cfg.base)) want.push({ id: cfg.base, z: 1, opacity: chartCfg.baseOpacity, dx: 0, dy: 0 });
 		chartCfg.layers.forEach((l, i) => {
-			if (l.on && usable(l.id) && l.id !== chartCfg.base) want.push({ id: l.id, z: l.id === 'coast' ? 90 : 10 + i, opacity: l.opacity, dx: l.dx, dy: l.dy });
-			if (l.on && (l.mode === 'animated' || l.mode === 'both') && l.id.startsWith('wx:')) want.push({ id: 'flow:' + l.id, z: 10 + i, opacity: l.opacity, dx: 0, dy: 0 });
+			if (cfg.isOn(l) && usable(l.id) && l.id !== cfg.base) want.push({ id: l.id, z: zOf(l.id, i), opacity: l.opacity, dx: l.dx, dy: l.dy });
+			if (cfg.isOn(l) && (l.mode === 'animated' || l.mode === 'both') && l.id.startsWith('wx:')) want.push({ id: 'flow:' + l.id, z: zOf(l.id, i), opacity: l.opacity, dx: 0, dy: 0 });
 		});
-		if (chartCfg.seamarks) want.push({ id: 'seamark', z: 100, opacity: chartCfg.seamarkOpacity, dx: 0, dy: 0 });
+		if (cfg.seamarks) want.push({ id: 'seamark', z: Z_SEAMARK, opacity: chartCfg.seamarkOpacity, dx: 0, dy: 0 });
 
 		const keep = new Set<string>();
 		for (const w of want) {
 			const p = provider(w.id);
 			const wxl = w.id.startsWith('wx:');
 			const flow = w.id.startsWith('flow:');
-			if (!p && w.id !== 'coral' && w.id !== 'anch' && w.id !== 'coast' && !wxl && !flow) continue;
+			if (!p && w.id !== 'coral' && w.id !== 'anch' && w.id !== 'ancalarm' && w.id !== 'coast' && !wxl && !flow) continue;
 			const lc = wxl ? chartCfg.layers.find((l) => l.id === w.id) : undefined;
-			const sig = wxl ? `${w.id}:${lc?.mode ?? 'static'}:${!!lc?.isobars}:${lc?.fill ?? ''}` : flow || w.id === 'anch' || w.id === 'coast' ? w.id : w.id === 'coral' ? `coral:${chartCfg.rev}` : `${p!.mode}:${p!.directUrl ?? ''}:${JSON.stringify(p!.values)}:${chartCfg.rev}`;
+			const sig = wxl ? `${w.id}:${lc?.mode ?? 'static'}:${!!lc?.isobars}:${lc?.fill ?? ''}` : flow || w.id === 'anch' || w.id === 'ancalarm' || w.id === 'coast' ? w.id : w.id === 'coral' ? `coral:${chartCfg.rev}` : `${p!.mode}:${p!.directUrl ?? ''}:${JSON.stringify(p!.values)}:${chartCfg.rev}`;
 			let e = this.entries.get(w.id);
 			if (e && e.sig !== sig) {
 				this.map.removeLayer(e.layer);
@@ -94,13 +133,18 @@ export class ChartLayer {
 					? createWeatherLayer(w.id, { maxZoom: MAX_Z }, { symbols: lc?.mode !== 'animated', isobars: !!lc?.isobars, fill: lc?.fill })
 					: w.id === 'anch'
 						? (createAnchLayer({ maxZoom: MAX_Z }) as unknown as L.GridLayer)
+						: w.id === 'ancalarm'
+						? (createAnchorAlarmLayer({ maxZoom: MAX_Z }) as unknown as L.GridLayer)
 						: w.id === 'coast'
 						? (createCoastLayer({ maxZoom: MAX_Z }) as unknown as L.GridLayer)
 						: w.id === 'coral'
 						? createCoralLayer({ maxZoom: MAX_Z })
-						: L.tileLayer(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}`, {
+						: new (w.id.startsWith('u_') ? FallbackTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}`, {
 								maxZoom: MAX_Z,
 								maxNativeZoom: p!.maxNativeZoom,
+								// eigene Karten ohne Übersichtsstufen: bis 2 Stufen darunter verkleinert zeigen, weiter draußen nichts anfragen
+								...(p!.minNativeZoom != null ? { minNativeZoom: p!.minNativeZoom, minZoom: Math.max(0, p!.minNativeZoom - 2) } : {}),
+								...(w.id.startsWith('u_') && p!.bounds ? { bounds: L.latLngBounds([p!.bounds[1], p!.bounds[0]], [p!.bounds[3], p!.bounds[2]]) } : {}),
 								keepBuffer: 3,
 								crossOrigin: p!.mode === 'direct' ? 'anonymous' : undefined
 							});
@@ -130,6 +174,11 @@ export class ChartLayer {
 	/** Ankerplätze neu zeichnen (neue Zellen / eigene Plätze) */
 	refreshAnch() {
 		(this.entries.get('anch')?.layer as unknown as AnchLayer | undefined)?.refresh();
+	}
+
+	/** Ankeralarm-Kreis neu zeichnen (Anker gesetzt/verschoben/eingeholt, Alarm an/aus) */
+	refreshAncAlarm() {
+		(this.entries.get('ancalarm')?.layer as unknown as AncAlarmLayer | undefined)?.refresh();
 	}
 
 	/** Küstenlinie neu zeichnen (neue Zellen / Natural Earth geladen) */

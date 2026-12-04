@@ -5,6 +5,7 @@
 	import { wp, showTz } from '../watch/watch.svelte';
 	import { watchNow, zoned, dayOf } from '../../pi/chart-proxy/watch.mjs';
 	import Icon from './Icon.svelte';
+	import { boatName } from '../data/boat.svelte';
 
 	interface Entry { t: number; k: 'h' | 'e' | 'n'; lat: number | null; lon: number | null; cog: number | null; sog: number | null; hdg: number | null; tws: number | null; twd: number | null; aws: number | null; baro: number | null; depth: number | null; eng: number | null; txt?: string; by?: string }
 	const API = '/tiles/api/log';
@@ -90,11 +91,11 @@
 			.join('');
 		const w = window.open('', '_blank');
 		if (!w) return;
-		w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(t('Logbook'))} SUKI</title><style>
+		w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(t('Logbook'))} ${esc(boatName())}</title><style>
 body{font:11px system-ui,sans-serif;margin:12mm}h1{font-size:16px}table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid #ccc;padding:3px 5px;text-align:left;vertical-align:top}th{background:#eee}
 tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{font-weight:600}tr.e td:last-child{color:#a40}
-</style><h1>${esc(t('Logbook'))} SUKI · ${esc(day(rows[0]?.t ?? Date.now()))} – ${esc(day(rows.at(-1)?.t ?? Date.now()))} (${esc(tz)})</h1>
+</style><h1>${esc(t('Logbook'))} ${esc(boatName())} · ${esc(day(rows[0]?.t ?? Date.now()))} – ${esc(day(rows.at(-1)?.t ?? Date.now()))} (${esc(tz)})</h1>
 <table><tr><th>${esc(t('Time'))}</th><th>${esc(t('Position'))}</th><th>COG</th><th>SOG kn</th><th>${esc(t('Wind'))}</th><th>hPa</th><th>${esc(t('Depth'))} m</th><th>${esc(t('Engine h'))}</th><th>${esc(t('Entry'))}</th></tr>${body}</table>`);
 		w.document.close();
 		w.focus();

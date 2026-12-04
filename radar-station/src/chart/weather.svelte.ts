@@ -2,7 +2,7 @@
 // Ebenen-IDs in chartCfg.layers: 'wx:<modell>' – damit gelten Deckkraft, Reihenfolge und Presets wie für Satellitenbilder.
 import { chartCfg } from './layers.svelte';
 import { settings } from '../lib/settings.svelte';
-import { prepare, tEnd, type WxField, type WxModel } from './wxField';
+import { prepare, tEnd, sample, timeIndex, type WxField, type WxModel } from './wxField';
 import type { LatLon } from '../lib/geo';
 import { isDe, t } from '../lib/i18n.svelte';
 
@@ -68,6 +68,17 @@ export function wxErrorText(id: string, short = false) {
 /** geladene Felder (bewusst nicht reaktiv: groß) */
 export const fields = new Map<string, WxField>();
 const req = new Map<string, { lat: number; lon: number; r: number; at: number }>();
+
+/** Wind aus den schon geladenen Feldern (aktive Ebenen zuerst, feinstes Modell zuerst) – keine zusätzlichen Abrufe */
+export function windAt(p: LatLon, t: number): { tws: number; twd: number; model: string } | null {
+	const act = new Set(activeWx().map((l) => wxId(l.id)));
+	const fs = [...fields.entries()].filter(([, f]) => f.kind === 'wind' && f.u).sort(([a, fa], [b, fb]) => +act.has(b) - +act.has(a) || Math.abs(fa.dlat) - Math.abs(fb.dlat));
+	for (const [id, f] of fs) {
+		const s = sample(f, timeIndex(f, t), p.lat, p.lon);
+		if (s) return { tws: s.s, twd: s.dir, model: id };
+	}
+	return null;
+}
 
 export const wxModel = (id: string) => wx.models.find((m) => m.id === wxId(id));
 /** Kurzbeschreibung in der UI-Sprache */
