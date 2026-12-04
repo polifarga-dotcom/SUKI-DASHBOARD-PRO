@@ -159,8 +159,16 @@ LAST_SLOT=$(cat "$STATE_DIR/last-slot" 2>/dev/null || echo B)
 if [ "$LAST_SLOT" = A ]; then SLOT=B; else SLOT=A; fi
 IMG="$MNT/${HOST_TAG}-${SLOT}.img"
 
+# Zusätzlich ausgeschlossene Ordner (EXCLUDE_DIRS in $CONF, Leerzeichen-getrennt, absolute Pfade).
+# Gedacht für große, anders gesicherte Daten – z. B. Seekarten, die per chart-sync auf dem Partner liegen.
+IB_EXCL=(); DU_EXCL=()
+for d in ${EXCLUDE_DIRS:-}; do
+    case "$d" in /?*) IB_EXCL+=(-o "--exclude=$d"); DU_EXCL+=("--exclude=$d") ;; *) log "WARNUNG: EXCLUDE_DIRS-Eintrag '$d' ist kein absoluter Pfad – ignoriert." ;; esac
+done
+[ ${#DU_EXCL[@]} -gt 0 ] && log "Ausgeschlossen: ${EXCLUDE_DIRS}"
+
 # Belegter Platz, den image-backup kopiert (gleiche Ausschlüsse wie image-backup), in MB
-data_mb() { du -xsm --exclude=/mnt --exclude=/tmp --exclude=/var/swap --exclude=/media --exclude=/proc --exclude=/sys --exclude=/run --exclude=/dev / 2>/dev/null | cut -f1; }
+data_mb() { du -xsm --exclude=/mnt --exclude=/tmp --exclude=/var/swap --exclude=/media --exclude=/proc --exclude=/sys --exclude=/run --exclude=/dev "${DU_EXCL[@]}" / 2>/dev/null | cut -f1; }
 # Größe der Root-Partition (Nr. 2) im Image, in MB
 img_root_mb() { local v; v=$(sfdisk -J "$1" 2>/dev/null | python3 -c 'import json,sys; p=json.load(sys.stdin)["partitiontable"]["partitions"]; print(p[1]["size"]*512//1048576)' 2>/dev/null); echo "${v:-0}"; }
 
@@ -177,9 +185,11 @@ if [ -f "$IMG" ]; then
 fi
 
 if [ ! -f "$IMG" ]; then
-    USED_MB=$(df --output=used -BM / | tail -1 | tr -dc '0-9')
+    # Größe aus den tatsächlich gesicherten Daten (ohne EXCLUDE_DIRS), nicht aus df – sonst wäre das Image so groß wie mit Karten
+    USED_MB=$(data_mb)
+    INIT_MB=$(( USED_MB + USED_MB / 10 + 1024 ))
     FREE_MB=$(df --output=avail -BM "$MNT" | tail -1 | tr -dc '0-9')
-    NEED_MB=$(( USED_MB + EXTRA_MB + 1024 ))
+    NEED_MB=$(( INIT_MB + EXTRA_MB + 1024 ))
     if [ "$FREE_MB" -lt "$NEED_MB" ]; then
         log "FEHLER: Zu wenig Platz auf Partner-SSD ($FREE_MB MB frei, ~$NEED_MB MB nötig)."
         exit 1
@@ -200,10 +210,10 @@ done
 START=$(date +%s)
 if [ -f "$IMG" ]; then
     log "Aktualisiere $(basename "$IMG") ..."
-    image-backup "$IMG"
+    image-backup "${IB_EXCL[@]}" "$IMG"
 else
-    log "Erstelle neues Image $(basename "$IMG") ..."
-    image-backup --initial "$IMG,,$EXTRA_MB"
+    log "Erstelle neues Image $(basename "$IMG") (${INIT_MB} MB + ${EXTRA_MB} MB Reserve) ..."
+    image-backup "${IB_EXCL[@]}" --initial "$IMG,$INIT_MB,$EXTRA_MB"
 fi
 RC=$?
 
