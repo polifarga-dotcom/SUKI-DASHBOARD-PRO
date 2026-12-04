@@ -57,7 +57,7 @@ Installiert unter `/usr/local/sbin/pi-backup.sh`; diese Datei ist die Referenz.
 - Vor dem Aktualisieren wird geprüft, ob die Root-Partition im Image noch für die Daten (+1 GB) reicht.
   Sonst wird das Image neu angelegt (`image-backup` vergrößert Images nicht und bricht mit „No space left“ ab).
   Reserve beim Neuanlegen: `EXTRA_MB` (seit 2026-12-01: 8000).
-- Karten werden nicht gesichert: `EXCLUDE_DIRS` in `/etc/pi-backup.conf` (.100: `/home/admin/chart-proxy-data/charts`, 70 GB; .98: `/home/pi/Documents/charts/SUKI`, 70 GB).
+- Karten: .100 sichert seit 2026-12-04 **mit** Karten (Image ≈ 93 GB je Slot, GOAT-SSD 457 GB, einfachere Wiederherstellung). .98 schließt `/home/pi/Documents/charts/SUKI` (70 GB) per `EXCLUDE_DIRS` in `/etc/pi-backup.conf` aus (.100 hat nur 234 GB).
 - Bei jedem Ende werden hängengebliebene Image-Mounts (`/tmp/img-backup-mnt`) und Loop-Geräte gelöst
   und die NFS-Freigabe ausgehängt.
 - Log: `/var/log/pi-backup.log` bzw. `journalctl -u pi-backup`.
