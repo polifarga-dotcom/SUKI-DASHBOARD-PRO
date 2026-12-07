@@ -13,7 +13,8 @@ const DEF = {
     sosPob: 2, sosDesc: 'sailing trimaran, 14 metres',
     bwSwap: false, bwWarnPct: 75, bwHighPct: 90, fuelWarnPct: 20, fuelLowPct: 10,
     dayInstance: 'auto', dayAlarmOn: true, dayWarnPct: 30, dayLowPct: 15, dayHystPct: 3,
-    gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5,
+    gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5, gpsJumpM: 300, gpsMinSats: 4,
+    piWarnOn: true, piTempC: 75, piMemPct: 90, piDiskPct: 90, piLoadPerCpu: 1.5, aisTxWarnOn: true, aisTxSilentWarn: true, aisTxVswrWarn: true, aisTxStaleMin: 10, aisTxTrendOn: true, aisTxTrendPct: 50,
     rigAlarmOn: true, rigWarnT: 3.2, rigAlarmT: 4.2, rigHystT: 0.1, rigScaleT: 5,
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
     engMaxRpm: 3000, engRedRpm: 2500, engGreenFrom: 1800, engGreenTo: 2200, fuelInstance: 'auto', fuelUseSensor: true,
@@ -236,9 +237,9 @@ const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop:
                 const d = haversine(last.lat, last.lon, pos.value.latitude, pos.value.longitude);
                 const sogL = leaf(skN.data.speedOverGround);
                 const sogKn = sogL && isNum(sogL.value) ? sogL.value * 1.943844 : 0;
-                // mehr als 300 m und schneller als 2 × SOG + 15 kn → Sprung (kein Segelboot fährt so)
+                // mehr als gpsJumpM und schneller als 2 × SOG + 15 kn → Sprung (kein Segelboot fährt so)
                 const maxM = ((2 * sogKn + 15) / 1.943844) * ((t - last.t) / 1000);
-                if (d > 300 && d > maxM) context.set('gpsJump', { at: now, m: Math.round(d) });
+                if (d > cfg.gpsJumpM && d > maxM) context.set('gpsJump', { at: now, m: Math.round(d) });
             }
             context.set('gpsLast', { lat: pos.value.latitude, lon: pos.value.longitude, t: t });
         }
@@ -247,7 +248,7 @@ const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop:
     // ZG100 meldet zeitweise 0 Satelliten bei gültigem Fix und gutem HDOP: Fehlwert, nicht werten
     if (gps.sats === 0 && gps.hdop != null && gps.hdop <= cfg.gpsHdopMax) gps.sats = null;
     // schlechte Genauigkeit erst melden, wenn sie 30 s anhält (einzelne Ausreißer ignorieren)
-    const poor = (gps.hdop != null && gps.hdop > cfg.gpsHdopMax) || (gps.sats != null && gps.sats < 4);
+    const poor = (gps.hdop != null && gps.hdop > cfg.gpsHdopMax) || (gps.sats != null && gps.sats < cfg.gpsMinSats);
     const poorSince = poor ? (context.get('gpsPoorSince') || now) : 0;
     context.set('gpsPoorSince', poorSince);
     const poorFor = poor ? now - poorSince : 0;
@@ -940,6 +941,8 @@ const isAcked = (k) => (kU[k] != null ? now < kU[k] : now < ack.until && ack.key
 const LEE_TXT = 'Lee shore at anchor - strong wind onto nearby coast';
 const ANCHOR_CIRC_TXT = 'Anchor circle reaches close to shore';
 const STARLINK_TXT = 'Starlink Ocean Mode still on? Switch back in Starlink app';   // gleich wie im chart-proxy (Quittung)
+// SignalK-Pi (dieser Rechner): Vitalwerte misst der chart-proxy jede Minute; Text ohne Messwerte → quittierbar, bis sich die Ursache ändert
+let PI_TXT = null;
 const cwc = flow.get('coastw');
 const cwd = cwc && now - cwc.t < 60000 ? cwc.data : null;
 if (cwd) {
@@ -954,6 +957,38 @@ if (cwd) {
     // Frischwasser läuft aus (offener Hahn / Schlauch), erkannt von der Anomalie-Erkennung im chart-proxy
     const wf = cwd.waterFlow;
     if (wf) alarms.push({ key: 'water', text: `FRESH WATER RUNNING OUT ${wf.lpm} l/min - tank empty in ${wf.min} min. Check taps!` });
+    const pv = cwd.vitals;
+    if (cfg.piWarnOn && pv) {
+        const th = pv.throttled || 0, iss = [];
+        if (th & 0x1) iss.push('undervoltage');
+        if (th & 0x6) iss.push('throttled');
+        if (th & 0x8 || (pv.tempC != null && pv.tempC >= cfg.piTempC)) iss.push('hot');
+        if (pv.memPct != null && pv.memPct >= cfg.piMemPct) iss.push('memory full');
+        if (pv.diskPct != null && pv.diskPct >= cfg.piDiskPct) iss.push('disk full');
+        if (pv.cpus && pv.load5 != null && pv.load5 > pv.cpus * cfg.piLoadPerCpu) iss.push('overloaded');
+        if (iss.length) warns.push(PI_TXT = 'SignalK Pi: ' + iss.join(', '));
+    }
+}
+
+// Eigener AIS-Sender (Cortex TransponderStatus über cortex-bridge), unabhängig von der AIS-Alarmquelle.
+// Text ohne Messwerte → quittierbar, bis sich die Ursache ändert
+let AISTX_TXT = null;
+const xpOk = cxRaw && now - cxRaw.t < 30000 && cxRaw.data && cxRaw.data.ok;
+const xp = xpOk ? cxRaw.data.xpdr : null;
+const aistx = { on: !!cfg.aisTxWarnOn, data: xp || null, iss: [] };
+if (cfg.aisTxWarnOn) {
+    const iss = aistx.iss;
+    if (!xp) iss.push('no status from Cortex');
+    else {
+        if (!xp.silentOff) { if (cfg.aisTxSilentWarn) iss.push('silent mode on'); }
+        else if (!xp.reportSent || (xp.txAge != null && xp.txAge >= cfg.aisTxStaleMin * 60)) iss.push('not transmitting');
+        if (cfg.aisTxVswrWarn && !xp.vswrOk) iss.push('antenna fault (VSWR)');
+        else if (cfg.aisTxTrendOn && xp.trend && xp.trend.pct != null && xp.trend.pct >= cfg.aisTxTrendPct) iss.push('antenna worse than usual');
+        if (!xp.gpsFix) iss.push('no GPS fix');
+        if (!xp.integrity) iss.push('self test failed');
+        if (!xp.mmsiOk) iss.push('no MMSI');
+    }
+    if (iss.length) warns.push(AISTX_TXT = 'AIS transmitter: ' + iss.join(', '));
 }
 
 const blink = alarms.some((a) => !isAcked(a.key));
@@ -977,7 +1012,7 @@ const mode = ['day', 'dusk', 'night'].indexOf(cfg.mode) >= 0 ? cfg.mode : 'dusk'
 
 // Quittierbare Warnungen (z. B. Tagestank-Elektronik ausgeschaltet): nach dem Quittieren bleibt die Warnung weg,
 // bis ihre Ursache verschwindet — erst dann gilt sie bei erneutem Auftreten wieder.
-const WARN_ACKABLE = ['No day tank data', LEE_TXT, ANCHOR_CIRC_TXT, STARLINK_TXT];
+const WARN_ACKABLE = ['No day tank data', LEE_TXT, ANCHOR_CIRC_TXT, STARLINK_TXT, PI_TXT, AISTX_TXT];
 const wAck = (flow.get('warn_ack') || []).filter((w) => warns.indexOf(w) >= 0);
 flow.set('warn_ack', wAck);
 const warnsShown = warns.filter((w) => wAck.indexOf(w) < 0);
@@ -1009,6 +1044,7 @@ const state = {
     tanks: tanksScreen,
     sos: sos,
     ais: ais,
+    aistx: aistx,
     sail: sail,
     water: water,
     wind: wind,

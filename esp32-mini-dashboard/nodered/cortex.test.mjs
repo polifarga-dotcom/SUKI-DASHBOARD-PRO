@@ -59,3 +59,25 @@ test('Fresh water running out → board-wide alarm, ack key water', () => {
 	assert.ok(s.alarmKeys.includes('water'));
 	assert.match(s.msg, /FRESH WATER RUNNING OUT 5\.2 l\/min - tank empty in 80 min/);
 });
+
+const xp = (o) => ({ t: Date.now(), data: { ok: true, targets: [], xpdr: { mmsiOk: true, silentOff: true, startup: true, gpsFix: true, reportSent: true, integrity: true, vswrOk: true, vswr: 176, txAge: 30, ch: [], ...o } } });
+test('AIS transmitter warning: silent mode, not transmitting, VSWR; switchable and ackable', () => {
+	assert.equal(run({ cfg: {}, cortex: xp({}) }).aistx.iss.length, 0);
+	let s = run({ cfg: {}, cortex: xp({ silentOff: false, vswrOk: false }) });
+	assert.deepEqual(s.aistx.iss, ['silent mode on', 'antenna fault (VSWR)']);
+	assert.ok(s.warnKeys.includes('AIS transmitter: silent mode on, antenna fault (VSWR)'));
+	assert.deepEqual(run({ cfg: {}, cortex: xp({ txAge: 700 }) }).aistx.iss, ['not transmitting']);
+	assert.deepEqual(run({ cfg: { aisTxStaleMin: 15 }, cortex: xp({ txAge: 700 }) }).aistx.iss, []);
+	assert.deepEqual(run({ cfg: { aisTxSilentWarn: false }, cortex: xp({ silentOff: false }) }).aistx.iss, []);
+	assert.deepEqual(run({ cfg: {}, cortex: undefined }).aistx.iss, ['no status from Cortex']);
+	assert.deepEqual(run({ cfg: { aisTxWarnOn: false }, cortex: xp({ silentOff: false }) }).aistx.iss, []);
+});
+
+test('AIS antenna early warning after learning, threshold configurable', () => {
+	const tr = (pct, learn = 1) => ({ learn, base: 100, now: 100 + (pct ?? 0), pct });
+	assert.deepEqual(run({ cfg: {}, cortex: xp({ trend: tr(60) }) }).aistx.iss, ['antenna worse than usual']);
+	assert.deepEqual(run({ cfg: {}, cortex: xp({ trend: tr(40) }) }).aistx.iss, []);
+	assert.deepEqual(run({ cfg: { aisTxTrendPct: 80 }, cortex: xp({ trend: tr(60) }) }).aistx.iss, []);
+	assert.deepEqual(run({ cfg: {}, cortex: xp({ trend: tr(null, 0.4) }) }).aistx.iss, []);
+	assert.deepEqual(run({ cfg: { aisTxTrendOn: false }, cortex: xp({ trend: tr(200) }) }).aistx.iss, []);
+});

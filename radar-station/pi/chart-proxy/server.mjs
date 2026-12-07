@@ -20,7 +20,10 @@ import { cleanPlotter, listDirs, sendGpx, gpxName } from './plotter.mjs';
 import { pwStore } from './pwstore.mjs';
 import { logStore, snapshot, events, voyage, hourDue } from './logbook.mjs';
 import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName, mapName, AUTO_NAME } from './anchorlog.mjs';
-import { starlinkStep, starlinkAck, OFF_NM, BACK_NM } from './land.mjs';
+import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
+import { VITALS_CMD, parseVitals } from './vitals.mjs';
+import { cleanPrefs, DEV_ID, MAX_DEVICES } from './devprefs.mjs';
+import { FUSION, fusionCmd, fusionState } from './fusion.mjs';
 import { fetchHistory, accumulate, liveStatus } from './starlink.mjs';
 import { coastCells, gebco, depthTile, coastTile } from './coastdata.mjs';
 import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
@@ -64,6 +67,22 @@ async function writeJson(file, obj, mode = 0o644) {
 	await fs.writeFile(tmp, JSON.stringify(obj), { mode });
 	await fs.rename(tmp, p);
 }
+// ── SignalK-Schreibrecht (nur für das Fusion-Radio) ─────────────────────────
+const SK_ROOT = SK_SELF.replace(/\/signalk\/v1.*$/, '');
+let skPoll = 0;
+/** Zustand der Geräte-Freigabe: none | pending | ok | denied; bei pending höchstens alle 5 s bei SignalK nachfragen */
+async function skAuth() {
+	const a = await readJson('sk-token.json', { state: 'none' });
+	if (a.state !== 'pending' || Date.now() - skPoll < 5000) return a;
+	skPoll = Date.now();
+	const j = await fetch(`${SK_ROOT}${a.href}`).then((r) => r.json()).catch(() => null);
+	if (j?.state !== 'COMPLETED') return a;
+	const ok = j.accessRequest?.permission === 'APPROVED' && j.accessRequest?.token;
+	const next = ok ? { state: 'ok', token: j.accessRequest.token, at: Date.now() } : { state: 'denied', at: Date.now() };
+	await writeJson('sk-token.json', next, 0o600);
+	return next;
+}
+
 /** Lesen → ändern → schreiben einer JSON-Datei nacheinander (App-PUT und PredictWind-Import teilen sich routes.json) */
 const locks = new Map();
 function locked(file, fn) {
@@ -95,6 +114,28 @@ function powerOffPi(pi) {
 		})
 	);
 }
+
+// Vitalwerte: dieser Pi jede Minute lokal (App-Warnung), die anderen alle 5 min per eigenem Schlüssel (dort nur VITALS_CMD erlaubt)
+const VITALS_KEY = path.join(process.env.HOME ?? '/home/admin', '.ssh/vitals_pi');
+const vitals = { self: null, pis: {} }; // pis: host → { t, v } bzw. { t, err }
+const runVitals = (cmd, args) =>
+	new Promise((resolve) => execFile(cmd, args, { timeout: 15000 }, (err, out, e) => resolve(err && !String(out).trim() ? { err: String(e || err.message).trim().split('\n').pop().slice(0, 200) } : { v: parseVitals(out) })));
+async function vitalsSelf() {
+	vitals.self = { t: Date.now(), ...(await runVitals('sh', ['-c', VITALS_CMD])) };
+}
+async function vitalsTick() {
+	const t = Date.now();
+	const hasKey = await fs.access(VITALS_KEY).then(() => true, () => false);
+	await Promise.all(boat.pis.map(async (p) => {
+		if (!hasKey) return (vitals.pis[p.host] = { t, err: 'no key' });
+		if (!(await reachable(p.host, 22))) return (vitals.pis[p.host] = { t, err: 'offline' });
+		vitals.pis[p.host] = { t, ...(await runVitals('ssh', ['-i', VITALS_KEY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', `${p.user}@${p.host}`])) };
+	}));
+}
+vitalsSelf().catch((e) => console.error('vitals:', e.message));
+setInterval(() => vitalsSelf().catch((e) => console.error('vitals:', e.message)), 60e3);
+vitalsTick().catch((e) => console.error('vitals:', e.message));
+setInterval(() => vitalsTick().catch((e) => console.error('vitals:', e.message)), 5 * 60e3);
 
 let keys = await readJson('keys.json', {});
 let config = await readJson('config.json', {});
@@ -453,7 +494,7 @@ async function rescanCharts() {
 	userProv = [
 		...charts.providers(),
 		...(cm93
-			? [{ id: 'cm93', name: 'CM93 vector charts', kind: 'overlay', type: 'cm93', mode: 'local', maxNativeZoom: 18, prefetch: false, resolution: 'Z…G 1:20M–1:7500', attribution: 'CM93 (C-MAP)', info: `Rendered on the Pi from charts/${dir}: depth areas, contours, soundings, coastline, buoys, lights and dangers. Scale follows the zoom like in OpenCPN. Old data (2015) – not for navigation.` }]
+			? [{ id: 'cm93', name: 'CM93 vector charts', kind: 'overlay', type: 'cm93', v: 2, mode: 'local', maxNativeZoom: 18, prefetch: false, resolution: 'Z…G 1:20M–1:7500', attribution: 'CM93 (C-MAP)', info: `Rendered on the Pi from charts/${dir}: depth areas, contours, soundings, coastline, buoys, lights and dangers. Scale follows the zoom like in OpenCPN. Old data (2015) – not for navigation.` }]
 			: [])
 	];
 	return tree;
@@ -498,9 +539,10 @@ function coastUpdate() {
 const slst = await readJson('starlink.json', {});
 async function starlinkCheck() {
 	if (!coastSeg || !lastFix || Date.now() - lastFix.t > 120e3) return;
-	const ev = starlinkStep(slst, nearestCoast(coastSeg, lastFix), Date.now());
-	if (ev === 'offshore') await logEntry('e', `Starlink: more than ${OFF_NM} nm from land – Ocean Mode may be needed`).catch(() => {});
-	if (ev === 'back') await logEntry('e', `Starlink: back within ${BACK_NM} nm of land – switch Ocean Mode off`).catch(() => {});
+	const c = cleanStarlink(slst.cfg);
+	const ev = starlinkStep(slst, nearestCoast(coastSeg, lastFix), Date.now(), c);
+	if (ev === 'offshore') await logEntry('e', `Starlink: more than ${c.offNm} nm from land – Ocean Mode may be needed`).catch(() => {});
+	if (ev === 'back') await logEntry('e', `Starlink: back within ${c.backNm} nm of land – switch Ocean Mode off`).catch(() => {});
 	await writeJson('starlink.json', slst).catch(() => {});
 }
 setInterval(starlinkCheck, 5 * 60e3);
@@ -581,7 +623,7 @@ async function coastTick() {
 		: {};
 	// kürzester Abstand Boot → Küstenlinie (m, bis 10 km), z. B. für die Anker-Karte
 	const shoreM = coastSeg && sn.lat != null && sn.lon != null ? nearestCoast(coastSeg, sn, 10000) : Infinity;
-	cw = { t, ...r, shore: Number.isFinite(shoreM) ? Math.round(shoreM) : null, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT }, waterFlow };
+	cw = { t, ...r, shore: Number.isFinite(shoreM) ? Math.round(shoreM) : null, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT }, waterFlow, vitals: vitals.self?.v && t - vitals.self.t < 10 * 60e3 ? vitals.self.v : null };
 	// Logbuch: Küstenalarm einmal je Annäherung
 	const lv = cw.corridor?.level ?? 'ok';
 	if (lv === 'alarm' && cwLevelPrev !== 'alarm') await logEntry('e', `Coast alarm: ${cw.corridor.kind === 'shallow' ? 'shallow water' : 'land'} ahead in ${Math.round(cw.corridor.min)} min`).catch(() => {});
@@ -1110,6 +1152,18 @@ const server = http.createServer(async (req, res) => {
 			}
 		}
 		// Sicherung der Geräte-Einstellungen (Anzeige, Alarme, Kartenauswahl) unter einem Gerätenamen
+		// Einstellungen je Gerät (Karten-Boxen): GET/PUT /devprefs/<geräte-id>
+		if (what === 'devprefs') {
+			if (!DEV_ID.test(a1 ?? '')) return json(res, 400, { error: 'invalid device id' });
+			const all = await readJson('devprefs.json', {});
+			if (req.method === 'GET') return json(res, 200, all[a1] ? cleanPrefs(all[a1]) : null);
+			if (req.method === 'PUT') {
+				if (!all[a1] && Object.keys(all).length >= MAX_DEVICES) return json(res, 400, { error: 'too many devices' });
+				all[a1] = { ...cleanPrefs(JSON.parse(String(await body(req, 2e4)))), at: Date.now() };
+				await writeJson('devprefs.json', all);
+				return json(res, 200, { ok: true });
+			}
+		}
 		if (what === 'devbackup') {
 			const all = await readJson('devbackup.json', {});
 			const dn = a1 == null ? null : decodeURIComponent(a1);
@@ -1355,7 +1409,12 @@ const server = http.createServer(async (req, res) => {
 				const d = nearestCoast(coastSeg, { lat, lon });
 				return json(res, 200, { nm: Number.isFinite(d) ? Math.round((d / 1852) * 100) / 100 : null, source: coastSeg.source });
 			}
-			if (req.method === 'GET') return json(res, 200, { ...slst, landData: !!coastSeg, offNm: OFF_NM, backNm: BACK_NM });
+			if (req.method === 'GET') return json(res, 200, { ...slst, landData: !!coastSeg, ...cleanStarlink(slst.cfg) });
+			if (req.method === 'PUT' && a1 === 'cfg') {
+				slst.cfg = cleanStarlink(JSON.parse(String(await body(req, 1e3))));
+				await writeJson('starlink.json', slst);
+				return json(res, 200, slst.cfg);
+			}
 			if (req.method === 'POST' && a1 === 'ack') {
 				await starlinkAckNow();
 				return json(res, 200, slst);
@@ -1479,6 +1538,41 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		// AIS-Weiterleitung an MarineTraffic & Co.: off | own | all – das SignalK-Plugin suki-ais-own liest aisfwd.json alle 30 s
+		// Fusion-Radio: lesen ohne Anmeldung, Befehle per SignalK-PUT mit eigenem Geräte-Token (Freigabe im SignalK-Admin)
+		if (what === 'fusion') {
+			if (a1 === 'auth' && req.method === 'POST') {
+				const a = await skAuth();
+				if (a.state === 'ok' || a.state === 'pending') return json(res, 200, { auth: a.state });
+				const r = await fetch(`${SK_ROOT}/signalk/v1/access/requests`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ clientId: crypto.randomUUID(), description: 'SUKI app – Fusion radio', permissions: 'readwrite' })
+				}).catch(() => null);
+				const j = r ? await r.json().catch(() => null) : null;
+				if (!j?.href) return json(res, 502, { error: 'SignalK did not accept the access request' });
+				await writeJson('sk-token.json', { state: 'pending', href: j.href, at: Date.now() }, 0o600);
+				return json(res, 200, { auth: 'pending' });
+			}
+			if (!a1 && req.method === 'GET') {
+				const r = await fetch(`${SK_SELF}/${FUSION.replace(/\./g, '/')}`, { cache: 'no-store' }).catch(() => null);
+				const tree = r?.ok ? await r.json().catch(() => null) : null;
+				return json(res, 200, { auth: (await skAuth()).state, radio: fusionState(tree) });
+			}
+			if (!a1 && req.method === 'POST') {
+				const c = fusionCmd(JSON.parse(String(await body(req, 1e3)) || 'null'));
+				if (!c) return json(res, 400, { error: 'unknown command' });
+				const a = await skAuth();
+				if (a.state !== 'ok') return json(res, 403, { error: 'not authorized in SignalK', auth: a.state });
+				const r = await fetch(`${SK_SELF}/${c.path.replace(/\./g, '/')}`, {
+					method: 'PUT',
+					headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.token}` },
+					body: JSON.stringify({ value: c.value })
+				}).catch(() => null);
+				if (r?.status === 401 || r?.status === 403) await writeJson('sk-token.json', { state: 'none', at: Date.now() }, 0o600); // Freigabe widerrufen
+				return json(res, r?.ok ? 200 : 502, { ok: !!r?.ok, status: r?.status ?? 0 });
+			}
+		}
+
 		if (what === 'aisfwd') {
 			if (req.method === 'GET') return json(res, 200, { mode: 'all', ...(await readJson('aisfwd.json', {})) });
 			if (req.method === 'PUT') {
@@ -1516,10 +1610,11 @@ const server = http.createServer(async (req, res) => {
 
 		// Herunterfahren (Einstellungen → System): OpenCPN-Pi per SSH-Schlüssel, der dort nur „poweroff“ darf; dieser Pi per sudo
 		// Herunterfahren: dieser Pi (signalk), weitere Rechner aus dem Bootsprofil (pi/<i>), alle (all)
+		if (what === 'vitals' && req.method === 'GET') return json(res, 200, { self: vitals.self });
 		if (what === 'power') {
 			if (req.method === 'GET') {
-				const pis = await Promise.all(boat.pis.map(async (p, i) => ({ i, name: p.name, host: p.host, up: await reachable(p.host, 22) })));
-				return json(res, 200, { pis, keyReady: await fs.access(OPENCPN_KEY).then(() => true, () => false) });
+				const pis = await Promise.all(boat.pis.map(async (p, i) => ({ i, name: p.name, host: p.host, up: await reachable(p.host, 22), vitals: vitals.pis[p.host] ?? null })));
+				return json(res, 200, { pis, self: vitals.self, keyReady: await fs.access(OPENCPN_KEY).then(() => true, () => false) });
 			}
 			if (req.method === 'POST') {
 				const idx = a1 === 'pi' ? Number(a2) : null;

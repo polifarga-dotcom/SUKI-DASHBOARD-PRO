@@ -3,9 +3,11 @@
 import { own, inst } from '../data/signalk.svelte';
 import { nr } from '../data/nodered.svelte';
 import { navNow } from '../chart/nav.svelte';
+import { destCalc, timeTo } from './nav';
+import { tools } from '../radar/tools.svelte';
 import { settings } from './settings.svelte';
 import { D2R, KN, NM, dec, norm2pi, normPi, fmtLat, fmtLon, fmtDist } from './geo';
-import { t } from './i18n.svelte';
+import { t, isDe } from './i18n.svelte';
 
 const FRESH = 10000;
 
@@ -85,7 +87,7 @@ export interface Box {
 	label: string; // Kurzbezeichnung (bleibt in beiden Sprachen gleich, z. B. AWS)
 	name: string; // ausgeschrieben, übersetzbar
 	value: (w: Wind) => string;
-	unit: string;
+	unit: string | (() => string); // Funktion: wechselnder Zusatz (ETA-Wochentag)
 	calc?: (w: Wind) => boolean;
 	/** Farbe der Box: 'warn' | 'alarm' */
 	level?: () => string | false | undefined;
@@ -135,13 +137,25 @@ export const BOXES: Box[] = [
 		value: () => { const x = navNow()?.c.xte; return x == null ? '—' : `${fmtDist(Math.abs(x))} ${x > 0 ? 'S' : 'P'}`; },
 		level: () => { const x = navNow()?.c.xte; return x != null && Math.abs(x) > settings.navXte && 'warn'; }
 	},
+	{ id: 'ttw', label: 'TTG', name: 'Time to waypoint (at VMG)', unit: '', value: () => { const n = navNow(); return hm(n ? timeTo(n.c.dtw, n.c.vmg) : null); } },
+	// Ziel = Ende der aktiven Route, sonst der Zielmarker aus dem Instrumente-Tab
+	{ id: 'dtd', label: 'DTD', name: 'Distance to destination', value: () => { const d = dest(); return d ? fmtDist(d.dist) : '—'; }, unit: '' },
+	{ id: 'ttd', label: 'TTD', name: 'Time to destination (at VMG)', value: () => { const d = dest(); return hm(d ? timeTo(d.dist, d.vmg) : null); }, unit: '' },
+	// Uhrzeit groß, ab morgen der Wochentag klein dahinter (sonst zu breit für die Box)
 	{
-		id: 'ttw', label: 'TTG', name: 'Time to waypoint (at VMG)', unit: '',
-		value: () => { const n = navNow(); if (!n || n.c.vmg == null || n.c.vmg < 0.15) return '—'; const m = Math.round(n.c.dtw / n.c.vmg / 60); return m > 99 * 60 ? '—' : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }
+		id: 'eta', label: 'ETA', name: 'Arrival at destination (at VMG)',
+		value: () => { const at = etaAt(); return at ? at.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' }) : '—'; },
+		unit: () => { const at = etaAt(); return at && at.toDateString() !== new Date().toDateString() ? at.toLocaleDateString(loc(), { weekday: 'short' }) : ''; }
 	},
 	{ id: 'trip', label: 'TRIP', name: 'Trip log', value: () => nmVal(raw('navigation.trip.log')), unit: 'nm' },
 	{ id: 'log', label: 'LOG', name: 'Total log', value: () => nmVal(raw('navigation.log'), 0), unit: 'nm' }
 ];
+
+const dest = () => destCalc(own.pos, own.cog, own.sog, navNow()?.c ?? null, tools.markers.find((m) => m.id === settings.destId)?.pos ?? null);
+const loc = () => (isDe() ? 'de-DE' : 'en-GB');
+const etaAt = () => { const d = dest(), s = d ? timeTo(d.dist, d.vmg) : null; return s == null ? null : new Date(Date.now() + s * 1000); };
+/** Sekunden → h:mm */
+const hm = (s: number | null) => { if (s == null) return '—'; const m = Math.round(s / 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 
 /** Rigg-Last kommt über Node-RED (Cyclops → SignalK → Grenzwerte), nur frisch anzeigen */
 const rigOn = () => nr.ok && Date.now() - nr.t < FRESH;

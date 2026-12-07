@@ -139,7 +139,7 @@ export class ChartLayer {
 						? (createCoastLayer({ maxZoom: MAX_Z }) as unknown as L.GridLayer)
 						: w.id === 'coral'
 						? createCoralLayer({ maxZoom: MAX_Z })
-						: new (w.id.startsWith('u_') ? FallbackTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}`, {
+						: new (w.id.startsWith('u_') ? FallbackTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}${p!.v ? '&v=' + p!.v : ''}`, {
 								maxZoom: MAX_Z,
 								maxNativeZoom: p!.maxNativeZoom,
 								// eigene Karten ohne Übersichtsstufen: bis 2 Stufen darunter verkleinert zeigen, weiter draußen nichts anfragen

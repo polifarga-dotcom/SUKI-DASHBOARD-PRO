@@ -1,9 +1,14 @@
 // Starlink-Erinnerung vom Pi (/tiles/api/starlink): warn = nach Offshore-Fahrt wieder < 6 sm vom Land
-export const starlink = $state({ warn: 0, offshore: 0, distNm: null as number | null });
+export const starlink = $state({ warn: 0, offshore: 0, distNm: null as number | null, offNm: 12, backNm: 6 });
 
 async function load() {
 	const j = await fetch('/tiles/api/starlink', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-	if (j) Object.assign(starlink, { warn: j.warn ?? 0, offshore: j.offshore ?? 0, distNm: j.distNm ?? null });
+	if (j) Object.assign(starlink, { warn: j.warn ?? 0, offshore: j.offshore ?? 0, distNm: j.distNm ?? null, offNm: j.offNm ?? 12, backNm: j.backNm ?? 6 });
+}
+/** Abstände der Ocean-Mode-Erinnerung auf dem Pi speichern (gilt für alle Geräte) */
+export async function setStarlinkCfg(c: { offNm: number; backNm: number }) {
+	const r = await fetch('/tiles/api/starlink/cfg', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }).catch(() => null);
+	if (r?.ok) Object.assign(starlink, await r.json());
 }
 
 // Datenzähler + Online-Status (/tiles/api/starlink/usage, Pi liest die Antenne jede Minute) – rein informativ

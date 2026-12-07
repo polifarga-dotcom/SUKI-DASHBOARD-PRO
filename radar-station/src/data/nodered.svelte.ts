@@ -36,7 +36,14 @@ export const nr = $state({
 	gps: null as null | { st: 'ok' | 'warn' | 'alarm'; age: number | null; hdop: number | null; sats: number | null; jumpM: number | null },
 	/** aktive GPS-Alarme (gps_lost / gps_jump) */
 	gpsAlarms: [] as string[],
-	gpsOn: null as null | boolean,
+	/** GPS-Überwachung in Node-RED: Alarm ein, Position verloren nach s, Sprung ab m; Warnung ab HDOP / unter Satelliten */
+	gpsCfg: null as null | GpsCfg,
+	/** Zustand SignalK-Pi (Node-RED, bordweit): Warnung ein und Grenzen, gilt auch für Mini Dash und Cabin Watch */
+	piCfg: null as null | PiCfg,
+	/** eigener AIS-Sender (Cortex TransponderStatus über Node-RED): Probleme (englische Schlüssel) und Rohzustand */
+	aistx: null as null | AisTx,
+	/** Warnung AIS-Sender in Node-RED (bordweit) */
+	aisTxCfg: null as null | AisTxCfg,
 	/** bordweiter Ankeralarm (Supabase mfd-anchor, über Node-RED): gleicher Zustand wie Pro App, B&G-App und Mini Dash */
 	anchor: null as null | { act: boolean; dist: number | null; rad: number | null; lat: number | null; lon: number | null; chain: number; brg: number; hdg: number | null; prev: boolean; alarming: boolean; muted: boolean; gps: boolean },
 	/** in Node-RED quittierte Alarm-Schlüssel */
@@ -143,16 +150,51 @@ export function setRigConfig(c: Partial<{ on: boolean; warn: number; alarm: numb
 		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rigAlarmOn: on, rigWarnT: warn, rigAlarmT: alarm }) }).catch(() => {});
 	}, 400);
 }
-/** GPS-Überwachung in Node-RED ein/aus (gilt für alle Geräte) */
-export function setGpsAlarm(on: boolean) {
-	nr.gpsOn = on;
-	fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gpsAlarmOn: on }) }).catch(() => {});
+export interface GpsCfg { on: boolean; lostSec: number; jumpM: number; hdop: number; minSats: number }
+let gpsTimer: ReturnType<typeof setTimeout> | undefined;
+/** GPS-Überwachung in Node-RED ändern (entprellt, gilt für alle Geräte) */
+export function setGpsConfig(c: Partial<GpsCfg>) {
+	if (!nr.gpsCfg) return;
+	Object.assign(nr.gpsCfg, c);
+	clearTimeout(gpsTimer);
+	const g = nr.gpsCfg;
+	gpsTimer = setTimeout(() => {
+		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gpsAlarmOn: g.on, gpsLostSec: g.lostSec, gpsJumpM: g.jumpM, gpsHdopMax: g.hdop, gpsMinSats: g.minSats }) }).catch(() => {});
+	}, 400);
+}
+export interface Xpdr { mmsiOk: boolean; silentOff: boolean; startup: boolean; gpsFix: boolean; reportSent: boolean; integrity: boolean; vswrOk: boolean; vswr: number | null; txAge: number | null; trend?: { learn: number; base: number | null; now: number | null; pct: number | null }; ch: { f: number; rssi: number; rx: number; tx: number }[] }
+export interface AisTx { on: boolean; iss: string[]; data: Xpdr | null }
+export interface AisTxCfg { on: boolean; silent: boolean; vswr: boolean; staleMin: number; trend: boolean; trendPct: number }
+let txTimer: ReturnType<typeof setTimeout> | undefined;
+/** Warnung AIS-Sender in Node-RED ändern (entprellt) */
+export function setAisTxConfig(c: Partial<AisTxCfg>) {
+	if (!nr.aisTxCfg) return;
+	Object.assign(nr.aisTxCfg, c);
+	clearTimeout(txTimer);
+	const x = nr.aisTxCfg;
+	txTimer = setTimeout(() => {
+		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aisTxWarnOn: x.on, aisTxSilentWarn: x.silent, aisTxVswrWarn: x.vswr, aisTxStaleMin: x.staleMin, aisTxTrendOn: x.trend, aisTxTrendPct: x.trendPct }) }).catch(() => {});
+	}, 400);
+}
+export interface PiCfg { on: boolean; tempC: number; memPct: number; diskPct: number; loadPerCpu: number }
+let piTimer: ReturnType<typeof setTimeout> | undefined;
+/** Grenzen für die SignalK-Pi-Warnung in Node-RED ändern (entprellt) */
+export function setPiConfig(c: Partial<PiCfg>) {
+	if (!nr.piCfg) return;
+	Object.assign(nr.piCfg, c);
+	clearTimeout(piTimer);
+	const p = nr.piCfg;
+	piTimer = setTimeout(() => {
+		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ piWarnOn: p.on, piTempC: p.tempC, piMemPct: p.memPct, piDiskPct: p.diskPct, piLoadPerCpu: p.loadPerCpu }) }).catch(() => {});
+	}, 400);
 }
 async function loadRigConfig() {
 	try {
 		const c = (await (await fetch(`${BASE}/config`, { cache: 'no-store' })).json())?.config;
 		if (c && Number.isFinite(c.rigAlarmT)) nr.rigCfg = { on: c.rigAlarmOn !== false, warn: c.rigWarnT, alarm: c.rigAlarmT };
-		if (c) nr.gpsOn = c.gpsAlarmOn !== false;
+		if (c) nr.piCfg = { on: c.piWarnOn !== false, tempC: c.piTempC ?? 75, memPct: c.piMemPct ?? 90, diskPct: c.piDiskPct ?? 90, loadPerCpu: c.piLoadPerCpu ?? 1.5 };
+		if (c) nr.aisTxCfg = { on: c.aisTxWarnOn !== false, silent: c.aisTxSilentWarn !== false, vswr: c.aisTxVswrWarn !== false, staleMin: c.aisTxStaleMin ?? 10, trend: c.aisTxTrendOn !== false, trendPct: c.aisTxTrendPct ?? 50 };
+		if (c) nr.gpsCfg = { on: c.gpsAlarmOn !== false, lostSec: c.gpsLostSec ?? 60, jumpM: c.gpsJumpM ?? 300, hdop: c.gpsHdopMax ?? 5, minSats: c.gpsMinSats ?? 4 };
 	} catch {
 		/* Node-RED nicht erreichbar: Einstellung bleibt ausgeblendet */
 	}
@@ -184,6 +226,7 @@ async function poll() {
 		if (nr.rig && nr.rigCfg && !rigTimer) Object.assign(nr.rigCfg, { warn: nr.rig.warn, alarm: nr.rig.alarm });
 		nr.rigAlarms = parseRig(s);
 		nr.gps = s?.gps ?? null;
+		nr.aistx = s?.aistx ?? null;
 		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump');
 		nr.acked = s?.ackedKeys ?? [];
 		const a = s?.anchor, m = a?.map;

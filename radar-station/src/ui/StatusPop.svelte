@@ -5,8 +5,9 @@
 	import { sk, own, vessels, signalKSilence, ownFresh, reconnectSignalK } from '../data/signalk.svelte';
 	import { radar, arpa, radarRange, isTransmitting } from '../data/mayara.svelte';
 	import Icon from './Icon.svelte';
+	import { nr } from '../data/nodered.svelte';
 
-	let { kind, onclose }: { kind: 'sk' | 'gps' | 'rdr'; onclose: () => void } = $props();
+	let { kind, onclose }: { kind: 'sk' | 'gps' | 'rdr' | 'ais'; onclose: () => void } = $props();
 
 	let now = $state(Date.now());
 	$effect(() => {
@@ -83,7 +84,25 @@
 			};
 		});
 	});
-	const TITLE = { sk: 'SignalK status', gps: 'GPS status', rdr: 'Radar status' };
+	// eigener AIS-Sender (Cortex): Werte kommen über Node-RED, Probleme dort nach den Einstellungen bewertet
+	const yes = (b: boolean, y: string, n: string) => t(b ? y : n);
+	const aisRows = $derived.by(() => {
+		const x = nr.aistx?.data;
+		if (!x) return [['Status', t('No AIS transmitter status')]] as [string, string][];
+		const iss = nr.aistx?.iss ?? [];
+		return [
+			['Status', iss.length ? iss.map((k) => t(k)).join(' · ') : t('OK')],
+			['Transmitting', yes(x.silentOff, 'yes', 'no – silent mode on')],
+			['Last own report', x.txAge != null ? (x.txAge < 120 ? `${x.txAge} s` : `${Math.round(x.txAge / 60)} min`) : '–'],
+			['GPS fix', yes(x.gpsFix, 'yes', 'no')],
+			['Antenna (VSWR)', `${yes(x.vswrOk, 'OK', 'fault')}${x.vswr != null ? ` · ${x.vswr}` : ''}`],
+			['Antenna trend', !x.trend ? '–' : x.trend.pct == null ? t('learning normal value ({p} %)', { p: Math.round(x.trend.learn * 100) }) : `${x.trend.pct >= (nr.aisTxCfg?.trendPct ?? 50) ? t('worse than usual') : t('normal')} (${x.trend.pct > 0 ? '+' : ''}${x.trend.pct} %)`],
+			['Self test', yes(x.integrity, 'OK', 'failed')],
+			['MMSI', yes(x.mmsiOk, 'configured', 'missing')],
+			...x.ch.map((c, i) => [`${t('Channel')} ${i ? 'B' : 'A'} · ${c.f} MHz`, `${c.rssi} dBm · RX ${c.rx} · TX ${c.tx}`] as [string, string])
+		] as [string, string][];
+	});
+	const TITLE = { sk: 'SignalK status', gps: 'GPS status', rdr: 'Radar status', ais: 'AIS transmitter (Cortex)' };
 </script>
 
 <section>
@@ -93,6 +112,8 @@
 		<button class="act" onclick={() => reconnectSignalK()}>{t('Reconnect')}</button>
 	{:else if kind === 'gps'}
 		<table class="small"><tbody>{#each gpsRows as [k, v] (k)}<tr><td>{t(k)}</td><td>{v}</td></tr>{/each}</tbody></table>
+	{:else if kind === 'ais'}
+		<table class="small"><tbody>{#each aisRows as [k, v] (k)}<tr><td>{t(k)}</td><td>{v}</td></tr>{/each}</tbody></table>
 	{:else}
 		{#each rdr as r (r.id)}
 			<b class="sub">{r.name}</b>

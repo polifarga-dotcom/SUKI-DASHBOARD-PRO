@@ -74,7 +74,12 @@ describe('anomaly', () => {
 		expect(a[0].min).toBeGreaterThan(50);
 		// Hahn zu → weg
 		expect(run(st, 61 * MIN, 10, (i) => ({ water: 426 + slosh(i) }))).toEqual([]);
-		expect(cleanFlow({ pumpLpm: '99', tapLpm: 4.25 })).toEqual({ pumpLpm: 12, tapLpm: 4.3 });
+		expect(cleanFlow({ pumpLpm: '99', tapLpm: 4.25, rigPct: 1 })).toMatchObject({ pumpLpm: 12, tapLpm: 4.3, rigPct: 15, waterFastL: 100 });
+	});
+
+	it('eigene Schwelle: Frischwasser schon ab 40 l je Stunde', () => {
+		const st = { flow: { waterFastL: 40 } };
+		expect(run(st, 0, 30, (i) => ({ h: 18, water: 300 - i * 1.5 }))).toMatchObject([{ id: 'waterFast' }]);
 	});
 
 	it('Riggspannung bei Ruhe gegen die Vortage', () => {

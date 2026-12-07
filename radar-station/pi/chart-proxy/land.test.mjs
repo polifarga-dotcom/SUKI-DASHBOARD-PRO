@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildIndex, starlinkStep, starlinkAck } from './land.mjs';
+import { buildIndex, starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { nearestCoast } from './coastwatch.mjs';
 
 // Quadratische Insel 14.0–14.2° E, 36.0–36.2° N
@@ -26,5 +26,12 @@ describe('land distance', () => {
 		starlinkAck(st);
 		expect(starlinkStep(st, nm(1), 7)).toBeNull(); // nach Quittung Ruhe
 		expect(starlinkStep(st, null, 8)).toBeNull(); // keine Position
+	});
+	it('uses the configured distances', () => {
+		const st = {}, nm = (n) => n * 1852, c = cleanStarlink({ offNm: 20, backNm: 30 });
+		expect(c).toEqual({ offNm: 20, backNm: 19 }); // zurück muss näher an Land liegen
+		expect(starlinkStep(st, nm(15), 1, c)).toBeNull();
+		expect(starlinkStep(st, nm(21), 2, c)).toBe('offshore');
+		expect(starlinkStep(st, nm(18), 3, c)).toBe('back');
 	});
 });

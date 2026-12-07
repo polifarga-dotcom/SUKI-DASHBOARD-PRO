@@ -4,12 +4,14 @@
 // GET /v3/subscribeChannel/<Kanal>?token=… ; Nachrichten "<id>:<Typ><json>".
 // DeviceInfo (enthält das Cortex-WLAN-Passwort) wird bewusst NICHT abonniert.
 import http from 'node:http';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const HOST = process.env.CORTEX_HOST ?? '192.168.0.117';
 const PORT = Number(process.env.PORT ?? 8095);
-const CHANNELS = ['TargetCalculations', 'CollisionProfiles', 'CollisionProfileControl', 'MonitorModeControl', 'ActiveAlarm', 'AlarmSound'];
+const CHANNELS = ['TargetCalculations', 'CollisionProfiles', 'CollisionProfileControl', 'MonitorModeControl', 'ActiveAlarm', 'AlarmSound', 'TransponderStatus'];
 const TARGET_TTL = 600e3; // Ziel ohne Update → weg (Cortex sendet nur Änderungen; ruhende Ziele melden sich lange nicht)
 const SILENT = 30e3; // so lange ohne Nachricht → Cortex gilt als offline
+const VSWR_FILE = process.env.VSWR_FILE ?? new URL('./vswr.json', import.meta.url).pathname;
 const RECONNECT = 15e3; // ruhige Lage sendet nichts: dann neu verbinden, das liefert die volle Zielliste (= Lebenszeichen)
 
 export function parse(raw) {
@@ -25,7 +27,7 @@ export function parse(raw) {
 }
 
 export function newStore() {
-	return { last: 0, targets: new Map(), profiles: [], profileId: null, monitorMode: null, activeAlarm: null, alarmSound: null };
+	return { last: 0, targets: new Map(), profiles: [], profileId: null, monitorMode: null, activeAlarm: null, alarmSound: null, xpdr: null, tx: null, txAt: 0, vswr: { hours: [], cur: null } };
 }
 
 /** eine Nachricht in den Stand übernehmen */
@@ -38,6 +40,13 @@ export function apply(st, type, data, now = Date.now()) {
 	else if (type === 'MonitorModeControl') st.monitorMode = data?.mode ?? null;
 	else if (type === 'ActiveAlarm') st.activeAlarm = data;
 	else if (type === 'AlarmSound') st.alarmSound = data;
+	else if (type === 'TransponderStatus' && data) {
+		// eigener AIS-Sender; txCount steigt mit jedem gesendeten Bericht → Zeitpunkt des letzten Anstiegs merken
+		const tx = Math.max(0, ...(data.channels ?? []).map((c) => c.txCount ?? 0));
+		if (tx !== st.tx) (st.tx = tx), (st.txAt = now);
+		st.xpdr = { ...data, t: now };
+		if (Number.isFinite(data.vswrLevel)) vswrAdd(st.vswr, data.vswrLevel, now);
+	}
 }
 
 /** Stand für Node-RED: Alarmflags je Ziel, TCPA in s ab jetzt */
@@ -72,12 +81,84 @@ export function snapshot(st, now = Date.now()) {
 		monitorMode: st.monitorMode,
 		activeAlarm: st.activeAlarm,
 		alarmSound: st.alarmSound,
+		xpdr: xpdrSnap(st, now),
 		targets
+	};
+}
+
+// ── Antennen-Frühwarnung: Normalwert lernen ─────────────────────────────────
+// Der Rohwert vswrLevel schwankt stark (Minuten: 47…179) und hat keine dokumentierte Einheit. Deshalb je Stunde
+// den Median bilden; Normalwert = Median der Stundenwerte der letzten 30 Tage, aktuell = Median der letzten 6 Stunden.
+// shortcut: der Normalwert wandert mit (30 Tage); eine sehr langsame Verschlechterung über Monate fällt nicht auf.
+export const VSWR = { learnH: 7 * 24, minHours: 100, keepH: 30 * 24, nowH: 6 };
+const median = (a) => {
+	const b = [...a].sort((x, y) => x - y), m = b.length >> 1;
+	return b.length ? (b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2) : null;
+};
+/** Messwert aufnehmen; liefert true, wenn eine Stunde abgeschlossen wurde (dann speichern) */
+export function vswrAdd(v, val, now) {
+	const h = Math.floor(now / 36e5);
+	let done = false;
+	if (v.cur && v.cur.h !== h) {
+		if (v.cur.xs.length >= 10) {
+			v.hours.push([v.cur.h, median(v.cur.xs)]);
+			done = true;
+		}
+		v.hours = v.hours.filter(([x]) => x > h - VSWR.keepH);
+		v.cur = null;
+	}
+	v.cur ??= { h, xs: [], t: 0 };
+	if (now - v.cur.t >= 5000) (v.cur.xs.push(val), (v.cur.t = now)); // höchstens alle 5 s, ~720 Werte je Stunde
+	return done;
+}
+/** Lernstand und Vergleich: learn 0…1, base = Normalwert, now = aktuell, pct = Abweichung in % (null beim Lernen) */
+export function vswrState(v) {
+	const hs = v.hours;
+	const span = hs.length ? hs[hs.length - 1][0] - hs[0][0] + 1 : 0;
+	const learn = Math.min(1, span / VSWR.learnH, hs.length / VSWR.minHours);
+	if (learn < 1) return { learn: +learn.toFixed(2), base: null, now: null, pct: null };
+	const base = median(hs.slice(0, -VSWR.nowH).map(([, m]) => m));
+	const cur = median(hs.slice(-VSWR.nowH).map(([, m]) => m));
+	return { learn: 1, base, now: cur, pct: base > 0 ? Math.round((cur / base - 1) * 100) : null };
+}
+
+/** Sender-Zustand kompakt; txAge = s seit dem letzten gesendeten Bericht (ab Dienststart gezählt) */
+export function xpdrSnap(st, now = Date.now()) {
+	const x = st.xpdr;
+	if (!x || now - x.t > SILENT) return null;
+	return {
+		mmsiOk: x.mmsiConfigured !== false,
+		silentOff: x.silentModeIsOff !== false,
+		startup: x.startupComplete !== false,
+		gpsFix: x.gpsPositionFix !== false,
+		reportSent: x.positionReportSent !== false,
+		integrity: x.integrityCheck !== false,
+		vswrOk: x.acceptableVSWR !== false,
+		vswr: x.vswrLevel ?? null,
+		txAge: st.txAt ? Math.round((now - st.txAt) / 1000) : null,
+		trend: vswrState(st.vswr),
+		ch: (x.channels ?? []).map((c) => ({ f: c.frequency, rssi: c.rssi, rx: c.rxCount, tx: c.txCount }))
 	};
 }
 
 function run() {
 	const st = newStore();
+	try {
+		const j = JSON.parse(readFileSync(VSWR_FILE, 'utf8'));
+		if (Array.isArray(j.hours)) st.vswr.hours = j.hours.filter((x) => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite));
+	} catch {}
+	let saved = st.vswr.hours.length;
+	setInterval(() => {
+		// abgeschlossene Stunden sichern (Neustart verliert höchstens die laufende Stunde)
+		if (st.vswr.hours.length === saved && st.vswr.hours.at(-1)?.[0] === st.vswr.saveH) return;
+		try {
+			writeFileSync(VSWR_FILE, JSON.stringify({ hours: st.vswr.hours }));
+			saved = st.vswr.hours.length;
+			st.vswr.saveH = st.vswr.hours.at(-1)?.[0];
+		} catch (e) {
+			console.log(`vswr save: ${e.message}`);
+		}
+	}, 60e3);
 	let ws = null;
 	const connect = () => {
 		ws = new WebSocket(`ws://${HOST}:8000/v3/openChannel?generateToken`);

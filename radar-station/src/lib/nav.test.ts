@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { navCalc, startLeg } from './nav';
+import { navCalc, startLeg, destCalc, timeTo } from './nav';
 import { NM } from './geo';
 
 const P = (lat: number, lon: number) => ({ lat, lon });
@@ -37,5 +37,22 @@ describe('startLeg', () => {
 		expect(startLeg(pts, P(36.1, 14.1))).toBe(2);
 		expect(startLeg(pts, P(36.2, 14.21))).toBe(3);
 		expect(startLeg(pts, null)).toBe(1);
+	});
+});
+
+describe('destCalc', () => {
+	it('Route: Rest bis zum Ende, sonst Zielmarker', () => {
+		const n = navCalc(P(36, 14), 0, 3, null, P(36.1, 14), [P(36.2, 14)]);
+		expect(destCalc(P(36, 14), 0, 3, n, P(40, 14))!.dist).toBeCloseTo(n.remain);
+		const m = destCalc(P(36, 14), 0, 3, null, P(36.1, 14))!;
+		expect(m.dist / NM).toBeCloseTo(6, 0);
+		expect(m.vmg).toBeCloseTo(3);
+		expect(destCalc(P(36, 14), 0, 3, null, null)).toBeNull();
+	});
+	it('timeTo: null bei Stillstand, Fahrt weg vom Ziel oder über 99 h', () => {
+		expect(timeTo(3600, 1)).toBe(3600);
+		expect(timeTo(3600, 0.1)).toBeNull();
+		expect(timeTo(3600, -2)).toBeNull();
+		expect(timeTo(1e9, 1)).toBeNull();
 	});
 });

@@ -4,7 +4,7 @@
 	import { settings } from '../lib/settings.svelte';
 	import { own } from '../data/signalk.svelte';
 	import { BOXES, readWind, type Wind } from '../lib/instruments';
-	import { nmUnit, gcDist, gcBearing, fmtDist, fmtDeg, fmtSpeed } from '../lib/geo';
+	import { gcDist, gcBearing, fmtDist, fmtDeg, fmtSpeed } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { nav, navNow } from '../chart/nav.svelte';
 	import { tools } from '../radar/tools.svelte';
@@ -17,6 +17,8 @@
 	import { bestAngles } from '../lib/polar';
 	import { boat } from '../data/boat.svelte';
 	import Icon from './Icon.svelte';
+	import InstBox from './InstBox.svelte';
+	import { mapBoxes, toggleMapBox } from '../data/devprefs.svelte';
 	import { coastw, snoozeCoast } from '../data/coastwatch.svelte';
 
 	let w: Wind = $state({ aws: null, awa: null, tws: null, twa: null, twd: null, calc: false });
@@ -139,11 +141,6 @@
 		tick;
 		return byId(id).value(w);
 	};
-	const lvl = (id: string) => {
-		tick;
-		return byId(id).level?.();
-	};
-	const unit = (u: string) => (u === 'nm' ? nmUnit() : u);
 	const noSpeed = $derived.by(() => {
 		tick;
 		return own.stw == null && own.sog == null;
@@ -177,18 +174,21 @@
 			<label class="ctl"><span>{t('Tacking angle (TWA)')} <b class="num">{settings.tackTwa}°</b></span><input type="range" min="30" max="70" step="1" bind:value={settings.tackTwa} /></label>
 			<label class="ctl"><span>{t('Gybing angle (TWA)')} <b class="num">{settings.gybeTwa}°</b></span><input type="range" min="120" max="175" step="1" bind:value={settings.gybeTwa} /></label>
 			<div class="muted small">{polar ? t('Polar loaded: the layline uses the best angles for the current wind speed. These sliders only apply without wind data or polar.') : t('Used for the layline with a destination marker: the boat’s typical true wind angle close-hauled and downwind.')}</div>
+			<div class="erow ehead muted small"><span>{t('Panel')}</span><span>{t('Map')}</span></div>
 			{#each editList as b (b.id)}
 				{@const on = settings.instBoxes.includes(b.id)}
 				<div class="erow">
 					<label class="chk"><input type="checkbox" checked={on} onchange={() => toggle(b.id)} /> <b>{b.label}</b> <span class="muted">{t(b.name)}</span></label>
-					{#if on}
-						<span class="arrows">
+					<span class="arrows">
+						{#if on}
 							<button class="mini" onclick={() => move(b.id, -1)} aria-label={t('Move up')}>▲</button>
 							<button class="mini" onclick={() => move(b.id, 1)} aria-label={t('Move down')}>▼</button>
-						</span>
-					{/if}
+						{/if}
+						<input type="checkbox" class="mapchk" checked={mapBoxes.ids.includes(b.id)} onchange={() => toggleMapBox(b.id)} aria-label={t('{b} on the map', { b: b.label })} title={t('{b} on the map', { b: b.label })} />
+					</span>
 				</div>
 			{/each}
+			<div class="muted small">{t('Boxes ticked under “Map” float on the chart and can be dragged anywhere. Their selection and position are stored on the Pi for this device.')}</div>
 		</section>
 	{:else}
 		{#if settings.sailsteer}
@@ -209,14 +209,7 @@
 		{/if}
 		<div class="grid">
 			{#each shown as id (id)}
-				{@const b = byId(id)}
-				<div class="box" class:wide={id === 'pos'} class:warn={lvl(id) === 'warn'} class:alarm={lvl(id) === 'alarm'}>
-					<div class="bl">
-						<span>{b.label}</span>
-						{#if b.calc?.(w)}<span class="calc">calc</span>{/if}
-					</div>
-					<div class="bv num" class:posv={id === 'pos'}>{val(id)}{#if b.unit}<span class="bu">{unit(b.unit)}</span>{/if}</div>
-				</div>
+				<div class:wide={id === 'pos'}><InstBox {id} {w} /></div>
 			{:else}
 				<div class="muted empty">{t('No boxes selected – tap “Customise”.')}</div>
 			{/each}
@@ -283,17 +276,9 @@
 	.calarm { color: var(--alarm); }
 	.ss { padding: 6px 10px 2px; }
 	.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 10px 12px; }
-	.box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; min-height: 70px; display: flex; flex-direction: column; justify-content: space-between; }
-	.bl { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 800; letter-spacing: 0.8px; color: var(--muted); }
-	.calc { font-size: 9.5px; font-weight: 700; color: var(--warn); letter-spacing: 0; border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; }
-	.bv { font-size: 30px; font-weight: 800; line-height: 1.05; text-align: right; color: var(--text); white-space: nowrap; }
-	.box.wide { grid-column: 1 / -1; }
-	.box.warn { border-color: var(--warn); }
-	.box.warn .bv { color: var(--warn); }
-	.box.alarm { border-color: var(--alarm); background: color-mix(in srgb, var(--alarm) 18%, var(--panel-2)); }
-	.box.alarm .bv { color: var(--alarm); }
-	.bv.posv { font-size: 19px; white-space: pre-line; line-height: 1.2; }
-	.bu { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+	.wide { grid-column: 1 / -1; }
+	.ehead { font-weight: 700; }
+	.mapchk { flex: none; margin-left: 6px; }
 	.editor { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 	.erow { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 	.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; }

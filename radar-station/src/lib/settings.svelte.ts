@@ -58,11 +58,21 @@ export interface Settings {
 	alarmSound: boolean;
 	alarmVolume: number;
 	lostTargetAlarm: boolean;
+	/** verlorenes Ziel melden, wenn es in so vielen Minuten davor gefährlich war */
+	lostTargetMin: number;
+	/** Squall-Warnung: Vorbeizug näher als squallCpa (m) innerhalb squallTcpaMin */
+	squallCpa: number;
+	squallTcpaMin: number;
+	/** Seewetter-Warnungen in Bootsnähe: Hinweis ab seaWarnBft, Alarm ab seaAlarmBft */
+	seaWarnBft: number;
+	seaAlarmBft: number;
+	/** Wachalarm: nach so vielen Minuten ohne Quittung volle Lautstärke */
+	watchEscalateMin: number;
 	guard: [GuardZone, GuardZone];
 	aisGuard: boolean; // AIS-Ziele in Guard Zones alarmieren
 	sim: boolean;
 	sidePanel: boolean;
-	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch';
+	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'radio';
 	setupTopic: 'boat' | 'polar' | 'display' | 'targets' | 'radar' | 'charts' | 'safety' | 'network' | 'system' | 'help';
 	/** Instrumenten-Tab: angezeigte Boxen (Reihenfolge) und SailSteer */
 	instBoxes: string[];
@@ -104,9 +114,13 @@ export interface Settings {
 	/** Favoriten (Ebenen-IDs, Wettermodelle und Kartenebenen) und Listen nur mit Favoriten */
 	wxFavs: string[];
 	wxFavOnly: boolean;
+	/** Wetter-Liste: nur eingeschaltete Modelle (hat Vorrang vor wxFavOnly) */
+	wxActiveOnly: boolean;
 	layerFavOnly: boolean;
 	/** Ebenen-Liste nach Typ gruppiert (sonst Zeichenreihenfolge) und zugeklappte Gruppen */
 	layerGroup: boolean;
+	/** Ebenen-Liste: eingeschaltete Ebenen zuerst (hat Vorrang vor layerGroup) */
+	layerActive: boolean;
 	layerClosed: string[];
 	/** Ebenen-Tab: Karten / Wetter-API / PredictWind-GRIB */
 	layerSub: 'charts' | 'wx' | 'grib';
@@ -173,6 +187,12 @@ const DEFAULTS: Settings = {
 	alarmSound: true,
 	alarmVolume: 0.7,
 	lostTargetAlarm: true,
+	lostTargetMin: 10,
+	squallCpa: 1852,
+	squallTcpaMin: 20,
+	seaWarnBft: 7,
+	seaAlarmBft: 10,
+	watchEscalateMin: 2,
 	guard: [zone(false, 0.25 * NM, 0.75 * NM), { ...zone(false, 0.5 * NM, 1.5 * NM), start: 0, end: 0 }],
 	aisGuard: true,
 	sim: false,
@@ -197,8 +217,10 @@ const DEFAULTS: Settings = {
 	wxRadius: 100,
 	wxFavs: [],
 	wxFavOnly: false,
+	wxActiveOnly: false,
 	layerFavOnly: false,
 	layerGroup: true,
+	layerActive: false,
 	layerClosed: [],
 	layerSub: 'charts',
 	layerShow: 'all',

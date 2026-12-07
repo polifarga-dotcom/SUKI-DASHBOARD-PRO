@@ -41,3 +41,18 @@ export function startLeg(pts: LatLon[], pos: LatLon | null): number {
 	}
 	return best;
 }
+
+/** Ziel: bei aktiver Navigation das Ende der Route (Rest über alle Wegpunkte, VMG zum nächsten),
+ *  sonst der gewählte Zielmarker. dist m, vmg m/s */
+export function destCalc(pos: LatLon | null, cog: number | null, sog: number | null, n: NavCalc | null, mk: LatLon | null) {
+	if (n) return { dist: n.remain, vmg: n.vmg };
+	if (!pos || !mk) return null;
+	return { dist: gcDist(pos, mk), vmg: sog != null && cog != null ? sog * Math.cos(cog - gcBearing(pos, mk)) : null };
+}
+
+/** Restzeit in s bei VMG, null wenn nicht sinnvoll (zu langsam / weg vom Ziel / über 99 h) */
+export function timeTo(dist: number, vmg: number | null) {
+	if (vmg == null || vmg < 0.15) return null;
+	const s = dist / vmg;
+	return s > 99 * 3600 ? null : s;
+}

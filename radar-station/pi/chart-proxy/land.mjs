@@ -3,6 +3,12 @@
 const Q = 1e4;
 export const OFF_NM = 12; // weiter draußen: Ocean Mode wahrscheinlich eingeschaltet
 export const BACK_NM = 6; // wieder so nah an Land: erinnern, Ocean Mode zurückzustellen
+/** Abstände in sm (in der App einstellbar); zurück muss näher an Land liegen als draußen */
+export function cleanStarlink(c) {
+	const n = (x, lo, hi, d) => (c && x != null && Number.isFinite(Number(x)) && Number(x) >= lo && Number(x) <= hi ? Math.round(Number(x) * 10) / 10 : d);
+	const offNm = n(c?.offNm, 3, 50, OFF_NM);
+	return { offNm, backNm: Math.min(n(c?.backNm, 1, 49, BACK_NM), offNm - 1) };
+}
 
 /** GeoJSON-Features (Polygon/MultiPolygon) → Raster-Index */
 export function buildIndex(features) {
@@ -25,16 +31,16 @@ export function buildIndex(features) {
  * Alle 5 min mit dem Küstenabstand (m) aufrufen. st wird verändert (persistieren!).
  * Liefert 'offshore' beim ersten Mal > 12 sm, 'back' beim ersten Mal danach < 6 sm, sonst null.
  */
-export function starlinkStep(st, distM, t) {
+export function starlinkStep(st, distM, t, cfg = cleanStarlink(null)) {
 	if (distM == null || Number.isNaN(distM)) return null;
 	const nm = distM / 1852;
 	st.distNm = Number.isFinite(nm) ? Math.round(nm * 10) / 10 : null;
 	st.checked = t;
-	if (nm > OFF_NM && !st.offshore) {
+	if (nm > cfg.offNm && !st.offshore) {
 		st.offshore = t;
 		return 'offshore';
 	}
-	if (st.offshore && nm < BACK_NM && !st.warn) {
+	if (st.offshore && nm < cfg.backNm && !st.warn) {
 		st.warn = t;
 		return 'back';
 	}

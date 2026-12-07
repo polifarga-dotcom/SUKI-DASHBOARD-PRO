@@ -154,12 +154,8 @@ export function parseCell(raw, dict) {
 		}
 		objs.push(ob);
 	}
-	// WGS84-Versatz der Zelle (aus der Abdeckungsfläche _m_sor)
-	// shortcut: ein Versatz je Zelle (OpenCPN: je Abdeckungsfläche), reicht solange eine Zelle nur eine _m_sor hat
-	const cov = objs.find((x) => x.c === '_m_sor' && (x.a._wgsox || x.a._wgsoy));
-	const ox = cov?.a._wgsox ?? 0, oy = cov?.a._wgsoy ?? 0;
-	const X = (x) => mx(((x * xr + e0 - ox) / (D2R * A) + 540) % 360 - 180);
-	const Y = (y) => (1 - (y * yr + n0 - oy) / A / Math.PI) / 2; // Mercator-Nordwert → Web-Mercator 0…1
+	const X = (x, ox) => mx(((x * xr + e0 - ox) / (D2R * A) + 540) % 360 - 180);
+	const Y = (y, oy) => (1 - (y * yr + n0 - oy) / A / Math.PI) / 2; // Mercator-Nordwert → Web-Mercator 0…1
 	const feats = [];
 	for (const ob of objs) {
 		const f = { c: ob.c, a: ob.a, r: [] };
@@ -204,11 +200,23 @@ export function parseCell(raw, dict) {
 			}
 			f.r.push(ring);
 		} else continue;
+		feats.push(f);
+	}
+	// WGS84-Versatz je Abdeckungsfläche _m_sor (eine Zelle hat oft mehrere mit verschiedenem Versatz);
+	// jedes Objekt bekommt den Versatz der Fläche, in der sein erster Punkt liegt (Rohkoordinaten)
+	const sors = feats.filter((f) => f.c === '_m_sor' && f.g === 'A' && (f.a._wgsox || f.a._wgsoy));
+	const offOf = (f) => {
+		const px = f.r[0]?.[0], py = f.r[0]?.[1];
+		const s = px == null ? null : sors.find((s) => inRings(s.r, px, py));
+		return s ? [s.a._wgsox ?? 0, s.a._wgsoy ?? 0] : [0, 0];
+	};
+	for (const f of feats) {
+		const [ox, oy] = offOf(f);
 		let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
 		f.r = f.r.map((ring) => {
 			const out = new Float64Array(ring.length);
 			for (let k = 0; k < ring.length; k += 2) {
-				const x = X(ring[k]), y = Y(ring[k + 1]);
+				const x = X(ring[k], ox), y = Y(ring[k + 1], oy);
 				out[k] = x;
 				out[k + 1] = y;
 				if (x < x0) x0 = x;
@@ -219,9 +227,19 @@ export function parseCell(raw, dict) {
 			return out;
 		});
 		f.bb = [x0, y0, x1, y1];
-		feats.push(f);
 	}
 	return { feats };
+}
+
+/** Punkt in Fläche (gerade/ungerade über alle Ringe, Koordinaten x,y,x,y,…) */
+function inRings(rings, px, py) {
+	let inside = false;
+	for (const r of rings)
+		for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+			const yi = r[i + 1], yj = r[j + 1];
+			if (yi > py !== yj > py && px < ((r[j] - r[i]) * (py - yi)) / (yj - yi) + r[i]) inside = !inside;
+		}
+	return inside;
 }
 
 // ── Zellen finden ──

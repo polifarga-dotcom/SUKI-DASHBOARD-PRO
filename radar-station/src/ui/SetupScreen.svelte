@@ -15,6 +15,8 @@
 	import { startSim, stopSim } from '../sim/simulator';
 	import { tools } from '../radar/tools.svelte';
 	import { dec } from '../lib/geo';
+	import { piIssues, type VitalsRes } from '../lib/vitals';
+	import { nr } from '../data/nodered.svelte';
 	import { t } from '../lib/i18n.svelte';
 	import { providers, putKey, testProvider } from '../chart/layers.svelte';
 	import { wx, loadUsage } from '../chart/weather.svelte';
@@ -76,7 +78,30 @@
 	}
 
 	// Herunterfahren der Pis (OpenCPN-Pi .112, SignalK-/Radar-Pi .100 = dieser Server)
-	let power: { pis: { i: number; name: string; host: string; up: boolean }[]; keyReady: boolean } | null = $state(null);
+	let power: { pis: { i: number; name: string; host: string; up: boolean; vitals: VitalsRes }[]; self: VitalsRes; keyReady: boolean } | null = $state(null);
+	/** Vitalwerte als Zeile; warn = eine der Grenzen aus Alarme → SignalK-Pi überschritten oder Unterspannung/Drosselung jetzt */
+	function vitalsLine(x: VitalsRes) {
+		if (!x) return null;
+		if (!x.v) return { txt: x.err === 'no key' ? t('Vitals key not set up on this computer') : x.err === 'offline' ? t('offline') : t('Vitals not readable: {e}', { e: x.err ?? '?' }), warn: false, notes: [] as string[] };
+		const v = x.v;
+		const up = v.uptimeS == null ? null : v.uptimeS >= 86400 ? `${Math.floor(v.uptimeS / 86400)} d` : `${Math.floor(v.uptimeS / 3600)} h`;
+		const parts = [
+			v.tempC != null && `${dec(v.tempC, 0)} °C`,
+			v.load1 != null && t('load {l}', { l: dec(v.load1, 2) }) + (v.cpus ? ` / ${v.cpus}` : ''),
+			v.memPct != null && `RAM ${v.memPct} %`,
+			v.diskPct != null && t('disk {p} % ({f} GB free)', { p: v.diskPct, f: v.diskFreeGB ?? '?' }),
+			up && t('up {u}', { u: up })
+		].filter(Boolean);
+		const th = v.throttled ?? 0;
+		const notes = [
+			th & 0x1 && t('Undervoltage now'),
+			th & 0x6 && t('CPU throttled now'),
+			th & 0x8 && t('Temperature limit now'),
+			!(th & 0xf) && th & 0x50000 && t('Undervoltage since boot')
+		].filter(Boolean) as string[];
+		const warn = piIssues(v, nr.piCfg ?? { tempC: 75, memPct: 90, diskPct: 90, loadPerCpu: 1.5 }).length > 0;
+		return { txt: parts.join(' · ') + ` · ${t('as of {t}', { t: new Date(x.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}`, warn, notes };
+	}
 	let powerMsg = $state('');
 	/** SignalK-Pi = dieser Server: erreichbar, solange die Abfrage antwortet */
 	let skOnline: boolean | null = $state(null);
@@ -321,13 +346,19 @@
 			<section>
 				<b>{t('System')}</b>
 				{#if power?.pis.length && !power.keyReady}<div class="muted small">{t('Shutdown key not set up on this Pi')}</div>{/if}
+				{#snippet vit(x: VitalsRes)}
+					{@const l = vitalsLine(x)}
+					{#if l}<div class="vit small num" class:warnline={l.warn}>{l.txt}{#each l.notes as n}<span class="note">{n}</span>{/each}</div>{/if}
+				{/snippet}
 				{#each power?.pis ?? [] as p (p.i)}
 					<button class="pwr" onclick={() => powerOff(`pi/${p.i}`, p.name)} disabled={!p.up || !power?.keyReady}><Icon name="power" size={14} /> {t('Shut down {n}', { n: p.name })} <span class="muted small">{p.host}</span><span class="led {led(p.up)}" title={ledTitle(p.up)} role="img" aria-label={ledTitle(p.up)}></span></button>
+					{@render vit(p.vitals)}
 				{/each}
 				<button class="pwr" onclick={() => powerOff('signalk')} disabled={!skOnline}><Icon name="power" size={14} /> {t('Shut down SignalK Pi')}<span class="led {led(skOnline)}" title={ledTitle(skOnline)} role="img" aria-label={ledTitle(skOnline)}></span></button>
+				{@render vit(power?.self ?? null)}
 				{#if power?.pis.length}<button onclick={() => powerOff('all')} disabled={!power?.keyReady}><Icon name="power" size={14} /> {t('Shut down all')}</button>{/if}
 				{#if powerMsg}<div class="small">{powerMsg}</div>{/if}
-				<div class="muted small">{t('A Pi that has been shut down only starts again after switching its power off and on.')}</div>
+				<div class="muted small">{t('A Pi that has been shut down only starts again after switching its power off and on.')} {t('Vitals (temperature, load, memory, disk, uptime, power supply) are read every 5 minutes.')}</div>
 			</section>
 			<DeviceBackup />
 			<section>
@@ -385,6 +416,9 @@
 	.kmsg { margin-left: 10px; }
 	a { color: var(--accent); }
 	.pwr { display: flex; align-items: center; gap: 6px; }
+	.vit { margin: -4px 0 4px 26px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 8px; }
+	.vit.warnline { color: var(--warn); font-weight: 700; }
+	.vit .note { color: var(--alarm); font-weight: 700; }
 	.led { margin-left: auto; width: 10px; height: 10px; border-radius: 50%; flex: none; }
 	.led.up { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 	.led.down { background: var(--alarm); }

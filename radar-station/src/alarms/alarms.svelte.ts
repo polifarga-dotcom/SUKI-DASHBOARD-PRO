@@ -16,6 +16,8 @@ import { coastw } from '../data/coastwatch.svelte';
 import { navNow } from '../chart/nav.svelte';
 import { nearWarnings } from '../data/seawarn.svelte';
 import { anomaly } from '../data/anomaly.svelte';
+import { piVitals } from '../data/vitals.svelte';
+import { piIssues, type PiIssue } from '../lib/vitals';
 import { boatName } from '../data/boat.svelte';
 import { openMeets, ackMeet, openFriends, ackNotice } from '../chart/anchorlog.svelte';
 
@@ -85,11 +87,6 @@ export function setWatch(on: boolean) {
 	settings.watchOn = on;
 	confirmWatch();
 }
-/** nach so langer Zeit ohne Quittung wird der Wachalarm mit voller Lautstärke gespielt */
-const WATCH_ESCALATE_MS = 2 * 60e3;
-/** Squall-Warnung: CPA unter 1 sm und Eintreffen innerhalb von 20 min */
-const SQUALL_CPA = 1852;
-const SQUALL_TCPA = 20 * 60;
 /** Alarme, die sofort enden (kein Nachlauf) und deren Quittung nicht gemerkt wird */
 const NO_HOLD = new Set<Category>(['system', 'watch', 'nav', 'seawx', 'anomaly']);
 
@@ -171,7 +168,7 @@ export function evaluateAlarms(now = Date.now()) {
 			wasDangerous.set(t.key, now);
 			want.set('cpa:' + t.key, { id: 'cpa:' + t.key, level: 'alarm', category: 'collision', title: t.label, detail: collisionText(t), advice: ADVICE[t.situation] ? tr(ADVICE[t.situation]) : '', targetKey: t.key });
 		}
-		if ((t.kind === 'arpa' || t.sim) && t.lost && settings.lostTargetAlarm && now - (wasDangerous.get(t.key) ?? 0) < 10 * 60 * 1000) {
+		if ((t.kind === 'arpa' || t.sim) && t.lost && settings.lostTargetAlarm && now - (wasDangerous.get(t.key) ?? 0) < settings.lostTargetMin * 60e3) {
 			want.set('lost:' + t.key, { id: 'lost:' + t.key, level: 'warning', category: 'lost', title: t.label, detail: tr('A dangerous target stopped reporting. Last seen {d} away.', { d: fmtDist(t.range) }), advice: tr('Look out visually and on radar.'), targetKey: t.key });
 		}
 		if (settings.aisGuard && !t.lost && !t.moored) {
@@ -180,7 +177,7 @@ export function evaluateAlarms(now = Date.now()) {
 					want.set(`gz${z}:${t.key}`, { id: `gz${z}:${t.key}`, level: 'alarm', category: 'guard', title: t.label, detail: tr('Vessel inside guard zone {z}, {d} away.', { z: z + 1, d: fmtDist(t.range) }), targetKey: t.key });
 		}
 	}
-	for (const [k, t] of wasDangerous) if (now - t > 15 * 60 * 1000) wasDangerous.delete(k);
+	for (const [k, t] of wasDangerous) if (now - t > Math.max(15, settings.lostTargetMin) * 60e3) wasDangerous.delete(k);
 
 	// AIS-Kollisionsalarme aus Node-RED (gleiche Alarme wie Piezo, Mini Dash, Cabin Watch)
 	for (const n of nr.aisAlarms) {
@@ -210,14 +207,14 @@ export function evaluateAlarms(now = Date.now()) {
 		});
 	}
 
-	// Starlink: nach einer Fahrt > 12 sm vom Land wieder in Küstennähe → Ocean Mode zurückstellen (Pi prüft alle 5 min)
+	// Starlink: nach einer Fahrt weit draußen (offNm) wieder in Küstennähe (backNm) → Ocean Mode zurückstellen (Pi prüft alle 5 min)
 	if (starlink.warn)
 		want.set('starlink', {
 			id: 'starlink',
 			level: 'warning',
 			category: 'system',
 			title: t('Starlink Ocean Mode still on?'),
-			detail: t('{b} was more than 12 nm from land and is now within {d} nm of the coast.', { b: boatName(), d: starlink.distNm != null ? dec(starlink.distNm, 1) : '6' }),
+			detail: t('{b} was more than {o} nm from land and is now within {d} nm of the coast.', { b: boatName(), o: starlink.offNm, d: starlink.distNm != null ? dec(starlink.distNm, 1) : starlink.backNm }),
 			advice: t('Switch Starlink back from Ocean Mode in the Starlink app – otherwise data is billed per GB. Acknowledge here once done.')
 		});
 
@@ -345,7 +342,7 @@ export function evaluateAlarms(now = Date.now()) {
 	if (own.pos)
 		tools.squalls.forEach((s, i) => {
 			const e = squallEncounter(s, own.pos!, { course: own.cog, speed: own.sog }, now);
-			if (e && e.tcpa > 0 && e.tcpa < SQUALL_TCPA && e.cpa < SQUALL_CPA)
+			if (e && e.tcpa > 0 && e.tcpa < settings.squallTcpaMin * 60 && e.cpa < settings.squallCpa)
 				want.set(`squall:${s.id}`, { id: `squall:${s.id}`, level: 'warning', category: 'squall', title: `SQ${i + 1}`, detail: tr('Squall passes {d} from you in {t}.', { d: fmtDist(e.cpa), t: mins(e.tcpa) }), advice: tr('Reef early, secure the deck, close hatches.') });
 		});
 
@@ -391,7 +388,7 @@ export function evaluateAlarms(now = Date.now()) {
 	// Offizielle Seewetter-Warnungen (WMO/GMDSS) für Seegebiete in Bootsnähe
 	for (const w of nearWarnings())
 		want.set(`seawx:${w.area}`, {
-			id: `seawx:${w.area}`, level: w.bft >= 10 ? 'alarm' : 'warning', category: 'seawx', title: w.area,
+			id: `seawx:${w.area}`, level: w.bft >= settings.seaAlarmBft ? 'alarm' : 'warning', category: 'seawx', title: w.area,
 			detail: w.nm ? tr('Official warning, Beaufort {b}, {d} away: {t}', { b: w.bft, d: fmtDist(w.nm * NM), t: w.text.replace(/\s+/g, ' ') }) : tr('Official warning for your area, Beaufort {b}: {t}', { b: w.bft, t: w.text.replace(/\s+/g, ' ') }),
 			advice: tr('Check the full bulletin in the Instruments tab and plan a safe harbour.')
 		});
@@ -412,6 +409,28 @@ export function evaluateAlarms(now = Date.now()) {
 		if (isTransmitting(rid) && now - r.lastSpoke > 8000 && now - appStart > 10000) sys('sys:spokes', 'warning', 'No radar image', tr('The radar is transmitting but no picture arrives.'));
 		if (tx && (own.hdg == null || now - own.hdgT > 10000)) sys('sys:hdg', 'warning', 'No heading', tr('Radar picture is not stabilised, ARPA tracking is degraded.'));
 	} else if (radar.error) sys('sys:radar', 'warning', 'Radar server offline', tr('No connection to the radar server on the Pi.'));
+	// SignalK-Pi (dieser Server): Unterspannung, Drosselung, Hitze, Speicher, Platte, Dauerlast
+	const pv = piVitals.self;
+	const pc = nr.piCfg ?? { on: true, tempC: 75, memPct: 90, diskPct: 90, loadPerCpu: 1.5 }; // Node-RED nicht erreichbar: Vorgaben
+	if (pc.on && pv?.v && now - pv.t < 10 * 60e3) {
+		const v = pv.v;
+		const iss = piIssues(v, pc);
+		const TXT: Record<PiIssue, string> = {
+			undervolt: tr('undervoltage – check power supply and cable'),
+			throttled: tr('CPU is being throttled'),
+			templimit: tr('temperature limit reached'),
+			hot: tr('{v} °C (limit {l} °C)', { v: dec(v.tempC ?? 0, 0), l: pc.tempC }),
+			mem: tr('memory {v} % used', { v: v.memPct ?? '?' }),
+			disk: tr('disk {v} % full ({f} GB free)', { v: v.diskPct ?? '?', f: v.diskFreeGB ?? '?' }),
+			load: tr('load {v} on {c} cores', { v: dec(v.load5 ?? 0, 1), c: v.cpus ?? '?' })
+		};
+		if (iss.length)
+			want.set('sys:pi', { id: 'sys:pi', level: 'warning', category: 'system', title: tr('SignalK Pi problem'), detail: iss.map((k) => TXT[k]).join(' · '), advice: tr('Radar, AIS, Node-RED and this app run on this Pi. Check ventilation, power supply and free disk space (Setup → System).') });
+	}
+	// eigener AIS-Sender (Cortex): Node-RED bewertet nach den bordweiten Einstellungen
+	const ax = nr.aistx;
+	if (nr.ok && ax?.on && ax.iss.length)
+		want.set('sys:aistx', { id: 'sys:aistx', level: 'warning', category: 'system', title: tr('AIS transmitter problem'), detail: ax.iss.map((k) => tr(k)).join(' · '), advice: tr(ax.iss.length === 1 && ax.iss[0] === 'antenna worse than usual' ? 'The antenna value is clearly above normal for SUKI: check plugs, cable (water, corrosion) and antenna before the Cortex reports a fault.' : 'Other boats may not see SUKI. Check the Cortex: silent mode, antenna and cable, GPS (tap AIS in the header).') });
 	if (settings.alarmPreset !== 'off' && now - Math.max(nr.t, appStart) > 3 * SYS_GRACE)
 		sys('sys:nr', 'warning', 'AIS alarm offline', tr('No connection to the AIS alarm on the Pi (Node-RED) – AIS collision alarms are not working.'));
 
@@ -449,7 +468,7 @@ export function evaluateAlarms(now = Date.now()) {
 	const unackedWarn = next.some((a) => a.level === 'warning' && !a.acked);
 	if (unackedAlarm && now - lastSound > 1100) {
 		lastSound = now;
-		const escalate = next.some((a) => a.category === 'watch' && a.level === 'alarm' && !a.acked && now - a.since > WATCH_ESCALATE_MS);
+		const escalate = next.some((a) => a.category === 'watch' && a.level === 'alarm' && !a.acked && now - a.since > settings.watchEscalateMin * 60e3);
 		playAlarm(escalate ? 1 : settings.alarmVolume);
 	} else if (!unackedAlarm && unackedWarn && now - lastWarnSound > 15000) {
 		lastWarnSound = now;

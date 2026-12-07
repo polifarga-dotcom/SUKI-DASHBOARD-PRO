@@ -78,6 +78,14 @@
 				<span>{t('Position')}</span><b class="small">{fmtLat(sel.pos.lat)}<br />{fmtLon(sel.pos.lon)}</b>
 				<span>{t('Age')}</span><b>{fmtTime(sel.ageS)}</b>
 			</div>
+			{#if sel.kind === 'ais' && /^[2-7]\d{8}$/.test(String(sel.vessel?.mmsi ?? ''))}
+				<!-- normale Links: erst beim Antippen geht die MMSI an den Dienst, vorher keine Anfrage -->
+				<div class="ext">
+					<a href="https://www.vesselfinder.com/vessels/details/{sel.vessel?.mmsi}" target="_blank" rel="noopener noreferrer"><Icon name="extlink" size={14} /> VesselFinder</a>
+					<!-- MarineTraffic: Schiffsseite per MMSI geht nicht mehr (landet auf der Weltkarte), daher die Karte an der Position -->
+					<a href="https://www.marinetraffic.com/en/ais/home/centerx:{sel.pos.lon.toFixed(4)}/centery:{sel.pos.lat.toFixed(4)}/zoom:14" target="_blank" rel="noopener noreferrer"><Icon name="extlink" size={14} /> MarineTraffic</a>
+				</div>
+			{/if}
 			<button class="call-btn" aria-expanded={!!call} onclick={() => (callFor = call ? null : sel.key)}><Icon name="volume" size={16} /> {t('Radio call')}</button>
 			{#if call}
 				<div class="call">
@@ -137,6 +145,8 @@
 	.grid span { color: var(--muted); }
 	.danger-btn { margin-top: 10px; width: 100%; }
 	.call-btn { margin-top: 10px; width: 100%; }
+	.ext { display: flex; gap: 8px; margin-top: 10px; }
+	.ext a { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--btn); color: var(--text); text-decoration: none; font-size: 13px; }
 	.call { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--btn); font-size: 15px; line-height: 1.45; user-select: text; }
 	.call .hint { margin-top: 6px; line-height: 1.3; }
 	.bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; gap: 8px; border-bottom: 1px solid var(--line); }

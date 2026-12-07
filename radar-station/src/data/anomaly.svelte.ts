@@ -6,7 +6,8 @@ export type Anomaly =
 	| { id: string; kind: 'water' | 'waterFast' | 'fuel'; l: number; since: number }
 	| { id: string; kind: 'waterFlow'; lpm: number; l: number; min: number; flow: number; since: number };
 export interface Learn { days: number; dcHours: number; engBands: number[]; rigDays: number; rigNeed: number }
-export interface Flow { pumpLpm: number; tapLpm: number }
+/** Durchfluss (l/min) und Meldeschwellen der Anomalie-Erkennung, auf dem Pi gespeichert */
+export interface Flow { pumpLpm: number; tapLpm: number; waterFastL: number; waterNightL: number; fuelL: number; rigPct: number; engHotC: number; engColdC: number; dcPct: number }
 export const anomaly = $state({ alerts: [] as Anomaly[], learn: null as Learn | null, flow: null as Flow | null });
 /** Pumpen-Fördermenge / Hahn-Durchfluss auf dem Pi speichern */
 export async function setFlow(f: Flow) {

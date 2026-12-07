@@ -111,7 +111,7 @@
 	const setSea = (v: boolean) => (ed ? (chartCfg.b.seamarks = v) : (chartCfg.seamarks = v));
 	const favCount = (ls: { id: string }[]) => ls.filter((l) => settings.wxFavs.includes(l.id)).length;
 	const wxAll = $derived([...chartCfg.layers].reverse().filter((l) => isWx(l.id) && wxModel(l.id)));
-	const wxShown = $derived(settings.wxFavOnly ? wxAll.filter((l) => settings.wxFavs.includes(l.id)) : wxAll);
+	const wxShown = $derived(settings.wxActiveOnly ? wxAll.filter((l) => l.on) : settings.wxFavOnly ? wxAll.filter((l) => settings.wxFavs.includes(l.id)) : wxAll);
 	const wxApi = $derived(wxShown.filter((l) => !wxModel(l.id)!.grib));
 	const wxGrib = $derived(wxShown.filter((l) => wxModel(l.id)!.grib));
 	const apiAll = $derived(wxAll.filter((l) => !wxModel(l.id)!.grib));
@@ -348,11 +348,13 @@
 			</select>
 		</label>
 		<MoonCard />
-		<div class="seg">
-			<button class:on={!settings.wxFavOnly} onclick={() => (settings.wxFavOnly = false)}>{t('All models')}</button>
-			<button class:on={settings.wxFavOnly} onclick={() => (settings.wxFavOnly = true)}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favCount(apiAll) })}</button>
+		<div class="seg sorts">
+			<button class:on={!settings.wxFavOnly && !settings.wxActiveOnly} onclick={() => ((settings.wxFavOnly = false), (settings.wxActiveOnly = false))}>{t('All models')}</button>
+			<button class:on={settings.wxActiveOnly} onclick={() => (settings.wxActiveOnly = true)}>{t('Active ({n})', { n: apiAll.filter((l) => l.on).length })}</button>
+			<button class:on={settings.wxFavOnly && !settings.wxActiveOnly} onclick={() => ((settings.wxFavOnly = true), (settings.wxActiveOnly = false))}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favCount(apiAll) })}</button>
 		</div>
-		{#if settings.wxFavOnly && !wxApi.length}<div class="muted small">{t('No favourites yet – tap the star next to a model under “All models”.')}</div>{/if}
+		{#if settings.wxActiveOnly && !wxApi.length}<div class="muted small">{t('No model switched on.')}</div>{/if}
+		{#if settings.wxFavOnly && !settings.wxActiveOnly && !wxApi.length}<div class="muted small">{t('No favourites yet – tap the star next to a model under “All models”.')}</div>{/if}
 		{#each wxApi as l (l.id)}{@render wxRow(l)}{/each}
 	</section>
 {:else if settings.layerSub === 'grib'}
@@ -366,11 +368,13 @@
 				{#each [25, 50, 100, 200, 400] as r}<option value={r}>± {r} nm</option>{/each}
 			</select>
 		</label>
-		<div class="seg">
-			<button class:on={!settings.wxFavOnly} onclick={() => (settings.wxFavOnly = false)}>{t('All models')}</button>
-			<button class:on={settings.wxFavOnly} onclick={() => (settings.wxFavOnly = true)}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favCount(gribAll) })}</button>
+		<div class="seg sorts">
+			<button class:on={!settings.wxFavOnly && !settings.wxActiveOnly} onclick={() => ((settings.wxFavOnly = false), (settings.wxActiveOnly = false))}>{t('All models')}</button>
+			<button class:on={settings.wxActiveOnly} onclick={() => (settings.wxActiveOnly = true)}>{t('Active ({n})', { n: gribAll.filter((l) => l.on).length })}</button>
+			<button class:on={settings.wxFavOnly && !settings.wxActiveOnly} onclick={() => ((settings.wxFavOnly = true), (settings.wxActiveOnly = false))}><Icon name="star" size={14} /> {t('Favourites only ({n})', { n: favCount(gribAll) })}</button>
 		</div>
-		{#if settings.wxFavOnly && !wxGrib.length}<div class="muted small">{t('No favourites yet – tap the star next to a model under “All models”.')}</div>{/if}
+		{#if settings.wxActiveOnly && !wxGrib.length}<div class="muted small">{t('No model switched on.')}</div>{/if}
+		{#if settings.wxFavOnly && !settings.wxActiveOnly && !wxGrib.length}<div class="muted small">{t('No favourites yet – tap the star next to a model under “All models”.')}</div>{/if}
 		{#each wxGrib as l (l.id)}{@render wxRow(l)}{/each}
 	</section>
 {:else}
@@ -432,14 +436,26 @@
 			<button class:on={settings.layerShow === 'api'} onclick={() => (settings.layerShow = 'api')}><Icon name="cloud" size={14} /> {t('Online ({n})', { n: allLayers.length - nLocal + 1 })}</button>
 			<button class:on={settings.layerShow === 'all'} onclick={() => (settings.layerShow = 'all')}>{t('All ({n})', { n: allLayers.length + 1 })}</button>
 		</div>
-		<div class="seg srcs">
-			<button class:on={settings.layerGroup} onclick={() => (settings.layerGroup = true)}>{t('By type')}</button>
-			<button class:on={!settings.layerGroup} onclick={() => (settings.layerGroup = false)}>{t('Drawing order')}</button>
+		<div class="seg srcs sorts">
+			<button class:on={settings.layerGroup && !settings.layerActive} onclick={() => ((settings.layerGroup = true), (settings.layerActive = false))}>{t('By type')}</button>
+			<button class:on={!settings.layerGroup && !settings.layerActive} onclick={() => ((settings.layerGroup = false), (settings.layerActive = false))}>{t('Drawing order')}</button>
+			<button class:on={settings.layerActive} onclick={() => (settings.layerActive = true)}>{t('Active ({n})', { n: shown.filter(isOn).length + (withSea && seaOn() ? 1 : 0) })}</button>
 			<button class="favbtn" class:on={settings.layerFavOnly} onclick={() => (settings.layerFavOnly = !settings.layerFavOnly)} aria-pressed={settings.layerFavOnly} title={t('Favourites only')} aria-label={t('Favourites only')}><Icon name="star" size={14} /> {favCount([...allLayers, { id: 'seamark' }])}</button>
 		</div>
-		<div class="muted small">{settings.layerGroup ? t('Cloud = loaded from the internet (cached on the Pi where allowed), disk = offline on the Pi or from on board. To change which layer is drawn on top, switch to “Drawing order”.') : t('Top of the list is drawn on top. Satellite images are often offset by 5–30 m – use “Align”.')}</div>
+		<div class="muted small">{settings.layerActive ? t('Switched-on layers first, in drawing order; below them the switched-off ones.') : settings.layerGroup ? t('Cloud = loaded from the internet (cached on the Pi where allowed), disk = offline on the Pi or from on board. To change which layer is drawn on top, switch to “Drawing order”.') : t('Top of the list is drawn on top. Satellite images are often offset by 5–30 m – use “Align”.')}</div>
 		{#if settings.layerFavOnly && !shown.length && !withSea}<div class="muted small">{t('No favourites yet – tap the star next to a layer under “All layers”.')}</div>{/if}
-		{#if settings.layerGroup}
+		{#if settings.layerActive}
+			{@const act = shown.filter(isOn)}
+			{@const sea = withSea && seaOn()}
+			{#if sea}{@render seamarkRow()}{/if}
+			{#each act as l (l.id)}{@render layerRow(l, false)}{/each}
+			{#if !act.length && !sea}<div class="muted small">{t('No layer switched on.')}</div>{/if}
+			{#if shown.length > act.length || (withSea && !sea)}
+				<div class="fhead small">{t('Switched off')}</div>
+				{#if withSea && !sea}{@render seamarkRow()}{/if}
+				{#each shown.filter((l) => !isOn(l)) as l (l.id)}{@render layerRow(l, false)}{/each}
+			{/if}
+		{:else if settings.layerGroup}
 			{#each grouped as gr (gr.g)}
 				{@const sea = gr.g === 'chart' && withSea}
 				<button class="ghead plain" onclick={() => toggleGroup(gr.g)} aria-expanded={!isClosed(gr.g)}>
@@ -528,6 +544,7 @@
 	.fav.faved { color: #f2b705; }
 	.fav.faved :global(svg path) { fill: currentColor; }
 	.srcs { display: flex; }
+	.sorts { flex-wrap: wrap; }
 	.srcs button { flex: 1; justify-content: center; white-space: nowrap; }
 	.subtabs { position: sticky; top: 0; z-index: 2; background: var(--panel); }
 	.subtabs .seg { display: flex; flex-wrap: nowrap; }

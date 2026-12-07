@@ -20,6 +20,8 @@ export interface ProviderInfo {
 	kind: Kind;
 	resolution: string | null;
 	maxNativeZoom: number;
+	/** Renderer-Version (neue Zahl = Kacheln im Browser-Cache veraltet) */
+	v?: number;
 	mode: 'cache' | 'live' | 'direct' | 'local';
 	prefetch: boolean;
 	prefetchMax: number;
@@ -65,6 +67,12 @@ export interface PresetView {
 	range: number;
 	free: boolean;
 	radarOpacity: number;
+	// seit 2026-12: Karte an/aus, Deckkraft und Splitscreen (ältere Presets ohne diese Felder lassen sie unverändert)
+	chart?: boolean;
+	chartOpacity?: number;
+	chartSplit?: 'off' | 'split' | 'swipe';
+	chartLink?: boolean;
+	swipeX?: number;
 }
 /** aktuelle Kartenansicht (schreibt RadarPane) und gewünschter Zoom aus einem Preset (liest RadarPane) */
 export const mapView = $state({ range: 0, want: 0, goto: null as null | { lat: number; lon: number }, pan: null as null | { lat: number; lon: number } });
@@ -226,7 +234,8 @@ export function moveLayer(id: string, dir: 1 | -1) {
 export function savePreset(name: string) {
 	const { presets, ...cfg } = $state.snapshot(chartCfg);
 	const i = chartCfg.presets.findIndex((p) => p.name === name);
-	const entry = { name, cfg, view: { range: mapView.range, free: settings.chartZoomFree, radarOpacity: settings.radarOpacity } };
+	const { chart, chartOpacity, chartSplit, chartLink, swipeX } = settings;
+	const entry = { name, cfg, view: { range: mapView.range, free: settings.chartZoomFree, radarOpacity: settings.radarOpacity, chart, chartOpacity, chartSplit, chartLink, swipeX } };
 	if (i >= 0) chartCfg.presets[i] = entry;
 	else chartCfg.presets.push(entry);
 	pushPresets();
@@ -241,6 +250,7 @@ export function applyPreset(name: string) {
 		// ältere Presets ohne Ansicht lassen Zoom und Radar-Deckkraft unverändert
 		settings.chartZoomFree = p.view.free;
 		settings.radarOpacity = p.view.radarOpacity;
+		for (const k of ['chart', 'chartOpacity', 'chartSplit', 'chartLink', 'swipeX'] as const) if (p.view[k] != null) (settings[k] as unknown) = p.view[k];
 		if (p.view.range > 0) mapView.want = p.view.range;
 	}
 }

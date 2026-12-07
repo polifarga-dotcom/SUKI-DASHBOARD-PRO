@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Offizielle Seewetter-Warnungen (WMO/GMDSS) der METAREA am Schiffsort; Gebiete in Bootsnähe zuerst
 	import { seawarn } from '../data/seawarn.svelte';
+	import { settings } from '../lib/settings.svelte';
 	import { fmtDist, NM } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
 
@@ -28,7 +29,7 @@
 		<div class="ok small">{t('No gale warning in force.')}</div>
 	{:else if seawarn.d}
 		{#each areas.filter((a) => a.near || open) as a}
-			<div class="row" class:near={a.near} class:alarm={a.near && a.bft >= 10}>
+			<div class="row" class:near={a.near} class:alarm={a.near && a.bft >= settings.seaAlarmBft}>
 				<span><b>{a.area}</b> <span class="muted">{a.nm ? fmtDist(a.nm * NM) : a.nm === 0 ? t('here') : ''}</span></span>
 				<span class="num">Bft {a.bft}</span>
 				<div class="txt small">{a.text}</div>
