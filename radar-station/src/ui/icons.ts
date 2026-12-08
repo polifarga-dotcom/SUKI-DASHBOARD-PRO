@@ -67,5 +67,10 @@ export const ICONS: Record<string, string> = {
 	mkRock: 'M2 20h20M4 20l4-8 3 4 3-7 6 11',
 	mkDive: 'M3 5h18v14H3zM3 5l18 14',
 	mkFish: 'M2 12c3-5 9-6 14-2l5-3v10l-5-3c-5 4-11 3-14-2zM7 11h.01',
-	mkInfo: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 11v6M12 7h.01'
+	mkInfo: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 11v6M12 7h.01',
+	// System-Screen: Batterie, Landstrom, Tank
+	battery: 'M2 7h16v10H2zM22 11v2M6 10v4M10 10v4',
+	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+	drop: 'M12 2.7l5.7 5.7a8 8 0 1 1-11.4 0z',
+	stats: 'M3 3v18h18M7 16v-4M12 16V8M17 16v-7'
 };

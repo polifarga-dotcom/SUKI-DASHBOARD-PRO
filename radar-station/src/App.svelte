@@ -27,6 +27,7 @@
 	import RadarTab from './ui/RadarTab.svelte';
 	import AlarmsTab from './ui/AlarmsTab.svelte';
 	import SetupScreen from './ui/SetupScreen.svelte';
+	import SystemScreen from './ui/SystemScreen.svelte';
 	import LayersTab from './ui/LayersTab.svelte';
 	import RadioTab from './ui/RadioTab.svelte';
 	import InstrumentsTab from './ui/InstrumentsTab.svelte';
@@ -288,6 +289,7 @@
 	] as const;
 	// Setup liegt im großen Kartenbereich (zu lang für die Seitenleiste)
 	let setupOpen = $state(false);
+	let systemOpen = $state(false); // Batterien, Solar, Tanks, Shelly – ebenfalls im Kartenbereich
 	if ((settings.sideTab as string) === 'settings') settings.sideTab = 'instruments'; // alte gespeicherte Auswahl
 </script>
 
@@ -329,9 +331,9 @@
 			<button class:on={settings.theme === 'night'} onclick={cycleTheme} title={t(THEME_NEXT[settings.theme])} aria-label={t(THEME_NEXT[settings.theme])}><Icon name={settings.theme === 'day' ? 'moon' : 'sun'} />{#if lbl}<span>{t(THEME_NEXT[settings.theme])}</span>{/if}</button>
 			{#if settings.alarmPreset === 'off' && nr.src !== 'cortex'}<button class="aisoff" onclick={() => { settings.sidePanel = true; settings.sideTab = 'alarms'; }} title={t('AIS collision alarms are off – tap to change')}>{t('AIS ALARM OFF')}</button>{/if}
 		{/snippet}
-		{#snippet mute()}
+		{#snippet mute(lbl = false)}
 			<button class="mutebtn" class:muted={!settings.alarmSound} onclick={() => { unlockAudio(); settings.alarmSound = !settings.alarmSound; }} title={settings.alarmSound ? t('Mute all alarm sounds') : t('Switch alarm sounds on')} aria-label={settings.alarmSound ? t('Mute all alarm sounds') : t('Switch alarm sounds on')} aria-pressed={!settings.alarmSound}>
-				<Icon name={settings.alarmSound ? 'volume' : 'volumeOff'} />{#if !settings.alarmSound && !narrow}<span>{t('MUTED')}</span>{/if}
+				<Icon name={settings.alarmSound ? 'volume' : 'volumeOff'} />{#if !settings.alarmSound && !narrow}<span>{t('MUTED')}</span>{:else if lbl}<span>{t('Mute all alarm sounds')}</span>{/if}
 			</button>
 		{/snippet}
 		{#snippet bell()}
@@ -341,7 +343,8 @@
 		{/snippet}
 		{#snippet panelSetup(lbl: boolean)}
 			<button class:on={settings.sidePanel} onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')}><Icon name="panel" />{#if lbl}<span>{t('Side panel')}</span>{/if}</button>
-			<button class:on={setupOpen} onclick={() => (setupOpen = !setupOpen)} title={t('Settings')} aria-label={t('Settings')} aria-pressed={setupOpen}><Icon name="gear" />{#if lbl}<span>{t('Settings')}</span>{/if}</button>
+			<button class:on={systemOpen} onclick={() => ((systemOpen = !systemOpen), (setupOpen = false))} title={t('System: batteries, solar, tanks, switches')} aria-label={t('System')} aria-pressed={systemOpen}><Icon name="battery" />{#if lbl}<span>{t('System')}</span>{/if}</button>
+			<button class:on={setupOpen} onclick={() => ((setupOpen = !setupOpen), (systemOpen = false))} title={t('Settings')} aria-label={t('Settings')} aria-pressed={setupOpen}><Icon name="gear" />{#if lbl}<span>{t('Settings')}</span>{/if}</button>
 		{/snippet}
 		{#snippet mob()}
 			<button class="mob" class:hold={mobHold} onpointerdown={mobDown} onpointerup={mobUp} onpointerleave={mobUp} onpointercancel={mobUp} title={t('Man overboard – hold')} aria-label={t('Man overboard – hold')}>MOB</button>
@@ -388,6 +391,7 @@
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 				<div class="moremenu" onclick={() => (menuOpen = false)}>
 					{@render toolBtns(true)}
+					{#if settings.alarmSound}{@render mute(true)}{/if}<!-- stumm geschaltet: Knopf steht in der Kopfzeile -->
 					{@render panelSetup(true)}
 				</div>
 			{/if}
@@ -398,13 +402,14 @@
 				<Icon name={settings.sidePanel ? 'chevronRight' : 'chevronLeft'} size={18} />
 			</button>
 			{#if setupOpen}<SetupScreen onclose={() => (setupOpen = false)} />{/if}
+			{#if systemOpen}<SystemScreen onclose={() => (systemOpen = false)} />{/if}
 			<div class="panes" class:dual>
 				{#key settings.radarBase}
 					<RadarPane radarId={settings.radarId} pane={0} label={dual ? 'A' : ''} />
 					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} />{/key}{/if}
 				{/key}
 			</div>
-			{#if !setupOpen}<MapBoxes />{/if}
+			{#if !setupOpen && !systemOpen}<MapBoxes />{/if}
 		</div>
 		{#if settings.sidePanel}
 			<aside class="side">

@@ -6,6 +6,7 @@
 	import CoralImport from './CoralImport.svelte';
 	import OfflineArea from './OfflineArea.svelte';
 	import DeviceBackup from './DeviceBackup.svelte';
+	import FullBackup from './FullBackup.svelte';
 	import { own } from '../data/signalk.svelte';
 	import { markdown } from '../lib/markdown';
 	// eingebaute Hilfe: docs/help.md (bei jeder Programmänderung mit aktualisieren)
@@ -360,6 +361,7 @@
 				{#if powerMsg}<div class="small">{powerMsg}</div>{/if}
 				<div class="muted small">{t('A Pi that has been shut down only starts again after switching its power off and on.')} {t('Vitals (temperature, load, memory, disk, uptime, power supply) are read every 5 minutes.')}</div>
 			</section>
+			<FullBackup />
 			<DeviceBackup />
 			<section>
 				<b>{t('Test')}</b>
@@ -402,7 +404,7 @@
 		.topics { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
 		.topics button { flex: none; }
 	}
-	section { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+	section, .content > :global(section) { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 	.ctl { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 	.chk { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

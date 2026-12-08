@@ -47,8 +47,32 @@ export const nr = $state({
 	/** bordweiter Ankeralarm (Supabase mfd-anchor, über Node-RED): gleicher Zustand wie Pro App, B&G-App und Mini Dash */
 	anchor: null as null | { act: boolean; dist: number | null; rad: number | null; lat: number | null; lon: number | null; chain: number; brg: number; hdg: number | null; prev: boolean; alarming: boolean; muted: boolean; gps: boolean },
 	/** in Node-RED quittierte Alarm-Schlüssel */
-	acked: [] as string[]
+	acked: [] as string[],
+	/** Energie vom Cerbo (Node-RED, wie Mini Dash Screen 2) und Tanks aus SignalK */
+	energy: null as null | Energy,
+	tanks: [] as Tank[],
+	/** Hauptbatterie mit Alarmschwelle (Mini Dash) */
+	batt: null as null | { st: string; soc: number | null; thr: number }
 });
+
+export interface Energy {
+	ok: boolean;
+	shore: { on: boolean; w: number | null; v: number | null };
+	inv: { st: string; w: number | null };
+	ac: { w: number | null; hist?: (number | null)[] };
+	dc: { w: number | null; hist?: (number | null)[] };
+	pv: { w: number | null; a: number | null; today: number | null; yest: number | null; mppts: { n: string; w: number | null; kwh: number | null }[]; hist?: (number | null)[] };
+	bat: { soc: number | null; v: number | null; a: number | null; w: number | null; st: string; ttg: string; n: string; hist?: (number | null)[] };
+	bats: { n: string; soc: number | null; v: number | null; a: number | null }[];
+}
+export interface Tank {
+	name: string;
+	kind: 'water' | 'fuel' | 'black';
+	pct: number | null;
+	l: number | null;
+	cap: number | null;
+	st: 'ok' | 'warn' | 'high' | 'na';
+}
 
 /** Ankeralarm fernbedienen (drop_now / up / radius / mute) wie das Mini Dash; liefert Fehlertext oder '' */
 export async function anchorAction(body: { action: 'drop_now' | 'set' | 'restore' | 'move' | 'radius' | 'up' | 'mute' | 'dry'; radius_m?: number; chain_length_m?: number; bearing_deg?: number }) {
@@ -229,6 +253,9 @@ async function poll() {
 		nr.aistx = s?.aistx ?? null;
 		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump');
 		nr.acked = s?.ackedKeys ?? [];
+		nr.energy = s?.energy ?? null;
+		nr.tanks = Array.isArray(s?.tanks) ? s.tanks : [];
+		nr.batt = s?.batt ?? null;
 		const a = s?.anchor, m = a?.map;
 		nr.anchor = m ? { act: !!a.act, dist: a.dist ?? null, rad: a.rad ?? null, lat: m.lat ?? null, lon: m.lon ?? null, chain: m.chain ?? 0, brg: m.brg ?? 0, hdg: m.hdg ?? null, prev: m.lat != null, alarming: !!m.alarming, muted: !!m.muted, gps: m.blat != null } : null;
 		if (Array.isArray(s?.mob)) syncShared('mob', s.mob);

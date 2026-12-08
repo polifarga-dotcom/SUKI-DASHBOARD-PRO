@@ -24,6 +24,9 @@ import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
 import { cleanPrefs, DEV_ID, MAX_DEVICES } from './devprefs.mjs';
 import { FUSION, fusionCmd, fusionState } from './fusion.mjs';
+import { shellyStore } from './shelly.mjs';
+import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropBlack, emptyUsage } from './usage.mjs';
+import { networkInterfaces } from 'node:os';
 import { fetchHistory, accumulate, liveStatus } from './starlink.mjs';
 import { coastCells, gebco, depthTile, coastTile } from './coastdata.mjs';
 import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
@@ -34,6 +37,7 @@ import { chartStore, safeRel, CHART_EXT, CONVERT_EXT } from './charts.mjs';
 import { cleanBoat, validPolar } from './boat.mjs';
 import { sample as anomSample, step as anomStep, list as anomList, learning as anomLearning, describe as anomDescribe, cleanFlow } from './anomaly.mjs';
 import { cm93Store } from './cm93.mjs';
+import { backupRoots, createBackup, readBackup, stageRestore, applyStaged } from './backup.mjs';
 import { enforceLimit } from './cachelimit.mjs';
 
 const PORT = Number(process.env.PORT ?? 8091);
@@ -46,6 +50,14 @@ const NODERED = process.env.NODERED ?? 'http://127.0.0.1:1880/esp-dash/api';
 const SK_SELF = SIGNALK.replace(/^ws/, 'http').replace(/\/stream.*$/, '/api/vessels/self');
 const UA = 'Radar-Station/0.3 (private yacht, chart-proxy)';
 
+// Komplett-Sicherung: zwischengelagerte Wiederherstellung übernehmen, bevor irgendetwas die Dateien liest
+const BACKUP_ROOTS = backupRoots(DATA, process.env.ESP_DASH ?? '/home/admin/esp-dash');
+const RESTORE_DIR = path.join(DATA, '.restore');
+{
+	const touched = await applyStaged(RESTORE_DIR, BACKUP_ROOTS).catch((e) => (console.error('restore', e), []));
+	if (touched.length) console.log('restore applied:', touched.join(', '));
+	if (touched.includes('esp-dash')) execFile('sudo', ['-n', '/usr/bin/systemctl', 'restart', 'nodered'], () => {}); // Node-RED liest seine Dateien nur beim Start
+}
 await fs.mkdir(path.join(DATA, 'coral'), { recursive: true });
 await fs.mkdir(CACHE, { recursive: true });
 // früh deklariert: Timer weiter unten (Logbuch) laufen schon, während der Start noch Karten einliest
@@ -96,6 +108,9 @@ function locked(file, fn) {
 // ── Herunterfahren der Pis ───────────────────────────────────────────────────
 // Bootsprofil: Name, Kennungen, Maße, Geräte-Adressen (boat.json); OpenCPN-Pi leer = keine Abschaltfunktion
 let boat = cleanBoat(await readJson('boat.json', {}));
+// Shelly-Geräte im eigenen /24 (privates IPv4 des Pi, nicht Tailscale 100.x)
+const lanIp = Object.values(networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal && /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address;
+const shelly = lanIp ? shellyStore(lanIp.replace(/\d+$/, ''), { load: () => readJson('shelly.json', []), save: (d) => writeJson('shelly.json', d) }) : null;
 const OPENCPN_KEY = path.join(process.env.HOME ?? '/home/admin', '.ssh/power_opencpn'); // ein Schlüssel für alle Rechner
 function reachable(host, port, ms = 1500) {
 	return new Promise((resolve) => {
@@ -409,6 +424,17 @@ const book = logStore(path.join(DATA, 'logbook'));
 await book.init();
 const getJson = (u) => fetch(u, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 const nrState = () => getJson(`${NODERED}/state?ais=0`);
+// Verbrauchsstatistik (Tanks, Hauptbatterie): alle 10 s aus Node-RED, jede Minute gespeichert
+const usage = dropBlack(backfillYears({ ...emptyUsage(), ...(await readJson('usage.json', {})) }));
+let usageTz = '', usageDirty = false;
+setInterval(async () => {
+	const s = await nrState();
+	if (!s) return;
+	usageTz = s.tz || usageTz;
+	usageStep(usage, s);
+	usageDirty = true;
+}, 10e3);
+setInterval(() => usageDirty && writeJson('usage.json', usage).then(() => (usageDirty = false)).catch(() => {}), 60e3);
 async function logEntry(k, txt, by) {
 	const [sk, nr] = await Promise.all([getJson(SK_SELF), nrState()]);
 	const e = { t: Date.now(), k, ...snapshot(sk, nr), ...(txt && { txt }), ...(by && { by }) };
@@ -1570,6 +1596,58 @@ const server = http.createServer(async (req, res) => {
 				}).catch(() => null);
 				if (r?.status === 401 || r?.status === 403) await writeJson('sk-token.json', { state: 'none', at: Date.now() }, 0o600); // Freigabe widerrufen
 				return json(res, r?.ok ? 200 : 502, { ok: !!r?.ok, status: r?.status ?? 0 });
+			}
+		}
+
+		if (what === 'usage') {
+			if (!a1 && req.method === 'GET') return json(res, 200, usageView(usage, usageTz));
+			if (a1 === 'reset' && req.method === 'POST') {
+				const { key } = JSON.parse(String(await body(req, 1e3)) || '{}');
+				if (!usageReset(usage, key)) return json(res, 400, { error: 'unknown key' });
+				await writeJson('usage.json', usage);
+				return json(res, 200, usageView(usage, usageTz));
+			}
+			if (a1 === 'year' && req.method === 'DELETE') {
+				const { year, key } = JSON.parse(String(await body(req, 1e3)) || '{}');
+				if (!usageDeleteYear(usage, String(year), key)) return json(res, 404, { error: 'no such yearly value' });
+				await writeJson('usage.json', usage);
+				return json(res, 200, usageView(usage, usageTz));
+			}
+		}
+
+		// Komplett-Sicherung als Download / Wiederherstellung aus einer solchen Datei (danach Neustart, siehe oben)
+		if (what === 'backup' && req.method === 'POST') {
+			if (!a1) {
+				const { client } = JSON.parse(String(await body(req, 5e6)) || '{}');
+				const { gz, count, skipped } = await createBackup(BACKUP_ROOTS, client && typeof client === 'object' ? client : {});
+				const day = new Date().toISOString().slice(0, 10);
+				res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="suki-backup-${day}.json.gz"`, 'X-Backup-Files': String(count), 'X-Backup-Skipped': skipped.join(',').slice(0, 2000), 'Cache-Control': 'no-store' });
+				return res.end(gz);
+			}
+			if (a1 === 'restore') {
+				const b = await readBackup(await body(req, 300e6), BACKUP_ROOTS).catch(() => null);
+				if (!b?.files.length) return json(res, 400, { error: 'not a backup file' });
+				// Sicherheitskopie des jetzigen Stands auf dem Pi (die letzten 3 bleiben)
+				const dir = path.join(DATA, 'backups');
+				await fs.mkdir(dir, { recursive: true });
+				await fs.writeFile(path.join(dir, `pre-restore-${Date.now()}.json.gz`), (await createBackup(BACKUP_ROOTS)).gz);
+				for (const f of (await fs.readdir(dir)).filter((n) => n.startsWith('pre-restore-')).sort().slice(0, -3)) await fs.rm(path.join(dir, f), { force: true });
+				await stageRestore(b.files, RESTORE_DIR);
+				json(res, 200, { ok: true, files: b.files.length, created: b.created, client: b.client });
+				setTimeout(() => process.exit(0), 1000); // systemd startet neu → applyStaged
+				return;
+			}
+		}
+
+		// Shelly im Bord-LAN: Liste mit Schaltzustand, schalten, neu suchen
+		if (what === 'shelly') {
+			if (!shelly) return json(res, 503, { error: 'no LAN address' });
+			if (!a1 && req.method === 'GET') return json(res, 200, await shelly.list());
+			if (a1 === 'scan' && req.method === 'POST') return json(res, 200, await shelly.scan());
+			if (!a1 && req.method === 'POST') {
+				const { id, on } = JSON.parse(String(await body(req, 1e3)) || '{}');
+				const ok = await shelly.set(id, on);
+				return json(res, ok === null ? 400 : ok ? 200 : 502, { ok: !!ok });
 			}
 		}
 
