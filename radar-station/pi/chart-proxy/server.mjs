@@ -23,7 +23,7 @@ import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName,
 import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
 import { cleanPrefs, DEV_ID, MAX_DEVICES } from './devprefs.mjs';
-import { cleanItem, MAX_ITEMS } from './inventory.mjs';
+import { KINDS as INV_KINDS, loadInv, cleanEntry as invClean, upsert as invUpsert, remove as invRemove } from './inventory.mjs';
 import { FUSION, fusionCmd, fusionState } from './fusion.mjs';
 import { shellyStore } from './shelly.mjs';
 import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropBlack, emptyUsage } from './usage.mjs';
@@ -1267,25 +1267,21 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		if (what === 'inventory') {
-			// Lagerhaltung: GET Liste, PUT = einen Artikel anlegen/ändern, DELETE /<id>
+			// Lagerhaltung: GET ganzes Dokument, PUT /<kind> = einen Eintrag anlegen/ändern, DELETE /<kind>/<id> (nicht, solange benutzt)
 			const F = 'inventory.json';
-			if (req.method === 'GET') return json(res, 200, await readJson(F, []));
-			if (req.method === 'PUT') {
-				const a = cleanItem(JSON.parse((await body(req, 1e4)).toString() || '{}'));
-				if (!a) return json(res, 400, { error: 'bad item' });
+			if (req.method === 'GET') return json(res, 200, loadInv(await readJson(F, null)));
+			if (!INV_KINDS.includes(a1)) return json(res, 404, { error: 'unknown kind' });
+			const e = req.method === 'PUT' ? JSON.parse((await body(req, 1e4)).toString() || '{}') : null;
+			if (req.method === 'PUT' || (req.method === 'DELETE' && a2)) {
 				return locked(F, async () => {
-					const cur = await readJson(F, []);
-					const i = cur.findIndex((x) => x.id === a.id);
-					if (i < 0 && cur.length >= MAX_ITEMS) return json(res, 400, { error: 'too many items' });
-					if (i < 0) cur.push(a);
-					else cur[i] = a; // Reihenfolge behalten
-					await writeJson(F, cur);
-					return json(res, 200, a);
+					const doc = loadInv(await readJson(F, null));
+					const c = e ? invClean(a1, e, doc) : null;
+					if (typeof c === 'string') return json(res, 400, { error: c });
+					const err = c ? invUpsert(doc, a1, c) : invRemove(doc, a1, a2);
+					if (err) return json(res, 400, { error: err });
+					await writeJson(F, doc);
+					return json(res, 200, c ?? { ok: true });
 				});
-			}
-			if (req.method === 'DELETE' && a1) {
-				await locked(F, async () => writeJson(F, (await readJson(F, [])).filter((x) => x.id !== a1)));
-				return json(res, 200, { ok: true });
 			}
 		}
 

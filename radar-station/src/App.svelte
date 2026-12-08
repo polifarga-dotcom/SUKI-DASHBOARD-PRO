@@ -293,11 +293,23 @@
 	let setupOpen = $state(false);
 	let systemOpen = $state(false); // Batterien, Solar, Tanks, Shelly – ebenfalls im Kartenbereich
 	let invOpen = $state(false); // Lagerhaltung, ebenfalls im Kartenbereich
+	let invAt = $state<string | null>(null);
 	loadInventory();
+	/** NFC-Tag an Kiste/Schrank: Link …#inv=<id> öffnet die Lagerhaltung mit diesem Ort */
+	function invFromHash() {
+		const m = /^#inv=([\w-]{4,40})$/.exec(location.hash);
+		if (!m) return;
+		history.replaceState(null, '', location.pathname + location.search);
+		invAt = m[1];
+		invOpen = true;
+		setupOpen = systemOpen = false;
+	}
+	invFromHash();
 	const invFlags = $derived(inv.items.filter((a) => itemState(a).flag).length);
 	if ((settings.sideTab as string) === 'settings') settings.sideTab = 'instruments'; // alte gespeicherte Auswahl
 </script>
 
+<svelte:window onhashchange={invFromHash} />
 <div class="app">
 		{#snippet chips()}
 			<button class="pill chipbtn" aria-pressed={pop === 'sk'} onclick={() => togglePop('sk')} class:ok={sk.connected} title={sk.connected ? t('SignalK connected') : t('SignalK disconnected')}>SK</button>
@@ -409,7 +421,7 @@
 			</button>
 			{#if setupOpen}<SetupScreen onclose={() => (setupOpen = false)} />{/if}
 			{#if systemOpen}<SystemScreen onclose={() => (systemOpen = false)} />{/if}
-			{#if invOpen}<InventoryScreen onclose={() => (invOpen = false)} />{/if}
+			{#if invOpen}<InventoryScreen at={invAt} onclose={() => ((invOpen = false), (invAt = null))} />{/if}
 			<div class="panes" class:dual>
 				{#key settings.radarBase}
 					<RadarPane radarId={settings.radarId} pane={0} label={dual ? 'A' : ''} />
