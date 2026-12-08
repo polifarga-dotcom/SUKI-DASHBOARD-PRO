@@ -23,6 +23,7 @@ import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName,
 import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
 import { cleanPrefs, DEV_ID, MAX_DEVICES } from './devprefs.mjs';
+import { cleanItem, MAX_ITEMS } from './inventory.mjs';
 import { FUSION, fusionCmd, fusionState } from './fusion.mjs';
 import { shellyStore } from './shelly.mjs';
 import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropBlack, emptyUsage } from './usage.mjs';
@@ -1261,6 +1262,29 @@ const server = http.createServer(async (req, res) => {
 			}
 			if (req.method === 'DELETE' && a1) {
 				await locked('routes.json', async () => writeJson('routes.json', (await readJson('routes.json', [])).filter((x) => x.id !== a1)));
+				return json(res, 200, { ok: true });
+			}
+		}
+
+		if (what === 'inventory') {
+			// Lagerhaltung: GET Liste, PUT = einen Artikel anlegen/ändern, DELETE /<id>
+			const F = 'inventory.json';
+			if (req.method === 'GET') return json(res, 200, await readJson(F, []));
+			if (req.method === 'PUT') {
+				const a = cleanItem(JSON.parse((await body(req, 1e4)).toString() || '{}'));
+				if (!a) return json(res, 400, { error: 'bad item' });
+				return locked(F, async () => {
+					const cur = await readJson(F, []);
+					const i = cur.findIndex((x) => x.id === a.id);
+					if (i < 0 && cur.length >= MAX_ITEMS) return json(res, 400, { error: 'too many items' });
+					if (i < 0) cur.push(a);
+					else cur[i] = a; // Reihenfolge behalten
+					await writeJson(F, cur);
+					return json(res, 200, a);
+				});
+			}
+			if (req.method === 'DELETE' && a1) {
+				await locked(F, async () => writeJson(F, (await readJson(F, [])).filter((x) => x.id !== a1)));
 				return json(res, 200, { ok: true });
 			}
 		}
