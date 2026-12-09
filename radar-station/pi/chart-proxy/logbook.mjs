@@ -12,6 +12,9 @@ const R2D = 180 / Math.PI;
 const MS2KN = 1.943844;
 const num = (v, f = 1, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * f * 10 ** d) / 10 ** d : null);
 const deg = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round((((v * R2D) % 360) + 360) % 360) : null);
+/** Bogenmaß → Grad −180…+180 (Windwinkel: negativ = Backbord) */
+const sdeg = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(((((v * R2D) % 360) + 540) % 360) - 180) : null);
+const kelvin = (v) => (typeof v === 'number' ? v - 273.15 : undefined);
 /** Wert eines SignalK-Knotens (direkt oder erste Quelle unter values) */
 const val = (n) => (n && typeof n === 'object' ? ('value' in n ? n.value : n.values ? Object.values(n.values)[0]?.value : undefined) : undefined);
 
@@ -32,7 +35,13 @@ export function snapshot(sk, nr) {
 		baro: num(val(env.outside?.pressure), 0.01) ?? num(nr?.baro?.hpa),
 		depth: num(val(env.depth?.belowTransducer) ?? val(env.depth?.belowKeel) ?? val(env.depth?.belowSurface)),
 		eng: num(nr?.engine?.hrs),
-		on: typeof nr?.engine?.on === 'boolean' ? nr.engine.on : null
+		on: typeof nr?.engine?.on === 'boolean' ? nr.engine.on : null,
+		awa: sdeg(val(env.wind?.angleApparent)) ?? num(nr?.engine?.awa, 1, 0),
+		soc: num(nr?.batt?.soc, 1, 0),
+		rpm: num(nr?.engine?.rpm, 1, 0),
+		etemp: nr?.engine?.tempLive ? num(nr.engine.temp, 1, 0) : null,
+		air: num(kelvin(val(env.outside?.temperature))),
+		water: num(kelvin(val(env.water?.temperature)))
 	};
 }
 
@@ -57,7 +66,7 @@ export function events(prev, cur, watchPrev, watchCur) {
 
 // ── Fahrt-Erkennung (portiert aus Supabase log-position): Start nach 2 min ≥ 1,5 kn (rückdatiert auf den ersten schnellen Moment),
 // Ende nach 15 min < 1,5 kn; Fahrtende = letzter Moment ≥ 0,5 kn, der ruhige Schwanz fällt weg. Trackpunkt alle 5 min.
-const START_KN = 1.5, CONFIRM_MS = 120e3, STOP_MS = 15 * 60e3, MOVE_KN = 0.5, PT_MS = 300e3, HOUR_M = 926; // 926 m = 0,5 sm
+const START_KN = 1.5, CONFIRM_MS = 120e3, STOP_MS = 15 * 60e3, MOVE_KN = 0.5, PT_MS = 300e3;
 const distM = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 const fixOf = (s) => (s.lat != null && s.lon != null ? { lat: s.lat, lon: s.lon } : null);
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -88,7 +97,6 @@ function makePt(st, s, t, fix) {
 export function voyage(st, s, uuid = randomUUID) {
 	const out = { ev: [], pts: [], ended: null }, fix = fixOf(s);
 	if (st.moving && !st.trip) st.moving = false; // Zustand aus der alten Version (ohne Fahrt-Objekt)
-	if (s.on) st.hourEng = true;
 	if (st.moving && s.off && st.lastT && s.t - st.lastT < 120e3) st.offMs = (st.offMs ?? 0) + (s.t - st.lastT);
 	st.lastT = s.t;
 	if (s.sog == null) return out; // Datenlücke: Zähler bleiben stehen (kein falsches Ende nach Ausfall)
@@ -139,6 +147,7 @@ export const toRow = (e) => ({
 	lat: nul(e.lat), lon: nul(e.lon), cog_deg: nul(e.cog), sog_kn: nul(e.sog),
 	wind_speed_kn: nul(e.tws), wind_dir_deg: nul(e.twd), apparent_wind_speed_kn: nul(e.aws), baro_hpa: nul(e.baro), depth_m: nul(e.depth),
 	engine_hours: nul(e.eng), engine_on: !!e.on, distance_nm: e.dist ? e.dist : null,
+	apparent_wind_angle_deg: nul(e.awa), batt_soc: nul(e.soc), engine_rpm: nul(e.rpm), engine_temp_c: nul(e.etemp), air_temp_c: nul(e.air), water_temp_c: nul(e.water),
 	source: e.k === 'n' ? 'manual' : 'auto',
 	notes: e.k === 'n' ? (e.by ? `${e.txt} (${e.by})` : nul(e.txt)) : e.k === 'e' ? e.txt : null
 });
@@ -148,6 +157,27 @@ export const fromRow = (r) => ({
 	lat: nul(r.lat), lon: nul(r.lon), cog: nul(r.cog_deg), sog: nul(r.sog_kn), hdg: null, tws: nul(r.wind_speed_kn), twd: nul(r.wind_dir_deg),
 	aws: nul(r.apparent_wind_speed_kn), baro: nul(r.baro_hpa), depth: nul(r.depth_m), eng: nul(r.engine_hours)
 });
+
+// ── Fahrtenliste für die Radar-App (trips.json): beendete Fahrten mit Ortsnamen aus Supabase, offene aus dem Recorder ──
+/** Fahrt für die Anzeige (Zeiten in ms) */
+export const tripView = (tr, open = false) => ({
+	id: tr.id, name: tr.name ?? null, from_port: tr.from_port ?? null, to_port: tr.to_port ?? null, notes: tr.notes ?? null,
+	started_at: tr.started_at, ended_at: open ? null : tr.ended_at,
+	total_nm: tr.total_nm ?? 0, sail_nm: tr.sail_nm ?? 0, motor_nm: tr.motor_nm ?? 0, sail_time_s: tr.sail_time_s ?? 0, motor_time_s: tr.motor_time_s ?? 0,
+	avg_sog_kn: tr.avg_sog_kn ?? null, max_sog_kn: tr.max_sog_kn || null, engine_hours: tr.engine_hours ?? null
+});
+/** beendete Fahrt aufnehmen bzw. Namen aus der Sync-Antwort übernehmen; neueste zuerst */
+export function mergeTrips(list, add = [], ports = []) {
+	const by = new Map(list.map((t) => [t.id, t]));
+	for (const t of add) by.set(t.id, { ...by.get(t.id), ...tripView(t) });
+	for (const p of ports) if (by.has(p.id)) by.set(p.id, { ...by.get(p.id), name: p.name, from_port: p.from_port, to_port: p.to_port, notes: p.notes ?? null });
+	return [...by.values()].sort((a, b) => b.started_at - a.started_at);
+}
+/** Einträge einer Fahrt (alle Arten), zeitlich sortiert */
+export async function tripEntries(book, tr) {
+	const to = tr.ended_at ?? Date.now();
+	return (await book.read(tr.started_at - 3600e3, to + 3600e3)).filter((e) => e.trip === tr.id);
+}
 const iso = (t) => (t == null ? null : new Date(t).toISOString());
 /** Fahrt → Upload-Zeile (from/to als Position, die Edge Function sucht den Ortsnamen) */
 export const tripRow = (tr) => ({
@@ -193,7 +223,7 @@ export function applySync(st, batch, r) {
 /**
  * Puffer komplett hochladen: Paket für Paket, bis nichts mehr offen ist. Scheitert ein Aufruf (offline, Serverfehler),
  * bleibt der Cursor stehen und alles wird beim nächsten Versuch erneut geschickt (Upsert per id, keine Dubletten).
- * post(body) → Antwort-JSON oder Fehler; save() sichert den Zustand nach jedem Paket. Liefert die Zahl der Aufrufe.
+ * post(body) → Antwort-JSON oder Fehler; save(antwort) sichert den Zustand nach jedem Paket. Liefert die Zahl der Aufrufe.
  */
 export async function syncAll(st, book, post, save) {
 	let calls = 0;
@@ -207,7 +237,7 @@ export async function syncAll(st, book, post, save) {
 			const have = new Set((await book.read(t - 864e5, t + 864e5)).map(entryId));
 			if (!have.has(n.id)) await book.append(fromRow(n));
 		}
-		await save();
+		await save(r);
 		if (!b.more && !r.moreNotes) break;
 	}
 	return calls;
@@ -215,15 +245,8 @@ export async function syncAll(st, book, post, save) {
 /** nächster Versuch: nach Erfolg 30 min, nach Fehler 2 → 4 → … → 30 min (offshore ohne Netz kostet das nichts, Netz zurück = bald hochgeladen) */
 export const syncDelay = (fails) => (fails ? Math.min(2 * 60e3 * 2 ** (fails - 1), 30 * 60e3) : 30 * 60e3);
 
-/** zur vollen Stunde: Eintrag fällig? (Fahrt, Motor lief oder > 0,5 sm versetzt; sonst nur alle 6 h UTC) */
-export function hourDue(st, s) {
-	const fix = fixOf(s);
-	const moved = st.hourPos && fix ? distM(st.hourPos, fix) > HOUR_M : false;
-	const due = !!(st.moving || st.hourEng || s.on || moved) || new Date(s.t).getUTCHours() % 6 === 0;
-	st.hourPos = fix ?? st.hourPos;
-	st.hourEng = false;
-	return due;
-}
+/** zur vollen Stunde: Eintrag nur während einer Fahrt (am Anker reichen die Ereignisse) */
+export const hourDue = (st) => !!st.moving;
 
 export function logStore(dir) {
 	const months = async () => (await fs.readdir(dir).catch(() => [])).filter(isMonthFile).sort();

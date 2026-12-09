@@ -110,6 +110,8 @@ Deno.serve(async (req) => {
     wind_speed_kn: num(e.wind_speed_kn), wind_dir_deg: num(e.wind_dir_deg), apparent_wind_speed_kn: num(e.apparent_wind_speed_kn),
     baro_hpa: num(e.baro_hpa), depth_m: num(e.depth_m), engine_hours: num(e.engine_hours), engine_on: e.engine_on === true,
     distance_nm: num(e.distance_nm), source: e.source === 'manual' ? 'manual' : 'auto', notes: str(e.notes),
+    apparent_wind_angle_deg: num(e.apparent_wind_angle_deg), batt_soc: num(e.batt_soc), engine_rpm: num(e.engine_rpm) != null ? Math.round(e.engine_rpm) : null,
+    engine_temp_c: num(e.engine_temp_c), air_temp_c: num(e.air_temp_c), water_temp_c: num(e.water_temp_c),
   }));
   let errors = 0;
   for (let i = 0; i < rows.length; i += 500) {
@@ -134,8 +136,13 @@ Deno.serve(async (req) => {
   const moreNotes = (notes?.length ?? 0) === 200;
   if (moreNotes) now = notes!.at(-1)!.created_at; // Rest beim nächsten Aufruf
 
+  // Ortsnamen/Namen der gesendeten Fahrten zurück (Fahrtenliste der Radar-App)
+  const { data: ports } = tripIds.length
+    ? await sb.from('log_trips').select('id, name, from_port, to_port, notes').eq('boat_id', boatId).in('id', tripIds)
+    : { data: [] };
+
   return json({
-    now, moreNotes, auto: cfg.auto_trip_enabled !== false, closed,
+    now, moreNotes, ports: ports ?? [], auto: cfg.auto_trip_enabled !== false, closed,
     open: open && !tripIds.includes(open.id) ? open : null,
     notes: (notes ?? []).filter((n) => !sent.has(n.id)),
   });

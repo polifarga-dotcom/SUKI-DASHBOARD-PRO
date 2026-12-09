@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { snapshot, events, logStore, voyage, hourDue, entryId, toRow, fromRow, syncBatch, applySync, SYNC_BATCH, SYNC_TRIPS, syncAll, syncDelay } from './logbook.mjs';
+import { snapshot, events, logStore, voyage, hourDue, entryId, toRow, fromRow, syncBatch, applySync, SYNC_BATCH, SYNC_TRIPS, syncAll, syncDelay, tripView, mergeTrips, tripEntries } from './logbook.mjs';
 
 describe('logbook', () => {
 	it('takes a snapshot from SignalK and Node-RED', () => {
@@ -10,7 +10,7 @@ describe('logbook', () => {
 			navigation: { position: { value: { latitude: 36.781923, longitude: 14.546968 } }, speedOverGround: { value: 3 }, courseOverGroundTrue: { value: Math.PI / 2 } },
 			environment: { wind: { speedTrue: { value: 10 }, directionTrue: { values: { a: { value: Math.PI } } } }, outside: { pressure: { value: 101250 } } }
 		};
-		expect(snapshot(sk, { engine: { hrs: 943.6 }, wind: { kn: 12 } })).toEqual({ lat: 36.78192, lon: 14.54697, cog: 90, sog: 5.8, hdg: null, tws: 19.4, twd: 180, aws: 12, baro: 1012.5, depth: null, eng: 943.6, on: null });
+		expect(snapshot(sk, { engine: { hrs: 943.6 }, wind: { kn: 12 } })).toEqual({ lat: 36.78192, lon: 14.54697, cog: 90, sog: 5.8, hdg: null, tws: 19.4, twd: 180, aws: 12, baro: 1012.5, depth: null, eng: 943.6, on: null, awa: null, soc: null, rpm: null, etemp: null, air: null, water: null });
 		expect(snapshot(null, null).lat).toBeNull();
 	});
 	it('detects events between two states', () => {
@@ -106,15 +106,30 @@ describe('logbook', () => {
 		expect(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z', notes: 'hi' })).toMatchObject({ t: e.t, k: 'n', id: 'u', src: 'pro', txt: 'hi' });
 		expect(entryId(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z' }))).toBe('u');
 	});
-	it('writes hourly entries only underway, otherwise every 6 h', () => {
-		const st = {}, h = (H, lat, on = false) => hourDue(st, { t: Date.UTC(2026, 10, 22, H), lat, lon: 14.55, on });
-		h(5, 36.78); // erster Lauf merkt sich nur die Position
-		expect(h(7, 36.7801)).toBe(false); // am Anker geschwoit (~11 m)
-		expect(h(12, 36.7802)).toBe(true); // 12 UTC: Sechs-Stunden-Eintrag
-		expect(h(13, 36.7802, true)).toBe(true); // Motor an
-		expect(h(14, 36.80)).toBe(true); // 2 km versetzt
-		st.moving = true;
-		expect(h(15, 36.80)).toBe(true);
+	it('writes hourly entries only during a trip', () => {
+		expect(hourDue({})).toBe(false);
+		expect(hourDue({ moving: false, hourEng: true })).toBe(false); // am Anker, auch mit Motor: nur Ereignisse
+		expect(hourDue({ moving: true })).toBe(true);
+	});
+	it('reads the full set of values', () => {
+		const sk = { environment: { wind: { angleApparent: { value: -0.26 } }, outside: { temperature: { value: 300.75 } }, water: { temperature: { value: 295.15 } } } };
+		expect(snapshot(sk, { batt: { soc: 97 }, engine: { rpm: 1850, temp: 81, tempLive: true, on: true } })).toMatchObject({ awa: -15, soc: 97, rpm: 1850, etemp: 81, air: 27.6, water: 22, on: true });
+		expect(snapshot(null, { engine: { temp: 43, tempLive: false } }).etemp).toBeNull(); // kalter Motor: kein Messwert
+		expect(toRow({ t: 0, k: 'p', awa: -15, soc: 97, rpm: 1850, air: 27.6 })).toMatchObject({ apparent_wind_angle_deg: -15, batt_soc: 97, engine_rpm: 1850, air_temp_c: 27.6 });
+	});
+	it('keeps the trip list for the Radar app', async () => {
+		const a = { id: 'a', started_at: 1, ended_at: 2, total_nm: 3, sogSum: 9, n: 3, from: { lat: 1, lon: 2 } };
+		let list = mergeTrips([], [a]);
+		expect(list[0]).not.toHaveProperty('sogSum'); // Recorder-Interna bleiben draußen
+		list = mergeTrips(list, [{ id: 'b', started_at: 5, ended_at: 6 }], [{ id: 'a', name: 'Syracuse → Malta', from_port: 'Syracuse', to_port: 'Malta' }]);
+		expect(list.map((t) => t.id)).toEqual(['b', 'a']);
+		expect(list[1]).toMatchObject({ name: 'Syracuse → Malta', total_nm: 3 });
+		expect(tripView({ id: 'c', started_at: 1, ended_at: 9 }, true).ended_at).toBeNull();
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trip-'));
+		const book = logStore(dir);
+		await book.init();
+		for (const e of [{ t: 10e6, k: 'p', trip: 'a' }, { t: 11e6, k: 'h', trip: 'a' }, { t: 12e6, k: 'p', trip: 'b' }, { t: 13e6, k: 'n' }]) await book.append(e);
+		expect((await tripEntries(book, { id: 'a', started_at: 10e6, ended_at: 12e6 })).map((e) => e.k)).toEqual(['p', 'h']);
 	});
 	it('uploads the whole offline buffer once the internet is back (offshore)', async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'logsync-'));

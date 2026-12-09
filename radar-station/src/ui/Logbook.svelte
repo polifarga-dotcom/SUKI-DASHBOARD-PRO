@@ -7,8 +7,10 @@
 	import { watchNow, zoned, dayOf } from '../../pi/chart-proxy/watch.mjs';
 	import Icon from './Icon.svelte';
 	import { boatName } from '../data/boat.svelte';
+	import LogTrips from './LogTrips.svelte';
 
-	interface Entry { t: number; k: 'h' | 'e' | 'n' | 'p'; src?: 'pro'; lat: number | null; lon: number | null; cog: number | null; sog: number | null; hdg: number | null; tws: number | null; twd: number | null; aws: number | null; baro: number | null; depth: number | null; eng: number | null; txt?: string; by?: string }
+	interface Entry { t: number; k: 'h' | 'e' | 'n' | 'p'; src?: 'pro'; lat: number | null; lon: number | null; cog: number | null; sog: number | null; hdg: number | null; tws: number | null; twd: number | null; aws: number | null; baro: number | null; depth: number | null; eng: number | null; on?: boolean | null; awa?: number | null; soc?: number | null; rpm?: number | null; air?: number | null; water?: number | null; txt?: string; by?: string }
+	let showTrips = $state(false);
 	const API = '/tiles/api/log';
 	let list = $state<Entry[]>([]);
 	let days = $state(1); // 0 = eigener Zeitraum von–bis
@@ -107,9 +109,10 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 <section>
 	<div class="title">
 		<b>{t('Logbook')}</b>
+		<button class="mini" onclick={() => (showTrips = true)}><Icon name="route" size={14} /> {t('Trips')}</button>
 		<button class="mini" onclick={print} disabled={!list.length} title={t('Print or save as PDF')}><Icon name="download" size={14} /> {t('Print / PDF')}</button>
 	</div>
-	<div class="muted small">{t('The Pi logs departure and arrival automatically, writes an entry every hour while underway (otherwise every 6 h) and records alarms, anchor, engine, MOB and watch changes – even when no app is open.')}</div>
+	<div class="muted small">{t('The Pi logs trips automatically (track every 5 min, an entry every hour while underway) and records alarms, anchor, engine, MOB and watch changes – even when no app is open. Same logbook as the Pro app.')}</div>
 	<div class="noterow">
 		<input bind:value={note} maxlength="500" placeholder={t('Note, e.g. reefed, sails, crew …')} onkeydown={(e) => e.key === 'Enter' && add()} />
 		<button onclick={add} disabled={busy || !note.trim()}><Icon name="plus" size={14} /> {t('Add')}</button>
@@ -129,15 +132,17 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 	{#if err}<div class="warn small">{err}</div>{/if}
 </section>
 
+{#if showTrips}<LogTrips onclose={() => (showTrips = false)} />{/if}
+
 <section class="list">
-	{#each list as e (e.t + e.k)}
+	{#each list as e, i (i)}
 		<div class="e {e.k}">
 			<div class="row">
 				<span class="tm num">{time(e.t)}</span>
 				<span class="tx">{text(e)}{#if e.by}<span class="muted"> · {e.by}</span>{/if}{#if e.src === 'pro'}<span class="muted"> · {t('Pro app')}</span>{/if}</span>
 				{#if e.k === 'n'}<button class="mini" onclick={() => del(e)} title={t('Delete this note?')}><Icon name="trash" size={13} /></button>{/if}
 			</div>
-			<div class="muted small num">{fmtLat(e.lat)} {fmtLon(e.lon)} · {deg3(e.cog)} {n(e.sog)} kn · {t('Wind')} {wind(e)} · {n(e.baro)} hPa{#if e.depth != null} · {n(e.depth)} m{/if}</div>
+			<div class="muted small num">{fmtLat(e.lat)} {fmtLon(e.lon)} · {deg3(e.cog)} {n(e.sog)} kn · {t('Wind')} {wind(e)} · {n(e.baro)} hPa{#if e.depth != null} · {n(e.depth)} m{/if}{#if e.awa != null} · AWA {Math.abs(e.awa)}°{e.awa < 0 ? t('P') : t('S')}{/if}{#if e.air != null} · {t('Air')} {n(e.air)} °C{/if}{#if e.water != null} · {t('Water')} {n(e.water)} °C{/if}{#if e.soc != null} · SOC {e.soc} %{/if}{#if e.rpm != null} · {e.rpm} rpm{/if}{#if e.eng != null} · {n(e.eng)} h{/if}</div>
 		</div>
 	{:else}
 		<div class="muted small">{t('No entries in this period yet.')}</div>

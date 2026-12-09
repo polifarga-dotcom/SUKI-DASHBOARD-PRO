@@ -18,7 +18,7 @@ import { cleanRoute, MAX_ROUTES, toGpx } from './routes.mjs';
 import { checkRoute } from './routecheck.mjs';
 import { cleanPlotter, listDirs, sendGpx, gpxName } from './plotter.mjs';
 import { pwStore } from './pwstore.mjs';
-import { logStore, snapshot, events, voyage, hourDue, entryId, syncAll, syncDelay } from './logbook.mjs';
+import { logStore, snapshot, events, voyage, hourDue, entryId, syncAll, syncDelay, tripView, mergeTrips, tripEntries } from './logbook.mjs';
 import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName, mapName, AUTO_NAME } from './anchorlog.mjs';
 import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
@@ -449,7 +449,7 @@ const vst = await readJson('logvoyage.json', {});
 let snap = null;
 const hourly = () =>
 	setTimeout(async () => {
-		if (snap && hourDue(vst, { ...snap, t: Date.now() })) await logEntry('h').catch(() => {});
+		if (hourDue(vst)) await logEntry('h').catch(() => {});
 		await writeJson('logvoyage.json', vst).catch(() => {});
 		hourly();
 	}, 3600e3 - (Date.now() % 3600e3) + 2000);
@@ -464,6 +464,7 @@ setInterval(async () => {
 	const off = !!coastSeg && snap.lat != null && nearestCoast(coastSeg, snap, 12 * 1852 + 100) > 12 * 1852;
 	const v = voyage(vst, { ...snap, t: Date.now(), off, anchor: !!cur?.anchor?.act });
 	for (const p of v.pts) await book.append(p).catch(() => {});
+	if (v.ended) await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), [v.ended])));
 	for (const txt of [...v.ev, ...events(nrPrev, cur, watchPrev, w)]) await logEntry('e', txt).catch(() => {});
 	if (vst.moving !== was || v.pts.length) await writeJson('logvoyage.json', vst).catch(() => {});
 	if (vst.moving !== was) logSync(); // Fahrtbeginn/-ende sofort melden
@@ -488,7 +489,11 @@ async function logSync() {
 			if (!r.ok) throw new Error(`HTTP ${r.status}`);
 			return r.json();
 		};
-		const calls = await syncAll(vst, book, post, () => writeJson('logvoyage.json', vst));
+		const save = async (r) => {
+			await writeJson('logvoyage.json', vst);
+			if (r.ports?.length) await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), [], r.ports)));
+		};
+		const calls = await syncAll(vst, book, post, save);
 		if (syncFails) console.log(`logsync: online again, buffer uploaded in ${calls} call(s)`);
 		syncFails = 0;
 	} catch (e) {
@@ -1458,11 +1463,17 @@ const server = http.createServer(async (req, res) => {
 
 		// Logbuch: GET ?from&to (ms), POST {txt, by} = Notiz (mit aktuellen Messwerten), DELETE /log/<t> = Notiz löschen
 		if (what === 'log') {
-			if (req.method === 'GET') {
+			if (req.method === 'GET' && !a1) {
 				const to = Number(u.searchParams.get('to')) || Date.now() + 60e3;
 				const from = Number(u.searchParams.get('from')) || to - 86400e3;
 				if (to - from > 400 * 86400e3) return json(res, 400, { error: 'range max 400 days' });
 				return json(res, 200, await book.read(from, to));
+			}
+			// Fahrten (wie in der Pro-App): Liste mit offener Fahrt oben, Einträge einer Fahrt
+			if (req.method === 'GET' && a1 === 'trips') return json(res, 200, [...(vst.trip ? [tripView(vst.trip, true)] : []), ...(await readJson('trips.json', []))]);
+			if (req.method === 'GET' && a1 === 'trip' && a2) {
+				const tr = vst.trip?.id === a2 ? vst.trip : (await readJson('trips.json', [])).find((x) => x.id === a2);
+				return tr ? json(res, 200, await tripEntries(book, tr)) : json(res, 404, { error: 'unknown trip' });
 			}
 			if (req.method === 'POST' && !a1) {
 				const { txt, by } = JSON.parse(String(await body(req, 4e3)));
