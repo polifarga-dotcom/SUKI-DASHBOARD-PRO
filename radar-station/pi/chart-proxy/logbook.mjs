@@ -140,105 +140,169 @@ export function entryId(e) {
 	const h = createHash('sha1').update(`suki-log:${e.t}:${e.k}:${e.txt ?? ''}`).digest('hex');
 	return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
-const nul = (v) => v ?? null;
-/** Pi-Eintrag → Zeile in log_entries */
-export const toRow = (e) => ({
-	id: entryId(e), trip_id: nul(e.trip), logged_at: new Date(e.t).toISOString(),
-	lat: nul(e.lat), lon: nul(e.lon), cog_deg: nul(e.cog), sog_kn: nul(e.sog),
-	wind_speed_kn: nul(e.tws), wind_dir_deg: nul(e.twd), apparent_wind_speed_kn: nul(e.aws), baro_hpa: nul(e.baro), depth_m: nul(e.depth),
-	engine_hours: nul(e.eng), engine_on: !!e.on, distance_nm: e.dist ? e.dist : null,
-	apparent_wind_angle_deg: nul(e.awa), batt_soc: nul(e.soc), engine_rpm: nul(e.rpm), engine_temp_c: nul(e.etemp), air_temp_c: nul(e.air), water_temp_c: nul(e.water),
-	source: e.k === 'n' ? 'manual' : 'auto',
-	notes: e.k === 'n' ? (e.by ? `${e.txt} (${e.by})` : nul(e.txt)) : e.k === 'e' ? e.txt : null
-});
-/** Notiz aus der Pro-App → Pi-Eintrag */
-export const fromRow = (r) => ({
-	t: Date.parse(r.logged_at), k: 'n', id: r.id, src: 'pro', txt: r.notes ?? r.sails ?? '',
-	lat: nul(r.lat), lon: nul(r.lon), cog: nul(r.cog_deg), sog: nul(r.sog_kn), hdg: null, tws: nul(r.wind_speed_kn), twd: nul(r.wind_dir_deg),
-	aws: nul(r.apparent_wind_speed_kn), baro: nul(r.baro_hpa), depth: nul(r.depth_m), eng: nul(r.engine_hours)
-});
+const nul = (v) => (v === undefined ? null : v);
+const iso = (t) => (t == null ? null : new Date(t).toISOString());
+// Pi-Feld ↔ Spalte in log_entries: ein Datenfeed für Pro- und Radar-App (hdg gibt es nur auf dem Pi)
+const COLS = [
+	['lat', 'lat'], ['lon', 'lon'], ['cog', 'cog_deg'], ['sog', 'sog_kn'], ['dist', 'distance_nm'], ['tws', 'wind_speed_kn'], ['twd', 'wind_dir_deg'],
+	['aws', 'apparent_wind_speed_kn'], ['awa', 'apparent_wind_angle_deg'], ['baro', 'baro_hpa'], ['depth', 'depth_m'], ['air', 'air_temp_c'],
+	['water', 'water_temp_c'], ['soc', 'batt_soc'], ['rpm', 'engine_rpm'], ['etemp', 'engine_temp_c'], ['eng', 'engine_hours'], ['wave', 'wave_height_m'],
+	['wper', 'wave_period_s'], ['sea', 'sea_state'], ['sails', 'sails'], ['txt', 'notes'], ['by', 'author']
+];
+export const KINDS = ['p', 'h', 'e', 'n'];
+/** Art eines Supabase-Eintrags; alte Zeilen ohne kind: von Hand = Notiz, mit Text = Ereignis, sonst Trackpunkt */
+export const kindOf = (r) => (KINDS.includes(r.kind) ? r.kind : r.source === 'manual' ? 'n' : r.notes ? 'e' : 'p');
+/** Pi-Eintrag → Zeile in log_entries (auch die Form, die die Logbuch-Ansicht beider Apps bekommt) */
+export function toRow(e) {
+	const r = { id: entryId(e), trip_id: nul(e.trip), logged_at: iso(e.t), kind: e.k, source: e.k === 'n' ? 'manual' : 'auto', engine_on: !!e.on };
+	for (const [p, c] of COLS) r[c] = nul(e[p]);
+	if (!r.distance_nm) r.distance_nm = null;
+	if (e.u) r.updated_at = iso(e.u);
+	return r;
+}
+/** Zeile aus Supabase → Pi-Eintrag (alle Felder, auch leere: eine in der Pro-App gelöschte Notiz verschwindet auch hier) */
+export function fromRow(r) {
+	const e = { t: Date.parse(r.logged_at), k: kindOf(r), id: r.id, src: 'pro', trip: r.trip_id ?? null, on: !!r.engine_on };
+	for (const [p, c] of COLS) e[p] = r[c] ?? null;
+	if (r.updated_at) e.u = Date.parse(r.updated_at);
+	return e;
+}
+// in beiden Apps änderbar (wie in Logbuch-Apps üblich: Text, Segel, Seegang, Wetter von Hand nachtragen/korrigieren)
+export const ENTRY_EDIT = { notes: 'text', sails: 'text', author: 'text', sea_state: [0, 9], wind_speed_kn: [0, 150], wind_dir_deg: [0, 360], baro_hpa: [850, 1100], wave_height_m: [0, 30] };
+export const TRIP_EDIT = ['name', 'from_port', 'to_port', 'skipper', 'crew', 'notes'];
+/** Änderung prüfen (Vertrauensgrenze: kommt aus dem Browser); null = ungültig */
+export function cleanEdit(patch, allowed) {
+	const out = {};
+	for (const [k, v] of Object.entries(patch ?? {})) {
+		const rule = Array.isArray(allowed) ? (allowed.includes(k) ? 'text' : undefined) : allowed[k];
+		if (!rule) return null;
+		if (v === null || v === '') out[k] = null;
+		else if (rule === 'text') out[k] = String(v).trim().slice(0, 2000) || null;
+		else {
+			const n = Number(v);
+			if (!Number.isFinite(n) || n < rule[0] || n > rule[1]) return null;
+			out[k] = k === 'sea_state' ? Math.round(n) : n;
+		}
+	}
+	return out;
+}
+/** Spalten-Änderung auf einen Pi-Eintrag anwenden */
+export function patchEntry(e, patch, u) {
+	const byCol = Object.fromEntries(COLS.map(([p, c]) => [c, p]));
+	const out = { ...e, id: entryId(e), u };
+	for (const [c, v] of Object.entries(patch)) out[byCol[c]] = v;
+	return out;
+}
 
-// ── Fahrtenliste für die Radar-App (trips.json): beendete Fahrten mit Ortsnamen aus Supabase, offene aus dem Recorder ──
-/** Fahrt für die Anzeige (Zeiten in ms) */
-export const tripView = (tr, open = false) => ({
-	id: tr.id, name: tr.name ?? null, from_port: tr.from_port ?? null, to_port: tr.to_port ?? null, notes: tr.notes ?? null,
-	started_at: tr.started_at, ended_at: open ? null : tr.ended_at,
+// ── Fahrten (trips.json, Zeilen wie log_trips): beendete + aus Supabase; die offene liefert der Recorder ──
+/** Recorder-Fahrt (ms, Interna) → Zeile */
+export const tripOut = (tr, open = false) => ({
+	id: tr.id, name: tr.name ?? null, from_port: tr.from_port ?? null, to_port: tr.to_port ?? null, skipper: tr.skipper ?? null, crew: tr.crew ?? null, notes: tr.notes ?? null,
+	started_at: iso(tr.started_at), ended_at: open ? null : iso(tr.ended_at),
 	total_nm: tr.total_nm ?? 0, sail_nm: tr.sail_nm ?? 0, motor_nm: tr.motor_nm ?? 0, sail_time_s: tr.sail_time_s ?? 0, motor_time_s: tr.motor_time_s ?? 0,
 	avg_sog_kn: tr.avg_sog_kn ?? null, max_sog_kn: tr.max_sog_kn || null, engine_hours: tr.engine_hours ?? null
 });
-/** beendete Fahrt aufnehmen bzw. Namen aus der Sync-Antwort übernehmen; neueste zuerst */
-export function mergeTrips(list, add = [], ports = []) {
+const TRIP_KEYS = Object.keys(tripOut({}));
+/** Fahrten-Zeilen übernehmen (Supabase-Stand oder eigene beendete Fahrt), gelöschte raus; neueste zuerst */
+export function mergeTrips(list, rows = [], gone = []) {
 	const by = new Map(list.map((t) => [t.id, t]));
-	for (const t of add) by.set(t.id, { ...by.get(t.id), ...tripView(t) });
-	for (const p of ports) if (by.has(p.id)) by.set(p.id, { ...by.get(p.id), name: p.name, from_port: p.from_port, to_port: p.to_port, notes: p.notes ?? null });
-	return [...by.values()].sort((a, b) => b.started_at - a.started_at);
+	for (const r of rows) by.set(r.id, { ...by.get(r.id), ...Object.fromEntries(TRIP_KEYS.filter((k) => k in r).map((k) => [k, r[k]])) });
+	for (const id of gone) by.delete(id);
+	for (const t of by.values()) for (const k of ['started_at', 'ended_at']) if (typeof t[k] === 'number') t[k] = iso(t[k]); // trips.json vor 2026-12-10: ms
+	return [...by.values()].sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
 }
 /** Einträge einer Fahrt (alle Arten), zeitlich sortiert */
 export async function tripEntries(book, tr) {
-	const to = tr.ended_at ?? Date.now();
-	return (await book.read(tr.started_at - 3600e3, to + 3600e3)).filter((e) => e.trip === tr.id);
+	const ms = (v) => (typeof v === 'number' ? v : Date.parse(v)), t0 = ms(tr.started_at), t1 = tr.ended_at ? ms(tr.ended_at) : Date.now();
+	return (await book.read(t0 - 3 * 3600e3, t1 + 3600e3)).filter((e) => e.trip === tr.id);
 }
-const iso = (t) => (t == null ? null : new Date(t).toISOString());
-/** Fahrt → Upload-Zeile (from/to als Position, die Edge Function sucht den Ortsnamen) */
+/** Fahrt → Upload-Zeile des Recorders (from/to als Position, die Edge Function sucht den Ortsnamen) */
 export const tripRow = (tr) => ({
 	id: tr.id, started_at: iso(tr.started_at), ended_at: iso(tr.ended_at), from: tr.from, to: tr.to,
 	total_nm: tr.total_nm, sail_nm: tr.sail_nm, motor_nm: tr.motor_nm, sail_time_s: tr.sail_time_s, motor_time_s: tr.motor_time_s,
 	avg_sog_kn: tr.avg_sog_kn, max_sog_kn: tr.max_sog_kn || null, engine_hours: tr.engine_hours, engine_hours_start: tr.engine_hours_start
 });
 export const SYNC_BATCH = 500;
-// 10 min Überlappung: der rückdatierte Startpunkt einer Fahrt kann älter als der Cursor sein; doppelt senden ist harmlos (Upsert per id)
+// 10 min Überlappung: der rückdatierte Startpunkt einer Fahrt kann älter als der Cursor sein; doppelt senden ist harmlos
+// (neue Einträge legt der Server nur an, wenn es sie noch nicht gibt – eine Änderung in der Pro-App wird so nie überschrieben)
 export const SYNC_OVERLAP = 600e3;
 export const SYNC_TRIPS = 5; // Fahrten je Aufruf (die Edge Function sucht für jede den Ortsnamen)
+/** lokale Änderungen/Löschungen merken (werden beim nächsten Abgleich mitgeschickt) */
+export function markDirty(st, kind, id, u = Date.now()) {
+	st.dirty ??= { e: {}, t: {} };
+	st.dirty[kind][id] = u;
+}
+export function markDeleted(st, kind, id) {
+	st.gone ??= { e: [], t: [] };
+	if (!st.gone[kind].includes(id)) st.gone[kind].push(id);
+	if (st.dirty?.[kind]) delete st.dirty[kind][id];
+}
 /**
- * nächstes Upload-Paket: eigene Einträge nach dem Cursor (älteste zuerst), die ältesten beendeten Fahrten + die offene, gelöschte Notizen.
- * Nach langer Offline-Zeit mit vielen Fahrten endet das Paket vor dem ersten Eintrag einer noch nicht gesendeten Fahrt,
- * damit kein Eintrag ohne seine Fahrt in Supabase landet.
+ * nächstes Upload-Paket: neue eigene Einträge nach dem Cursor (älteste zuerst), geänderte Einträge/Fahrten, Löschungen,
+ * die ältesten beendeten Fahrten + die offene. Nach langer Offline-Zeit mit vielen Fahrten endet das Paket vor dem ersten
+ * Eintrag einer noch nicht gesendeten Fahrt, damit kein Eintrag ohne seine Fahrt in Supabase landet.
+ * list = Einträge ab Cursor, all = alle Einträge (nur nötig, wenn es Änderungen gibt), trips = trips.json
  */
-export function syncBatch(st, list) {
+export function syncBatch(st, list, all = [], trips = []) {
 	const done = st.done ?? [], sentDone = done.slice(0, SYNC_TRIPS), later = new Set(done.slice(SYNC_TRIPS).map((t) => t.id));
 	let entries = list.filter((e) => e.src !== 'pro' && e.t > (st.syncT ?? -Infinity) - SYNC_OVERLAP);
 	const cut = entries.findIndex((e) => later.has(e.trip));
 	if (cut >= 0) entries = entries.slice(0, cut);
 	const more = entries.length > SYNC_BATCH || cut >= 0;
 	entries = entries.slice(0, SYNC_BATCH);
-	const trips = [...sentDone, ...(st.trip ? [st.trip] : [])].map(tripRow);
-	return { trips, entries, del: [...(st.del ?? [])], more };
+	const de = st.dirty?.e ?? {}, dt = st.dirty?.t ?? {};
+	const changed = all.filter((e) => de[entryId(e)] != null).map((e) => ({ ...toRow(e), u: de[entryId(e)] }));
+	const tripsById = new Map([...trips.map((t) => [t.id, t]), ...(st.trip ? [[st.trip.id, tripOut(st.trip, true)]] : [])]);
+	const edits = Object.entries(dt).filter(([id]) => tripsById.has(id)).map(([id, u]) => ({ id, u, ...Object.fromEntries(TRIP_EDIT.map((k) => [k, tripsById.get(id)[k] ?? null])) }));
+	return {
+		trips: [...sentDone, ...(st.trip ? [st.trip] : [])].map(tripRow), edits, entries, changed,
+		del: { entries: [...(st.gone?.e ?? [])], trips: [...(st.gone?.t ?? [])] }, more, dirtyU: { e: { ...de }, t: { ...dt } }
+	};
 }
-/** Antwort übernehmen: Cursor, beendete Fahrten raus, Pro-App-Zustand (Auto-Fahrt aus, Fahrt in Pro beendet/gestartet) */
+/** Antwort übernehmen: Cursor, gesendete Änderungen/Löschungen erledigt, Pro-App-Zustand (Auto-Fahrt, Fahrt in Pro beendet/gestartet) */
 export function applySync(st, batch, r) {
 	const sent = new Set(batch.trips.map((t) => t.id));
 	if (batch.entries.length) st.syncT = batch.entries.at(-1).t;
 	st.done = (st.done ?? []).filter((t) => !sent.has(t.id));
-	st.del = (st.del ?? []).filter((id) => !batch.del.includes(id));
+	for (const k of ['e', 't']) {
+		for (const [id, u] of Object.entries(batch.dirtyU[k])) if (st.dirty?.[k]?.[id] === u) delete st.dirty[k][id]; // erneut geändert: bleibt offen
+		if (st.gone) st.gone[k] = st.gone[k].filter((id) => !batch.del[k === 'e' ? 'entries' : 'trips'].includes(id));
+	}
 	st.auto = r.auto !== false;
-	st.pullT = r.now ?? st.pullT;
-	if (st.trip && r.closed?.includes(st.trip.id)) Object.assign(st, { moving: false, trip: null, pend: [], slow: null, lastPt: null });
+	if (r.now) st.pullT = r.now;
+	const gone = new Set(r.deleted?.trips ?? []);
+	if (st.trip && (r.closed?.includes(st.trip.id) || gone.has(st.trip.id))) Object.assign(st, { moving: false, trip: null, pend: [], slow: null, lastPt: null });
 	else if (!st.trip && r.open) {
 		const o = r.open, tr = newTrip(o.id, Date.parse(o.started_at), null, o.engine_hours_start);
 		for (const k of ['total_nm', 'sail_nm', 'motor_nm', 'sail_time_s', 'motor_time_s', 'max_sog_kn']) tr[k] = Number(o[k]) || 0;
 		Object.assign(st, { moving: true, trip: tr, pend: [], slow: null, lastPt: null, keptT: null, lastMove: Date.now(), offMs: 0 });
 	}
+	// Namen/Crew/Notizen der offenen Fahrt aus der Pro-App übernehmen (Statistik bleibt beim Recorder)
+	const o = st.trip && (r.trips ?? []).find((t) => t.id === st.trip.id);
+	if (o && st.dirty?.t?.[o.id] == null) for (const k of TRIP_EDIT) st.trip[k] = o[k] ?? null;
 }
 
 /**
- * Puffer komplett hochladen: Paket für Paket, bis nichts mehr offen ist. Scheitert ein Aufruf (offline, Serverfehler),
- * bleibt der Cursor stehen und alles wird beim nächsten Versuch erneut geschickt (Upsert per id, keine Dubletten).
- * post(body) → Antwort-JSON oder Fehler; save(antwort) sichert den Zustand nach jedem Paket. Liefert die Zahl der Aufrufe.
+ * Abgleich in beide Richtungen, Paket für Paket bis nichts mehr offen ist. Hoch: neue Einträge, Änderungen, Löschungen,
+ * Fahrten. Runter: alles, was sich in Supabase seit dem letzten Abgleich geändert hat (auch aus der Pro-App) und Löschungen.
+ * Scheitert ein Aufruf (offline, Serverfehler), bleibt alles offen und wird beim nächsten Versuch erneut geschickt.
+ * post(body) → Antwort-JSON oder Fehler; save(antwort) sichert Zustand + Fahrtenliste. Liefert die Zahl der Aufrufe.
  */
-export async function syncAll(st, book, post, save) {
+export async function syncAll(st, book, post, save, loadTrips = async () => []) {
 	let calls = 0;
 	for (; calls < 50; ) {
-		const b = syncBatch(st, await book.read((st.syncT ?? 0) - SYNC_OVERLAP, Infinity));
-		const r = await post({ trips: b.trips, entries: b.entries.map(toRow), delete: b.del, since: st.pullT ?? null });
+		const dirty = Object.keys(st.dirty?.e ?? {}).length > 0;
+		const b = syncBatch(st, await book.read((st.syncT ?? 0) - SYNC_OVERLAP, Infinity), dirty ? await book.read(-Infinity, Infinity) : [], await loadTrips());
+		const r = await post({ trips: b.trips, edits: b.edits, entries: b.entries.map(toRow), changed: b.changed, delete: b.del, since: st.pullT ?? null });
 		calls++;
 		applySync(st, b, r);
-		for (const n of r.notes ?? []) {
-			const t = Date.parse(n.logged_at);
-			const have = new Set((await book.read(t - 864e5, t + 864e5)).map(entryId));
-			if (!have.has(n.id)) await book.append(fromRow(n));
-		}
+		const keep = st.dirty?.e ?? {};
+		const rows = (r.entries ?? []).filter((x) => keep[x.id] == null); // während des Abgleichs erneut geändert: lokale Fassung gewinnt
+		if (rows.length) await book.upsert(rows.map(fromRow));
+		if (r.deleted?.entries?.length) await book.remove(r.deleted.entries);
+		for (const id of r.deleted?.trips ?? []) await book.removeTrip(id);
 		await save(r);
-		if (!b.more && !r.moreNotes) break;
+		if (!b.more && !r.more) break;
 	}
 	return calls;
 }
@@ -253,14 +317,38 @@ export function logStore(dir) {
 	const parse = (txt) =>
 		txt.split('\n').flatMap((l) => {
 			try {
-				return l ? [JSON.parse(l)] : [];
+				if (!l) return [];
+				const e = JSON.parse(l);
+				e.id ??= entryId(e); // ältere Zeilen ohne gespeicherte id
+				return [e];
 			} catch {
 				return []; // abgeschnittene Zeile nach Stromausfall
 			}
 		});
+	const file = (m) => path.join(dir, `${m}.jsonl`);
+	const readMonth = async (m) => parse(await fs.readFile(file(m), 'utf8').catch(() => ''));
+	const writeMonth = async (m, list) => {
+		await fs.writeFile(`${file(m)}.tmp`, list.sort((a, b) => a.t - b.t).map((e) => JSON.stringify(e) + '\n').join(''));
+		await fs.rename(`${file(m)}.tmp`, file(m));
+	};
+	// Schreiben nacheinander: Anhängen und Umschreiben einer Monatsdatei dürfen sich nie überholen
+	let q = Promise.resolve();
+	const serial = (fn) => {
+		const run = q.then(fn);
+		q = run.catch(() => {});
+		return run;
+	};
+	/** fn(Einträge) je Monat; schreibt nur Monate, die sich geändert haben */
+	const rewrite = (fn) =>
+		serial(async () => {
+			for (const f of await months()) {
+				const m = f.slice(0, 7), list = await readMonth(m), out = fn(list, m);
+				if (out) await writeMonth(m, out);
+			}
+		});
 	return {
 		init: () => fs.mkdir(dir, { recursive: true }),
-		append: (e) => fs.appendFile(path.join(dir, `${monthKey(e.t)}.jsonl`), JSON.stringify(e) + '\n'),
+		append: (e) => serial(() => fs.appendFile(file(monthKey(e.t)), JSON.stringify({ ...e, id: e.id ?? entryId(e) }) + '\n')),
 		/** Einträge mit from <= t < to, zeitlich sortiert */
 		async read(from, to) {
 			const out = [];
@@ -268,20 +356,37 @@ export function logStore(dir) {
 			for (const f of await months()) {
 				const m = f.slice(0, 7);
 				if (m < m0 || m > m1) continue;
-				for (const e of parse(await fs.readFile(path.join(dir, f), 'utf8').catch(() => ''))) if (e.t >= from && e.t < to) out.push(e);
+				for (const e of await readMonth(m)) if (e.t >= from && e.t < to) out.push(e);
 			}
 			return out.sort((a, b) => a.t - b.t);
 		},
-		/** nur Notizen dürfen gelöscht werden (Tippfehler); automatische Einträge bleiben. Liefert die gelöschten Einträge */
-		async removeNote(t) {
-			const f = path.join(dir, `${monthKey(t)}.jsonl`);
-			const all = parse(await fs.readFile(f, 'utf8').catch(() => ''));
-			const keep = all.filter((e) => !(e.t === t && e.k === 'n'));
-			const gone = all.filter((e) => e.t === t && e.k === 'n');
-			if (!gone.length) return gone;
-			await fs.writeFile(`${f}.tmp`, keep.map((e) => JSON.stringify(e) + '\n').join(''));
-			await fs.rename(`${f}.tmp`, f);
+		/** Einträge per id ersetzen bzw. anlegen (Felder nur auf dem Pi, z. B. hdg, bleiben) */
+		upsert: (list) =>
+			serial(async () => {
+				const byMonth = new Map();
+				for (const e of list) byMonth.set(monthKey(e.t), [...(byMonth.get(monthKey(e.t)) ?? []), e]);
+				const all = new Set(list.map((e) => e.id));
+				for (const f of await months()) {
+					// gleiche id in einem anderen Monat (Zeit geändert) entfernen
+					const m = f.slice(0, 7), cur = await readMonth(m);
+					if (!byMonth.has(m) && cur.some((e) => all.has(e.id))) await writeMonth(m, cur.filter((e) => !all.has(e.id)));
+				}
+				for (const [m, add] of byMonth) {
+					const cur = new Map((await readMonth(m)).map((e) => [e.id, e]));
+					for (const e of add) cur.set(e.id, cur.has(e.id) ? { ...cur.get(e.id), ...e, src: cur.get(e.id).src } : e); // Herkunft bleibt
+					await writeMonth(m, [...cur.values()]);
+				}
+			}),
+		/** Einträge per id löschen; liefert die gelöschten */
+		async remove(ids) {
+			const set = new Set(ids), gone = [];
+			await rewrite((list) => {
+				const keep = list.filter((e) => !set.has(e.id) || (gone.push(e), false));
+				return keep.length === list.length ? null : keep;
+			});
 			return gone;
-		}
+		},
+		/** alle Einträge einer Fahrt löschen */
+		removeTrip: (id) => rewrite((list) => (list.some((e) => e.trip === id) ? list.filter((e) => e.trip !== id) : null))
 	};
 }

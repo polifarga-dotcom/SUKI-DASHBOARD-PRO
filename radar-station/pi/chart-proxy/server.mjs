@@ -18,7 +18,7 @@ import { cleanRoute, MAX_ROUTES, toGpx } from './routes.mjs';
 import { checkRoute } from './routecheck.mjs';
 import { cleanPlotter, listDirs, sendGpx, gpxName } from './plotter.mjs';
 import { pwStore } from './pwstore.mjs';
-import { logStore, snapshot, events, voyage, hourDue, entryId, syncAll, syncDelay, tripView, mergeTrips, tripEntries } from './logbook.mjs';
+import { logStore, snapshot, events, voyage, hourDue, syncAll, syncDelay, tripOut, mergeTrips, tripEntries, toRow, cleanEdit, patchEntry, markDirty, markDeleted, ENTRY_EDIT, TRIP_EDIT } from './logbook.mjs';
 import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName, mapName, AUTO_NAME } from './anchorlog.mjs';
 import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
@@ -423,6 +423,7 @@ setInterval(pruneTiles, 6 * 3600e3);
 // ── Logbuch: stündlich ein Eintrag auf See (sonst alle 6 h), Ablegen/Ankommen, Ereignisse aus Node-RED (Alarme, Anker, Motor, MOB) und Wachwechsel ──
 const book = logStore(path.join(DATA, 'logbook'));
 await book.init();
+await writeJson('trips.json', mergeTrips(await readJson('trips.json', []))); // alte ms-Zeiten einmalig auf ISO
 const getJson = (u) => fetch(u, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 const nrState = () => getJson(`${NODERED}/state?ais=0`);
 // Verbrauchsstatistik (Tanks, Hauptbatterie): alle 10 s aus Node-RED, jede Minute gespeichert
@@ -446,6 +447,7 @@ const tideCache = new Map();
 const seaCache = new Map(); // METAREA → {at, date, parts}
 // Fahrtzustand übersteht Neustarts (sonst nach jedem Neustart unterwegs erneut „Departed“)
 const vst = await readJson('logvoyage.json', {});
+if (Array.isArray(vst.del)) for (const id of vst.del.splice(0)) markDeleted(vst, 'e', id); // Format vor 2026-12-10
 let snap = null;
 const hourly = () =>
 	setTimeout(async () => {
@@ -464,7 +466,7 @@ setInterval(async () => {
 	const off = !!coastSeg && snap.lat != null && nearestCoast(coastSeg, snap, 12 * 1852 + 100) > 12 * 1852;
 	const v = voyage(vst, { ...snap, t: Date.now(), off, anchor: !!cur?.anchor?.act });
 	for (const p of v.pts) await book.append(p).catch(() => {});
-	if (v.ended) await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), [v.ended])));
+	if (v.ended) await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), [tripOut(v.ended)])));
 	for (const txt of [...v.ev, ...events(nrPrev, cur, watchPrev, w)]) await logEntry('e', txt).catch(() => {});
 	if (vst.moving !== was || v.pts.length) await writeJson('logvoyage.json', vst).catch(() => {});
 	if (vst.moving !== was) logSync(); // Fahrtbeginn/-ende sofort melden
@@ -491,9 +493,9 @@ async function logSync() {
 		};
 		const save = async (r) => {
 			await writeJson('logvoyage.json', vst);
-			if (r.ports?.length) await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), [], r.ports)));
+			if (r.trips?.length || r.deleted?.trips?.length) await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), r.trips ?? [], r.deleted?.trips ?? [])));
 		};
-		const calls = await syncAll(vst, book, post, save);
+		const calls = await syncAll(vst, book, post, save, () => readJson('trips.json', []));
 		if (syncFails) console.log(`logsync: online again, buffer uploaded in ${calls} call(s)`);
 		syncFails = 0;
 	} catch (e) {
@@ -1462,29 +1464,76 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		// Logbuch: GET ?from&to (ms), POST {txt, by} = Notiz (mit aktuellen Messwerten), DELETE /log/<t> = Notiz löschen
+		// Logbuch (gleicher Datenfeed wie die Pro-App, Zeilen im Format von log_entries / log_trips):
+		// GET ?from&to[&all=1] Einträge ohne Trackpunkte (all: mit), GET search?q, POST {txt, by} Notiz,
+		// PATCH entry/<id> / DELETE entry/<id>, GET trips, GET trip/<id>, PATCH trips/<id>, DELETE trips/<id>
 		if (what === 'log') {
+			const allTrips = async () => [...(vst.trip ? [tripOut(vst.trip, true)] : []), ...(await readJson('trips.json', []))];
+			const saveVst = () => writeJson('logvoyage.json', vst);
 			if (req.method === 'GET' && !a1) {
 				const to = Number(u.searchParams.get('to')) || Date.now() + 60e3;
 				const from = Number(u.searchParams.get('from')) || to - 86400e3;
 				if (to - from > 400 * 86400e3) return json(res, 400, { error: 'range max 400 days' });
-				return json(res, 200, await book.read(from, to));
+				const all = u.searchParams.get('all') === '1';
+				return json(res, 200, (await book.read(from, to)).filter((e) => all || e.k !== 'p').map(toRow));
 			}
-			// Fahrten (wie in der Pro-App): Liste mit offener Fahrt oben, Einträge einer Fahrt
-			if (req.method === 'GET' && a1 === 'trips') return json(res, 200, [...(vst.trip ? [tripView(vst.trip, true)] : []), ...(await readJson('trips.json', []))]);
+			if (req.method === 'GET' && a1 === 'search') {
+				const q = String(u.searchParams.get('q') ?? '').trim().toLowerCase();
+				if (q.length < 2) return json(res, 200, []);
+				const hit = (e) => [e.txt, e.sails, e.by].some((v) => v && String(v).toLowerCase().includes(q));
+				return json(res, 200, (await book.read(-Infinity, Infinity)).filter(hit).slice(-500).map(toRow));
+			}
+			if (req.method === 'GET' && a1 === 'trips') return json(res, 200, await allTrips());
 			if (req.method === 'GET' && a1 === 'trip' && a2) {
-				const tr = vst.trip?.id === a2 ? vst.trip : (await readJson('trips.json', [])).find((x) => x.id === a2);
-				return tr ? json(res, 200, await tripEntries(book, tr)) : json(res, 404, { error: 'unknown trip' });
+				const tr = (await allTrips()).find((x) => x.id === a2);
+				return tr ? json(res, 200, (await tripEntries(book, tr)).map(toRow)) : json(res, 404, { error: 'unknown trip' });
 			}
 			if (req.method === 'POST' && !a1) {
 				const { txt, by } = JSON.parse(String(await body(req, 4e3)));
 				const t = String(txt ?? '').trim().slice(0, 500);
 				if (!t) return json(res, 400, { error: 'txt required' });
-				return json(res, 200, await logEntry('n', t, String(by ?? '').trim().slice(0, 40)));
+				return json(res, 200, toRow(await logEntry('n', t, String(by ?? '').trim().slice(0, 40))));
 			}
-			if (req.method === 'DELETE' && a1) {
-				const gone = await book.removeNote(Number(a1));
-				if (gone.length) (vst.del = [...(vst.del ?? []), ...gone.map(entryId)]), await writeJson('logvoyage.json', vst);
-				return json(res, gone.length ? 200 : 404, {});
+			if (a1 === 'entry' && a2 && (req.method === 'PATCH' || req.method === 'DELETE')) {
+				if (req.method === 'DELETE') {
+					const gone = await book.remove([a2]);
+					if (!gone.length) return json(res, 404, {});
+					markDeleted(vst, 'e', a2);
+					await saveVst();
+					return json(res, 200, {});
+				}
+				const patch = cleanEdit(JSON.parse(String(await body(req, 8e3))), ENTRY_EDIT);
+				if (!patch) return json(res, 400, { error: 'invalid fields' });
+				const cur = (await book.read(-Infinity, Infinity)).find((e) => e.id === a2);
+				if (!cur) return json(res, 404, {});
+				const e = patchEntry(cur, patch, Date.now());
+				await book.upsert([e]);
+				markDirty(vst, 'e', a2, e.u);
+				await saveVst();
+				return json(res, 200, toRow(e));
+			}
+			if (a1 === 'trips' && a2 && (req.method === 'PATCH' || req.method === 'DELETE')) {
+				if (req.method === 'DELETE') {
+					await locked('trips.json', async () => writeJson('trips.json', mergeTrips(await readJson('trips.json', []), [], [a2])));
+					await book.removeTrip(a2);
+					if (vst.trip?.id === a2) Object.assign(vst, { moving: false, trip: null, pend: [], slow: null, lastPt: null });
+					vst.done = (vst.done ?? []).filter((t) => t.id !== a2);
+					markDeleted(vst, 't', a2);
+					await saveVst();
+					return json(res, 200, {});
+				}
+				const patch = cleanEdit(JSON.parse(String(await body(req, 8e3))), TRIP_EDIT);
+				if (!patch) return json(res, 400, { error: 'invalid fields' });
+				let found = false;
+				if (vst.trip?.id === a2) (Object.assign(vst.trip, patch), (found = true));
+				await locked('trips.json', async () => {
+					const list = await readJson('trips.json', []), tr = list.find((t) => t.id === a2);
+					if (tr) (Object.assign(tr, patch), (found = true), await writeJson('trips.json', list));
+				});
+				if (!found) return json(res, 404, {});
+				markDirty(vst, 't', a2);
+				await saveVst();
+				return json(res, 200, (await allTrips()).find((t) => t.id === a2));
 			}
 		}
 

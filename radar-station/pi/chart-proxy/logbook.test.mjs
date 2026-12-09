@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { snapshot, events, logStore, voyage, hourDue, entryId, toRow, fromRow, syncBatch, applySync, SYNC_BATCH, SYNC_TRIPS, syncAll, syncDelay, tripView, mergeTrips, tripEntries } from './logbook.mjs';
+import { snapshot, events, logStore, voyage, hourDue, entryId, toRow, fromRow, syncBatch, applySync, SYNC_BATCH, SYNC_TRIPS, syncAll, syncDelay, tripOut, mergeTrips, tripEntries, cleanEdit, patchEntry, markDirty, markDeleted, kindOf, ENTRY_EDIT, TRIP_EDIT } from './logbook.mjs';
 
 describe('logbook', () => {
 	it('takes a snapshot from SignalK and Node-RED', () => {
@@ -20,7 +20,7 @@ describe('logbook', () => {
 		expect(events(b, a, 'Ben', 'Ben')).toEqual(['Anchor up', 'Engine off']);
 		expect(events(null, a, undefined, 'Anna')).toEqual([]); // erster Lauf: kein Wechsel
 	});
-	it('stores per month, reads ranges and deletes only notes', async () => {
+	it('stores per month, reads ranges, upserts and deletes by id', async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'log-'));
 		const s = logStore(dir);
 		await s.init();
@@ -28,9 +28,15 @@ describe('logbook', () => {
 		await s.append({ t: t0, k: 'h' });
 		await s.append({ t: t0 + 2 * 3600e3, k: 'n', txt: 'reef 1' });
 		expect((await s.read(t0, t0 + 3 * 3600e3)).map((e) => e.k)).toEqual(['h', 'n']); // über den Monatswechsel
-		expect(await s.removeNote(t0)).toEqual([]);
-		expect((await s.removeNote(t0 + 2 * 3600e3)).map((e) => e.txt)).toEqual(['reef 1']);
-		expect(await s.read(0, Infinity)).toHaveLength(1);
+		const [h, n] = await s.read(0, Infinity);
+		expect(h.id).toBe(entryId({ t: t0, k: 'h' })); // id wird mitgespeichert
+		await s.upsert([{ ...n, txt: 'reef 2' }, { t: t0 + 40 * 864e5, k: 'n', id: 'x', txt: 'later' }]);
+		expect((await s.read(0, Infinity)).map((e) => e.txt ?? e.k)).toEqual(['h', 'reef 2', 'later']);
+		await s.upsert([{ ...n, t: t0 - 864e5 }]); // Zeit geändert → anderer Monat, keine Dublette
+		expect((await s.read(0, Infinity)).filter((e) => e.id === n.id)).toHaveLength(1);
+		expect((await s.remove([n.id, 'nope'])).map((e) => e.id)).toEqual([n.id]);
+		await s.removeTrip('none');
+		expect(await s.read(0, Infinity)).toHaveLength(2);
 	});
 	it('records a trip like log-position: backdated start, 5-min track, idle tail trimmed', () => {
 		const st = {}, m = 60e3, T = Date.UTC(2026, 10, 22, 7, 30);
@@ -79,7 +85,8 @@ describe('logbook', () => {
 		expect(st.moving).toBe(true);
 	});
 	it('builds upload batches with a cursor and applies the reply', () => {
-		const st = { trip: { id: 'a', started_at: 0, total_nm: 1 }, done: [{ id: 'b', started_at: 0, ended_at: 5 }], del: ['x'] };
+		const st = { trip: { id: 'a', started_at: 0, total_nm: 1 }, done: [{ id: 'b', started_at: 0, ended_at: 5 }] };
+		markDeleted(st, 'e', 'x');
 		const list = Array.from({ length: SYNC_BATCH + 3 }, (_, i) => ({ t: i, k: 'p', trip: 'a', dist: 0.1 }));
 		list.push({ t: 1, k: 'n', src: 'pro', txt: 'from pro' });
 		const b = syncBatch(st, list);
@@ -87,13 +94,13 @@ describe('logbook', () => {
 		expect(b.more).toBe(true);
 		expect(b.trips.map((t) => t.id)).toEqual(['b', 'a']);
 		applySync(st, b, { now: 'N', auto: true, closed: [] });
-		expect(st).toMatchObject({ syncT: SYNC_BATCH - 1, done: [], del: [], pullT: 'N' });
+		expect(st).toMatchObject({ syncT: SYNC_BATCH - 1, done: [], gone: { e: [], t: [] }, pullT: 'N' });
 		const b2 = syncBatch(st, list);
 		expect(b2.entries.map((e) => e.t)).toEqual(list.filter((e) => !e.src).map((e) => e.t).slice(0, SYNC_BATCH)); // 10 min Überlappung (hier alles), Pro-Notizen nie
 		expect(syncBatch({ syncT: 2e6 }, [{ t: 2e6 - 300e3, k: 'p' }, { t: 1e6, k: 'p' }]).entries).toHaveLength(1); // rückdatierter Startpunkt
 		applySync(st, b2, { closed: ['a'] }); // in der Pro-App beendet
 		expect(st.trip).toBeNull();
-		applySync(st, { trips: [], entries: [], del: [] }, { open: { id: 'c', started_at: '2026-12-09T10:00:00Z', total_nm: 4.2 } });
+		applySync(st, syncBatch(st, []), { open: { id: 'c', started_at: '2026-12-09T10:00:00Z', total_nm: 4.2 } });
 		expect(st).toMatchObject({ moving: true, trip: { id: 'c', total_nm: 4.2 } }); // in der Pro-App gestartet
 	});
 	it('maps entries to log_entries rows with stable ids', () => {
@@ -101,9 +108,12 @@ describe('logbook', () => {
 		expect(entryId(e)).toBe(entryId({ ...e }));
 		expect(entryId(e)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 		expect(entryId(e)).not.toBe(entryId({ ...e, txt: 'reef 2' }));
-		expect(toRow(e)).toMatchObject({ source: 'manual', notes: 'reef 1 (Anna)', engine_on: true, trip_id: null, logged_at: '2026-12-09T00:00:00.000Z' });
-		expect(toRow({ t: 0, k: 'e', txt: 'Departed' })).toMatchObject({ source: 'auto', notes: 'Departed', distance_nm: null });
-		expect(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z', notes: 'hi' })).toMatchObject({ t: e.t, k: 'n', id: 'u', src: 'pro', txt: 'hi' });
+		expect(toRow(e)).toMatchObject({ kind: 'n', source: 'manual', notes: 'reef 1', author: 'Anna', engine_on: true, trip_id: null, logged_at: '2026-12-09T00:00:00.000Z' });
+		expect(toRow({ t: 0, k: 'e', txt: 'Departed' })).toMatchObject({ kind: 'e', source: 'auto', notes: 'Departed', distance_nm: null });
+		expect(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z', notes: 'hi', source: 'manual' })).toMatchObject({ t: e.t, k: 'n', id: 'u', src: 'pro', txt: 'hi' });
+		const r = toRow({ ...e, sails: 'Main + genoa', sea: 3, hdg: 91 });
+		expect(fromRow(r)).toMatchObject({ k: 'n', txt: 'reef 1', by: 'Anna', sails: 'Main + genoa', sea: 3, lat: 36.1, on: true }); // hin und zurück verlustfrei
+		expect([kindOf({ source: 'manual' }), kindOf({ notes: 'Engine on' }), kindOf({}), kindOf({ kind: 'h', source: 'manual' })]).toEqual(['n', 'e', 'p', 'h']);
 		expect(entryId(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z' }))).toBe('u');
 	});
 	it('writes hourly entries only during a trip', () => {
@@ -119,17 +129,23 @@ describe('logbook', () => {
 	});
 	it('keeps the trip list for the Radar app', async () => {
 		const a = { id: 'a', started_at: 1, ended_at: 2, total_nm: 3, sogSum: 9, n: 3, from: { lat: 1, lon: 2 } };
-		let list = mergeTrips([], [a]);
+		let list = mergeTrips([], [tripOut(a)]);
 		expect(list[0]).not.toHaveProperty('sogSum'); // Recorder-Interna bleiben draußen
-		list = mergeTrips(list, [{ id: 'b', started_at: 5, ended_at: 6 }], [{ id: 'a', name: 'Syracuse → Malta', from_port: 'Syracuse', to_port: 'Malta' }]);
+		expect(list[0].started_at).toBe('1970-01-01T00:00:00.001Z');
+		list = mergeTrips(list, [tripOut({ id: 'b', started_at: 5, ended_at: 6 }), { id: 'a', name: 'Syracuse → Malta', from_port: 'Syracuse', to_port: 'Malta', boat_id: 'x' }]);
 		expect(list.map((t) => t.id)).toEqual(['b', 'a']);
 		expect(list[1]).toMatchObject({ name: 'Syracuse → Malta', total_nm: 3 });
-		expect(tripView({ id: 'c', started_at: 1, ended_at: 9 }, true).ended_at).toBeNull();
+		expect(list[1]).not.toHaveProperty('boat_id');
+		expect(mergeTrips(list, [], ['b']).map((t) => t.id)).toEqual(['a']); // in der Pro-App gelöscht
+		expect(mergeTrips([{ id: 'old', started_at: 7, ended_at: 8 }])[0].ended_at).toBe('1970-01-01T00:00:00.008Z'); // altes Format (ms)
+		expect(tripOut({ id: 'c', started_at: 1, ended_at: 9 }, true).ended_at).toBeNull();
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trip-'));
 		const book = logStore(dir);
 		await book.init();
 		for (const e of [{ t: 10e6, k: 'p', trip: 'a' }, { t: 11e6, k: 'h', trip: 'a' }, { t: 12e6, k: 'p', trip: 'b' }, { t: 13e6, k: 'n' }]) await book.append(e);
 		expect((await tripEntries(book, { id: 'a', started_at: 10e6, ended_at: 12e6 })).map((e) => e.k)).toEqual(['p', 'h']);
+		await book.removeTrip('a');
+		expect((await book.read(0, Infinity)).map((e) => e.trip ?? null)).toEqual(['b', null]);
 	});
 	it('uploads the whole offline buffer once the internet is back (offshore)', async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'logsync-'));
@@ -179,5 +195,57 @@ describe('logbook', () => {
 		expect(st.syncT).toBe(t - 1);
 		expect(st.pullT).toBe(`N${calls}`);
 		expect((await book.read(0, Infinity)).length).toBe(total); // lokaler Puffer bleibt als Logbuch der Radar-App
+	});
+	it('validates edits from the browser', () => {
+		expect(cleanEdit({ notes: ' reefed ', sea_state: '3.6', baro_hpa: 1013 }, ENTRY_EDIT)).toEqual({ notes: 'reefed', sea_state: 4, baro_hpa: 1013 });
+		expect(cleanEdit({ sea_state: 12 }, ENTRY_EDIT)).toBeNull();
+		expect(cleanEdit({ lat: 1 }, ENTRY_EDIT)).toBeNull(); // Position nicht änderbar
+		expect(cleanEdit({ notes: '' }, ENTRY_EDIT)).toEqual({ notes: null });
+		expect(cleanEdit({ crew: 'Anna, Ben' }, TRIP_EDIT)).toEqual({ crew: 'Anna, Ben' });
+		expect(cleanEdit({ total_nm: 5 }, TRIP_EDIT)).toBeNull();
+		const e = { t: 5, k: 'h', id: 'i', lat: 1 };
+		expect(patchEntry(e, { notes: 'x', sea_state: 2 }, 99)).toEqual({ t: 5, k: 'h', id: 'i', lat: 1, txt: 'x', sea: 2, u: 99 });
+	});
+	it('syncs edits both ways: newer change wins, deletions follow', async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'twoway-'));
+		const book = logStore(dir);
+		await book.init();
+		const T = Date.UTC(2026, 11, 5);
+		await book.append({ t: T, k: 'h', trip: 'a', lat: 36, hdg: 90 });
+		await book.append({ t: T + 1, k: 'n', txt: 'typo' });
+		await book.append({ t: T + 2, k: 'n', txt: 'gone in pro' });
+		const [h, n, g] = await book.read(0, Infinity);
+		const st = { syncT: T + 10, pullT: 'P', done: [] }, trips = [tripOut({ id: 'a', started_at: T, ended_at: T + 9 })];
+		// auf dem Pi: Notiz korrigiert, Fahrt umbenannt
+		await book.upsert([patchEntry(n, { notes: 'fixed' }, 1000)]);
+		markDirty(st, 'e', n.id, 1000);
+		trips[0].name = 'Day sail';
+		markDirty(st, 't', 'a', 1000);
+		let sent;
+		const post = async (b) => {
+			sent = b;
+			return {
+				now: 'N', auto: true, closed: [],
+				trips: [{ id: 'a', name: 'Day sail', crew: 'Anna', started_at: trips[0].started_at, ended_at: trips[0].ended_at }],
+				entries: [{ ...toRow(h), notes: 'Pro: reefed', sea_state: 4 }], // in der Pro-App ergänzt
+				deleted: { entries: [g.id], trips: [] }
+			};
+		};
+		let saved;
+		await syncAll(st, book, post, async (r) => (saved = r), async () => trips);
+		expect(sent.changed.map((r) => [r.id, r.notes, r.u])).toEqual([[n.id, 'fixed', 1000]]);
+		expect(sent.edits).toEqual([expect.objectContaining({ id: 'a', name: 'Day sail', u: 1000 })]);
+		expect(st.dirty).toEqual({ e: {}, t: {} });
+		expect(saved.trips[0].crew).toBe('Anna');
+		const after = await book.read(0, Infinity);
+		expect(after.map((e) => e.txt)).toEqual(['Pro: reefed', 'fixed']);
+		expect(after[0]).toMatchObject({ sea: 4, hdg: 90 }); // Pi-Felder bleiben
+		expect(after[0].src).toBeUndefined(); // eigener Eintrag bleibt eigener (wird nicht als neu gezählt)
+		// Fahrt in der Pro-App gelöscht → auch die Einträge auf dem Pi weg, offene Fahrt endet
+		st.trip = { id: 'a', started_at: T };
+		st.moving = true;
+		await syncAll(st, book, async () => ({ now: 'N2', deleted: { entries: [], trips: ['a'] } }), async () => {}, async () => trips);
+		expect(st.trip).toBeNull();
+		expect((await book.read(0, Infinity)).map((e) => e.txt)).toEqual(['fixed']);
 	});
 });

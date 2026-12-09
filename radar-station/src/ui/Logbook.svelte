@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Logbuch: zeichnet der Pi auf (stündlich + Ereignisse + Fahrten), hier nur lesen, Notizen schreiben, drucken/PDF.
-	// Gleiche Daten wie das Logbuch der Pro-App: der Pi gleicht alle 30 min mit Supabase ab (Notizen aus der Pro-App kommen mit src 'pro').
+	// Logbuch: zeichnet der Pi auf (stündlich + Ereignisse + Fahrten); hier suchen, filtern, sortieren, Notizen schreiben,
+	// Einträge bearbeiten/löschen, drucken/PDF. Ein Datenfeed mit der Pro-App (Pi ↔ Supabase, Änderungen in beide Richtungen).
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { dec, fmtLat, fmtLon } from '../lib/geo';
 	import { wp, showTz } from '../watch/watch.svelte';
@@ -8,11 +8,20 @@
 	import Icon from './Icon.svelte';
 	import { boatName } from '../data/boat.svelte';
 	import LogTrips from './LogTrips.svelte';
+	import LogEdit from './LogEdit.svelte';
+	import { toEntry, matches, type Entry, type LogRow } from '../lib/logrow';
 
-	interface Entry { t: number; k: 'h' | 'e' | 'n' | 'p'; src?: 'pro'; lat: number | null; lon: number | null; cog: number | null; sog: number | null; hdg: number | null; tws: number | null; twd: number | null; aws: number | null; baro: number | null; depth: number | null; eng: number | null; on?: boolean | null; awa?: number | null; soc?: number | null; rpm?: number | null; air?: number | null; water?: number | null; txt?: string; by?: string }
 	let showTrips = $state(false);
+	let editing = $state<Entry | null>(null);
+	let q = $state(''); // Suche: ab 2 Zeichen im ganzen Logbuch
+	let kinds = $state<'all' | 'n' | 'e' | 'h'>('all');
+	let newest = $state(true);
 	const API = '/tiles/api/log';
-	let list = $state<Entry[]>([]);
+	let raw = $state<Entry[]>([]);
+	const list = $derived.by(() => {
+		const l = raw.filter((e) => (kinds === 'all' || e.k === kinds) && matches(q, text(e), e.by, e.sails));
+		return newest ? l.reverse() : l;
+	});
 	let days = $state(1); // 0 = eigener Zeitraum von–bis
 	const iso = (ms: number) => {
 		const d = dayOf(ms, showTz());
@@ -35,13 +44,14 @@
 		else [from, to] = [at(fromD), at(toD, true)];
 		if (!(from < to)) return (err = t('Choose a start date before the end date.'));
 		if (to - from > 400 * 864e5) return (err = t('At most 400 days at once.'));
-		const r = await fetch(`${API}?from=${from}&to=${to}`).catch(() => null);
+		const search = q.trim().length >= 2;
+		const r = await fetch(search ? `${API}/search?q=${encodeURIComponent(q.trim())}` : `${API}?from=${from}&to=${to}`).catch(() => null);
 		if (!r?.ok) return (err = t('Logbook not reachable on the Pi.'));
 		err = '';
-		list = ((await r.json()) as Entry[]).filter((e) => e.k !== 'p').reverse(); // Trackpunkte (alle 5 min) nur für die Pro-App
+		raw = ((await r.json()) as LogRow[]).map(toEntry); // ohne Trackpunkte (alle 5 min, in den Fahrten)
 	}
 	$effect(() => {
-		void days, fromD, toD;
+		void days, fromD, toD, q;
 		load();
 		const iv = setInterval(load, 60e3);
 		return () => clearInterval(iv);
@@ -58,11 +68,6 @@
 		note = '';
 		load();
 	}
-	async function del(e: Entry) {
-		if (!confirm(t('Delete this note?'))) return;
-		await fetch(`${API}/${e.t}`, { method: 'DELETE' }).catch(() => null);
-		load();
-	}
 
 	const tz = $derived(showTz());
 	const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { timeZone: tz, ...o });
@@ -70,7 +75,7 @@
 	const day = (ms: number) => fmt(ms, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 	const n = (v: number | null, d = 1) => (v == null ? '—' : dec(v, d));
 	const deg3 = (v: number | null) => (v == null ? '—' : String(v).padStart(3, '0') + '°');
-	const text = (e: Entry) => (e.k === 'h' ? t('Hourly entry') : e.k === 'e' ? tEvent(e.txt ?? '') : (e.txt ?? ''));
+	const text = (e: Entry) => (e.k === 'h' ? (e.txt ? `${t('Hourly entry')}: ${e.txt}` : t('Hourly entry')) : e.k === 'e' ? tEvent(e.txt ?? '') : (e.txt ?? ''));
 	// Ereignistexte vom Pi sind englisch: bekannte Anfänge übersetzen, Rest (Namen, Werte) bleibt
 	const EV: [RegExp, string][] = [[/^Alarm: /, 'Alarm: '], [/^Anchor set/, 'Anchor set'], [/^Anchor up/, 'Anchor up'], [/^Engine on/, 'Engine on'], [/^Engine off/, 'Engine off'], [/^Watch: /, 'Watch: '], [/^MAN OVERBOARD/, 'MAN OVERBOARD'], [/^Departed/, 'Departed'], [/^Arrived/, 'Arrived'], [/^Starlink: more than 12 nm from land – Ocean Mode may be needed/, 'Starlink: more than 12 nm from land – Ocean Mode may be needed'], [/^Starlink: back within 6 nm of land – switch Ocean Mode off/, 'Starlink: back within 6 nm of land – switch Ocean Mode off'], [/^Starlink: Ocean Mode reminder acknowledged/, 'Starlink: Ocean Mode reminder acknowledged']];
 	function tEvent(s: string) {
@@ -117,12 +122,26 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 		<input bind:value={note} maxlength="500" placeholder={t('Note, e.g. reefed, sails, crew …')} onkeydown={(e) => e.key === 'Enter' && add()} />
 		<button onclick={add} disabled={busy || !note.trim()}><Icon name="plus" size={14} /> {t('Add')}</button>
 	</div>
-	<div class="seg">
-		{#each [[1, '24 h'], [7, t('7 days')], [30, t('30 days')], [0, t('From–to')]] as [d, l] (d)}
-			<button class:on={days === d} onclick={() => (days = d as number)}>{l}</button>
-		{/each}
+	<div class="noterow">
+		<Icon name="search" size={16} />
+		<input type="search" bind:value={q} placeholder={t('Search the whole logbook …')} aria-label={t('Search')} />
+		<button class="mini" onclick={() => (newest = !newest)} title={newest ? t('Newest first') : t('Oldest first')}><Icon name="sort" size={14} /> {newest ? t('Newest first') : t('Oldest first')}</button>
 	</div>
-	{#if !days}
+	<div class="filters">
+		{#if !q.trim()}
+			<div class="seg">
+				{#each [[1, '24 h'], [7, t('7 days')], [30, t('30 days')], [0, t('From–to')]] as [d, l] (d)}
+					<button class:on={days === d} onclick={() => (days = d as number)}>{l}</button>
+				{/each}
+			</div>
+		{/if}
+		<div class="seg">
+			{#each [['all', t('All')], ['n', t('Notes')], ['e', t('Events')], ['h', t('Hourly')]] as [k, l] (k)}
+				<button class:on={kinds === k} onclick={() => (kinds = k as typeof kinds)}>{l}</button>
+			{/each}
+		</div>
+	</div>
+	{#if !days && !q.trim()}
 		<div class="range">
 			<label>{t('From')} <input type="date" bind:value={fromD} max={toD} /></label>
 			<label>{t('To')} <input type="date" bind:value={toD} min={fromD} /></label>
@@ -133,14 +152,16 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 </section>
 
 {#if showTrips}<LogTrips onclose={() => (showTrips = false)} />{/if}
+{#if editing}<LogEdit entry={editing} onclose={() => (editing = null)} onsaved={load} />{/if}
 
 <section class="list">
-	{#each list as e, i (i)}
+	{#if q.trim().length >= 2}<div class="muted small">{t('{n} hits in the whole logbook', { n: list.length })}</div>{/if}
+	{#each list as e (e.id)}
 		<div class="e {e.k}">
 			<div class="row">
-				<span class="tm num">{time(e.t)}</span>
-				<span class="tx">{text(e)}{#if e.by}<span class="muted"> · {e.by}</span>{/if}{#if e.src === 'pro'}<span class="muted"> · {t('Pro app')}</span>{/if}</span>
-				{#if e.k === 'n'}<button class="mini" onclick={() => del(e)} title={t('Delete this note?')}><Icon name="trash" size={13} /></button>{/if}
+				<span class="tm num" title={day(e.t)}>{q.trim() || days !== 1 ? `${fmt(e.t, { day: '2-digit', month: '2-digit' })} ` : ''}{time(e.t)}</span>
+				<span class="tx">{text(e)}{#if e.by}<span class="muted"> · {e.by}</span>{/if}{#if e.sails}<span class="muted"> · {e.sails}</span>{/if}{#if e.sea != null}<span class="muted"> · {t('Sea state')} {e.sea}</span>{/if}</span>
+				<button class="mini" onclick={() => (editing = e)} title={t('Edit entry')} aria-label={t('Edit entry')}><Icon name="edit" size={13} /></button>
 			</div>
 			<div class="muted small num">{fmtLat(e.lat)} {fmtLon(e.lon)} · {deg3(e.cog)} {n(e.sog)} kn · {t('Wind')} {wind(e)} · {n(e.baro)} hPa{#if e.depth != null} · {n(e.depth)} m{/if}{#if e.awa != null} · AWA {Math.abs(e.awa)}°{e.awa < 0 ? t('P') : t('S')}{/if}{#if e.air != null} · {t('Air')} {n(e.air)} °C{/if}{#if e.water != null} · {t('Water')} {n(e.water)} °C{/if}{#if e.soc != null} · SOC {e.soc} %{/if}{#if e.rpm != null} · {e.rpm} rpm{/if}{#if e.eng != null} · {n(e.eng)} h{/if}</div>
 		</div>
@@ -154,7 +175,7 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 	.title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 	.small { font-size: 12px; }
 	.mini { min-height: 28px; padding: 2px 8px; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
-	.noterow { display: flex; gap: 6px; }
+	.noterow { display: flex; gap: 6px; align-items: center; }
 	.noterow input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-height: 34px; }
 	.seg { align-self: flex-start; }
 	.range { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; }
@@ -164,7 +185,8 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 	.list { gap: 0; }
 	.e { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 	.row { display: flex; gap: 8px; align-items: baseline; }
-	.tm { font-weight: 700; width: 44px; flex: none; }
+	.tm { font-weight: 700; min-width: 44px; flex: none; }
+	.filters { display: flex; gap: 8px; flex-wrap: wrap; }
 	.tx { flex: 1; min-width: 0; font-size: 13px; }
 	.e.h .tx { color: var(--muted); }
 	.e.e .tx { color: var(--warn); font-weight: 600; }

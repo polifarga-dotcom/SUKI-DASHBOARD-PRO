@@ -134,6 +134,28 @@
 	type FilterRange = 'week' | 'month' | 'year' | 'all';
 	let filterRange = $state<FilterRange>('all');
 	let sortDesc    = $state(true);
+	type SortBy = 'date' | 'nm' | 'time' | 'speed';
+	let sortBy      = $state<SortBy>('date');
+	let tripQuery   = $state('');
+	// Suche auch in den Einträgen (Notizen, Segel, Verfasser): Fahrten mit Treffern
+	let entryHits   = $state<Set<string>>(new Set());
+	$effect(() => {
+		const q = tripQuery.trim(), bid = boat?.id;
+		if (q.length < 3 || !bid) { entryHits = new Set(); return; }
+		const pat = `%${q.replace(/[%_,()]/g, ' ')}%`;
+		const h = setTimeout(async () => {
+			const { data } = await supabase.from('log_entries').select('trip_id')
+				.eq('boat_id', bid).not('trip_id', 'is', null)
+				.or(`notes.ilike.${pat},sails.ilike.${pat},author.ilike.${pat}`).limit(500);
+			entryHits = new Set((data ?? []).map((r: { trip_id: string }) => r.trip_id));
+		}, 300);
+		return () => clearTimeout(h);
+	});
+	const tripMs = (t: LogTrip) => (t.ended_at ? new Date(t.ended_at).getTime() : Date.now()) - new Date(t.started_at).getTime();
+	const tripMatches = (t: LogTrip, q: string) => {
+		const hay = [t.name, t.from_port, t.to_port, t.notes, t.skipper, t.crew].filter(Boolean).join(' ').toLowerCase();
+		return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w)) || entryHits.has(t.id);
+	};
 
 	const filteredPastTrips = $derived(() => {
 		let ts = $allTrips.filter(tr => tr.ended_at != null);
@@ -141,7 +163,9 @@
 		const days: Record<FilterRange, number> = { week: 7, month: 30, year: 365, all: Infinity };
 		const limit = days[filterRange] * 86_400_000;
 		if (filterRange !== 'all') ts = ts.filter(t => now - new Date(t.started_at).getTime() < limit);
-		return sortDesc ? ts : [...ts].reverse();
+		if (tripQuery.trim()) ts = ts.filter(t => tripMatches(t, tripQuery.trim()));
+		const key = (t: LogTrip) => sortBy === 'nm' ? (t.total_nm ?? 0) : sortBy === 'time' ? tripMs(t) : sortBy === 'speed' ? (t.max_sog_kn ?? 0) : new Date(t.started_at).getTime();
+		return [...ts].sort((a, b) => (sortDesc ? -1 : 1) * (key(a) - key(b)));
 	});
 
 	// ── Expanded trip state ───────────────────────────────────────────────────
@@ -169,13 +193,18 @@
 
 	// ── Monthly grouping ──────────────────────────────────────────────────────
 	type MonthGroup = { year: number; month: number; label: string; trips: LogTrip[]; totalNm: number; tripCount: number };
-	type YearGroup  = { year: number; months: MonthGroup[]; totalNm: number; tripCount: number };
+	type YearGroup  = { year: number; months: MonthGroup[]; totalNm: number; tripCount: number; label?: string };
 
 	let collapsedYears  = $state<Set<number>>(new Set());
 	let collapsedMonths = $state<Set<string>>(new Set());
 
 	const groupedTrips = $derived(() => {
 		const ts = filteredPastTrips();
+		if (sortBy !== 'date') { // Rangliste statt Jahr/Monat
+			const totalNm = ts.reduce((s, t) => s + (t.total_nm ?? 0), 0);
+			const label = { nm: 'By distance', time: 'By duration', speed: 'By top speed' }[sortBy];
+			return [{ year: 0, label, totalNm, tripCount: ts.length, months: [{ year: 0, month: 0, label: '', trips: ts, totalNm, tripCount: ts.length }] }] as YearGroup[];
+		}
 		const byYear = new Map<number, Map<number, LogTrip[]>>();
 		for (const tr of ts) {
 			const d = new Date(tr.started_at);
@@ -588,12 +617,53 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		allEntriesLoading = false;
 	}
 
+	// ── Edit entry (gleiche Felder wie in der Radar-App; Änderung erreicht den Pi beim nächsten Abgleich) ──
+	const SEA = ['Calm (glassy)', 'Calm (rippled)', 'Smooth', 'Slight', 'Moderate', 'Rough', 'Very rough', 'High', 'Very high', 'Phenomenal'];
+	let editingEntry = $state<LogEntry | null>(null);
+	let ef = $state({ notes: '', sails: '', author: '', sea_state: '' as string | number, wave_height_m: '' as string | number, wind_speed_kn: '' as string | number, wind_dir_deg: '' as string | number, baro_hpa: '' as string | number });
+	function openEditEntry(e: LogEntry) {
+		editingEntry = e;
+		ef = { notes: e.notes ?? '', sails: e.sails ?? '', author: e.author ?? '', sea_state: e.sea_state ?? '', wave_height_m: e.wave_height_m ?? '', wind_speed_kn: e.wind_speed_kn ?? '', wind_dir_deg: e.wind_dir_deg ?? '', baro_hpa: e.baro_hpa ?? '' };
+	}
+	const numOrNull = (v: string | number) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+	function patchLocalEntry(id: string, fn: (e: LogEntry) => LogEntry | null) {
+		const apply = (l: LogEntry[]) => l.flatMap(e => { if (e.id !== id) return [e]; const n = fn(e); return n ? [n] : []; });
+		tripEntries.update(apply); expandedEntries = apply(expandedEntries); expandedAllEntries = apply(expandedAllEntries);
+	}
+	async function saveEditEntry() {
+		if (!editingEntry || saving) return;
+		const sea = numOrNull(ef.sea_state);
+		const patch = {
+			notes: ef.notes.trim() || null, sails: ef.sails.trim() || null, author: ef.author.trim() || null,
+			sea_state: sea == null ? null : Math.min(9, Math.max(0, Math.round(sea))), wave_height_m: numOrNull(ef.wave_height_m),
+			wind_speed_kn: numOrNull(ef.wind_speed_kn), wind_dir_deg: numOrNull(ef.wind_dir_deg), baro_hpa: numOrNull(ef.baro_hpa),
+		};
+		saving = true;
+		const { error } = await supabase.from('log_entries').update(patch).eq('id', editingEntry.id).eq('boat_id', editingEntry.boat_id);
+		saving = false;
+		if (error) return;
+		const id = editingEntry.id;
+		patchLocalEntry(id, e => ({ ...e, ...patch }));
+		editingEntry = null;
+	}
+	function deleteEditEntry() {
+		const e = editingEntry;
+		if (!e) return;
+		askConfirm('Delete entry', 'Delete this log entry? It is also removed from the Radar app.', async () => {
+			await supabase.from('log_entries').delete().eq('id', e.id).eq('boat_id', e.boat_id);
+			patchLocalEntry(e.id, () => null);
+			editingEntry = null;
+		});
+	}
+
 	// ── Edit trip ──────────────────────────────────────────────────────────────
 	let editingTrip  = $state<LogTrip | null>(null);
 	let editName     = $state('');
 	let editFromPort = $state('');
 	let editToPort   = $state('');
 	let editNotes    = $state('');
+	let editSkipper  = $state('');
+	let editCrew     = $state('');
 
 	function openEditTrip(trip: LogTrip, e: Event) {
 		e.stopPropagation();
@@ -602,6 +672,8 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		editFromPort = trip.from_port ?? '';
 		editToPort   = trip.to_port ?? '';
 		editNotes    = trip.notes ?? '';
+		editSkipper  = trip.skipper ?? '';
+		editCrew     = trip.crew ?? '';
 	}
 
 	async function saveEditTrip() {
@@ -612,6 +684,8 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 			from_port: editFromPort.trim() || null,
 			to_port:   editToPort.trim()   || null,
 			notes:     editNotes.trim()    || null,
+			skipper:   editSkipper.trim()  || null,
+			crew:      editCrew.trim()     || null,
 		};
 		await supabase.from('log_trips').update(patch)
 			.eq('id', editingTrip.id).eq('boat_id', editingTrip.boat_id);
@@ -1528,14 +1602,15 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 					{#if e.engine_rpm != null}<span class="entry-chip eng">P {e.engine_rpm} rpm{e.engine_temp_c != null ? ` · ${e.engine_temp_c.toFixed(0)}°C` : ''}</span>{/if}
 								{#if e.engine_sb_rpm != null}<span class="entry-chip eng">S {e.engine_sb_rpm} rpm{e.engine_sb_temp_c != null ? ` · ${e.engine_sb_temp_c.toFixed(0)}°C` : ''}</span>{/if}
 								{#if e.engine_on && e.engine_rpm == null && e.engine_sb_rpm == null}<span class="entry-chip eng">engine on</span>{/if}
-					{#if e.sails}<span class="entry-chip sail">{e.sails}</span>{/if}
+					{#if e.sails}<span class="entry-chip sail">{e.sails}</span>{/if}{#if e.sea_state != null}<span class="entry-chip">Sea {e.sea_state}</span>{/if}
 					{#if e.distance_nm != null && e.distance_nm > 0}
 						<span class="entry-chip dist">+{e.distance_nm.toFixed(1)} nm</span>
 					{/if}
 				</div>
 				{@render entryEnv(e)}
-				{#if e.notes}<p class="entry-notes">{e.notes}</p>{/if}
+				{#if e.notes}<p class="entry-notes">{e.notes}{#if e.author}<span class="entry-author"> · {e.author}</span>{/if}</p>{/if}
 			</div>
+			{#if isAdmin}<button class="entry-edit-btn" onclick={() => openEditEntry(e)} aria-label="Edit entry"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>{/if}
 		</div>
 		{/each}
 	</div>
@@ -1576,7 +1651,13 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 			{/each}
 		</div>
 		<div class="filter-right">
-			<button class="sort-btn" onclick={() => { sortDesc = !sortDesc; }}>{sortDesc ? '↓' : '↑'}</button>
+			<select class="sort-btn" bind:value={sortBy} aria-label="Sort by">
+				<option value="date">Date</option>
+				<option value="nm">Distance</option>
+				<option value="time">Duration</option>
+				<option value="speed">Top speed</option>
+			</select>
+			<button class="sort-btn" onclick={() => { sortDesc = !sortDesc; }} aria-label={sortDesc ? 'Descending' : 'Ascending'}>{sortDesc ? '↓' : '↑'}</button>
 			{#if isAdmin}
 			<button class="select-btn" class:active={selectionMode}
 				onclick={() => { selectionMode = !selectionMode; if (!selectionMode) selectedTripIds = new Set(); }}>
@@ -1584,6 +1665,11 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 			</button>
 			{/if}
 		</div>
+	</div>
+
+	<div class="search-row">
+		<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+		<input class="search-input" type="search" bind:value={tripQuery} placeholder="Search trips, ports, crew, notes, entries…" aria-label="Search logbook" />
 	</div>
 
 	<!-- Selection action bar -->
@@ -1606,7 +1692,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		{@const yearCollapsed = collapsedYears.has(yg.year)}
 		<div class="year-group">
 			<button class="year-header" onclick={() => toggleYear(yg.year)}>
-				<span class="year-label">{yg.year}</span>
+				<span class="year-label">{yg.label ?? yg.year}</span>
 				<span class="year-stats">{yg.tripCount} trip{yg.tripCount === 1 ? '' : 's'} · {yg.totalNm.toFixed(0)} nm</span>
 				<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-left:auto">
 					{#if yearCollapsed}<polyline points="2,4 6,8 10,4"/>{:else}<polyline points="2,8 6,4 10,8"/>{/if}
@@ -1775,7 +1861,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 								{#if e.engine_rpm != null}<span class="entry-chip eng">P {e.engine_rpm} rpm{e.engine_temp_c != null ? ` · ${e.engine_temp_c.toFixed(0)}°C` : ''}</span>{/if}
 								{#if e.engine_sb_rpm != null}<span class="entry-chip eng">S {e.engine_sb_rpm} rpm{e.engine_sb_temp_c != null ? ` · ${e.engine_sb_temp_c.toFixed(0)}°C` : ''}</span>{/if}
 								{#if e.engine_on && e.engine_rpm == null && e.engine_sb_rpm == null}<span class="entry-chip eng">engine on</span>{/if}
-								{#if e.sails}<span class="entry-chip sail">{e.sails}</span>{/if}
+								{#if e.sails}<span class="entry-chip sail">{e.sails}</span>{/if}{#if e.sea_state != null}<span class="entry-chip">Sea {e.sea_state}</span>{/if}
 								{#if e.distance_nm != null && e.distance_nm > 0}<span class="entry-chip dist">+{e.distance_nm.toFixed(1)} nm</span>{/if}
 							</div>
 							{@render entryEnv(e)}
@@ -1819,12 +1905,13 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 								{#if e.engine_rpm != null}<span class="entry-chip eng">P {e.engine_rpm} rpm{e.engine_temp_c != null ? ` · ${e.engine_temp_c.toFixed(0)}°C` : ''}</span>{/if}
 								{#if e.engine_sb_rpm != null}<span class="entry-chip eng">S {e.engine_sb_rpm} rpm{e.engine_sb_temp_c != null ? ` · ${e.engine_sb_temp_c.toFixed(0)}°C` : ''}</span>{/if}
 								{#if e.engine_on && e.engine_rpm == null && e.engine_sb_rpm == null}<span class="entry-chip eng">engine on</span>{/if}
-								{#if e.sails}<span class="entry-chip sail">{e.sails}</span>{/if}
+								{#if e.sails}<span class="entry-chip sail">{e.sails}</span>{/if}{#if e.sea_state != null}<span class="entry-chip">Sea {e.sea_state}</span>{/if}
 								{#if e.distance_nm != null && e.distance_nm > 0}<span class="entry-chip dist">+{e.distance_nm.toFixed(1)} nm</span>{/if}
 							</div>
 							{@render entryEnv(e)}
-							{#if e.notes}<p class="entry-notes">{e.notes}</p>{/if}
+							{#if e.notes}<p class="entry-notes">{e.notes}{#if e.author}<span class="entry-author"> · {e.author}</span>{/if}</p>{/if}
 						</div>
+						{#if isAdmin}<button class="entry-edit-btn" onclick={() => openEditEntry(e)} aria-label="Edit entry"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>{/if}
 					</div>
 					{/each}
 				</div>
@@ -1930,12 +2017,61 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	<label class="modal-label">To port
 		<input class="modal-input" bind:value={editToPort} placeholder="Destination port" />
 	</label>
+	<label class="modal-label">Skipper
+		<input class="modal-input" bind:value={editSkipper} placeholder="Skipper" />
+	</label>
+	<label class="modal-label">Crew
+		<input class="modal-input" bind:value={editCrew} placeholder="Names, comma separated" />
+	</label>
 	<label class="modal-label">Notes
 		<textarea class="modal-textarea" bind:value={editNotes} placeholder="Trip notes…" rows="2"></textarea>
 	</label>
 	<div class="modal-actions">
 		<button class="btn-cancel" onclick={() => { editingTrip = null; }}>Cancel</button>
 		<button class="btn-primary" onclick={saveEditTrip} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+	</div>
+</div>
+</div>
+{/if}
+
+<!-- ── Edit entry modal ──────────────────────────────────────────────────── -->
+{#if editingEntry}
+<div class="modal-backdrop" onclick={() => { editingEntry = null; }}>
+<div class="modal" onclick={(e) => e.stopPropagation()}>
+	<div class="modal-title">Edit entry · {fmtDate(editingEntry.logged_at)} {fmtTime(editingEntry.logged_at)}</div>
+	<label class="modal-label">Entry
+		<textarea class="modal-textarea" bind:value={ef.notes} rows="3" maxlength="2000"></textarea>
+	</label>
+	<label class="modal-label">Sails set
+		<input class="modal-input" bind:value={ef.sails} placeholder="e.g. Full main + genoa" />
+	</label>
+	<div class="modal-grid">
+		<label class="modal-label">Sea state
+			<select class="modal-input" bind:value={ef.sea_state}>
+				<option value="">—</option>
+				{#each SEA as s, i (i)}<option value={i}>{i} · {s}</option>{/each}
+			</select>
+		</label>
+		<label class="modal-label">Wave height m
+			<input class="modal-input" type="number" step="0.1" min="0" max="30" bind:value={ef.wave_height_m} />
+		</label>
+		<label class="modal-label">TWS kn
+			<input class="modal-input" type="number" step="0.1" min="0" max="150" bind:value={ef.wind_speed_kn} />
+		</label>
+		<label class="modal-label">TWD °
+			<input class="modal-input" type="number" step="1" min="0" max="360" bind:value={ef.wind_dir_deg} />
+		</label>
+		<label class="modal-label">hPa
+			<input class="modal-input" type="number" step="0.1" min="850" max="1100" bind:value={ef.baro_hpa} />
+		</label>
+		<label class="modal-label">By
+			<input class="modal-input" bind:value={ef.author} maxlength="80" />
+		</label>
+	</div>
+	<div class="modal-actions">
+		<button class="btn-cancel" style="margin-right:auto;color:var(--red)" onclick={deleteEditEntry}>Delete</button>
+		<button class="btn-cancel" onclick={() => { editingEntry = null; }}>Cancel</button>
+		<button class="btn-primary" onclick={saveEditEntry} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
 	</div>
 </div>
 </div>
@@ -2162,6 +2298,13 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	}
 	.entry-row:last-child { border-bottom: none; }
 	.entry-row.auto { opacity: 0.8; }
+	.entry-edit-btn {
+		align-self: flex-start; flex-shrink: 0; background: none; border: 1px solid transparent; border-radius: 5px;
+		color: var(--muted); cursor: pointer; padding: 4px; display: inline-flex;
+	}
+	.entry-edit-btn:hover { color: var(--accent); border-color: var(--border); }
+	.entry-author { color: var(--muted); font-style: italic; }
+	.modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 	.entry-time {
 		display: flex; flex-direction: column; align-items: flex-end;
 		min-width: 46px; flex-shrink: 0; gap: 2px; padding-top: 1px;
@@ -2466,6 +2609,14 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	}
 	.sort-btn:hover, .select-btn:hover { border-color: var(--accent); color: var(--accent); }
 	.select-btn.active { background: rgba(0,200,255,.12); border-color: var(--accent); color: var(--accent); }
+
+	.search-row {
+		display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 0 10px;
+		border: 1px solid var(--border); border-radius: 7px; background: var(--card2); color: var(--muted);
+	}
+	.search-input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: 13px; padding: 7px 0; }
+	.search-input:focus { outline: none; }
+	.search-row:focus-within { border-color: var(--accent); }
 
 	/* ── Selection bar ────────────────────────────────────────────────────── */
 	.selection-bar {

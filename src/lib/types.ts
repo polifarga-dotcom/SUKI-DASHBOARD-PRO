@@ -247,7 +247,10 @@ export type LogTrip = {
 	engine_hours:       number | null;
 	engine_hours_start: number | null; // absolute counter at trip start — for reliable delta
 	notes:            string | null;
+	skipper?:         string | null;
+	crew?:            string | null;
 	created_at:       string;
+	updated_at?:      string;
 	is_auto:          boolean;        // true = started by auto-trip engine
 	auto_slow_since:  string | null;  // set by server when speed < 1.5 kn
 };
@@ -284,8 +287,12 @@ export type LogEntry = {
 	wave_height_m:  number | null;
 	wave_period_s:  number | null;
 	notes:          string | null;
+	sea_state?:     number | null;   // Douglas 0–9
+	author?:        string | null;
+	kind?:          'p' | 'h' | 'e' | 'n' | null; // Trackpunkt, Stundeneintrag, Ereignis, Notiz (vom Pi)
 	source:         'auto' | 'manual';
 	created_at:     string;
+	updated_at?:    string;
 };
 
 export type AnchorHistoryEntry = {

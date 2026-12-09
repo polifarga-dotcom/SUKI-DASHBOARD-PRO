@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Fahrten wie im Logbuch der Pro-App: Gesamtstatistik, Fahrten nach Jahr/Monat, aufgeklappt Karte, Diagramme (dieselbe
-	// Komponente wie die Pro-App) und alle Einträge mit allen Messwerten. Daten vom Pi (gleiche Quelle wie Supabase).
+	// Komponente wie die Pro-App) und alle Einträge mit allen Messwerten. Suchen, sortieren, nach Jahr filtern, Fahrten und
+	// Einträge bearbeiten. Daten vom Pi (ein Datenfeed mit Supabase/Pro-App).
 	import L from 'leaflet';
 	import { onDestroy, tick } from 'svelte';
 	import { t, isDe } from '../lib/i18n.svelte';
@@ -8,10 +9,9 @@
 	import { showTz } from '../watch/watch.svelte';
 	import Icon from './Icon.svelte';
 	import TripCharts, { type ChartPoint } from '../../../src/lib/components/charts/TripCharts.svelte';
-
-	interface Trip { id: string; name: string | null; from_port: string | null; to_port: string | null; notes: string | null; started_at: number; ended_at: number | null; total_nm: number; sail_nm: number; motor_nm: number; sail_time_s: number; motor_time_s: number; avg_sog_kn: number | null; max_sog_kn: number | null; engine_hours: number | null }
+	import LogEdit from './LogEdit.svelte';
+	import { toEntry, matches, sortTrips, tripMs, type Entry, type Trip, type LogRow, type TripSort } from '../lib/logrow';
 	type V = number | null;
-	interface Entry { t: number; k: 'h' | 'e' | 'n' | 'p'; lat: V; lon: V; cog: V; sog: V; tws: V; twd: V; aws: V; awa?: V; baro: V; depth: V; eng: V; on?: boolean | null; soc?: V; rpm?: V; etemp?: V; air?: V; water?: V; dist?: number; txt?: string; by?: string }
 
 	let { onclose }: { onclose: () => void } = $props();
 	const API = '/tiles/api/log';
@@ -22,6 +22,12 @@
 	let loading = $state(false);
 	let mapEl = $state<HTMLDivElement>();
 	let map: L.Map | null = null;
+	let q = $state('');
+	let sortBy = $state<TripSort>('date');
+	let asc = $state(false);
+	let year = $state('all');
+	let editTrip = $state<Trip | null>(null);
+	let editEntry = $state<Entry | null>(null);
 
 	async function load() {
 		const r = await fetch(`${API}/trips`).catch(() => null);
@@ -40,8 +46,7 @@
 		open = tr.id;
 		loading = true;
 		entries = [];
-		const r = await fetch(`${API}/trip/${tr.id}`).catch(() => null);
-		entries = r?.ok ? await r.json() : [];
+		await loadEntries(tr.id);
 		loading = false;
 		await tick();
 		const pts = entries.filter((e) => e.lat != null && e.lon != null).map((e) => [e.lat, e.lon] as [number, number]);
@@ -55,6 +60,10 @@
 		setTimeout(() => map?.invalidateSize(), 200); // Größe erst nach dem Aufklappen endgültig
 	}
 
+	async function loadEntries(id: string) {
+		const r = await fetch(`${API}/trip/${id}`).catch(() => null);
+		entries = r?.ok ? ((await r.json()) as LogRow[]).map(toEntry) : [];
+	}
 	const chart = $derived<ChartPoint[]>(
 		entries.filter((e) => e.k !== 'e').map((e) => ({
 			t: e.t, sog: e.sog, tws: e.tws, twd: e.twd, aws: e.aws, awa: e.awa ?? null, baro: e.baro, depth: e.depth,
@@ -63,19 +72,23 @@
 		}))
 	);
 
-	const done = $derived(trips.filter((x) => x.ended_at != null));
+	const yearOf = (x: Trip) => x.started_at.slice(0, 4);
+	const years = $derived([...new Set(trips.map(yearOf))].sort().reverse());
+	const shown = $derived(sortTrips(trips.filter((x) => (year === 'all' || yearOf(x) === year) && matches(q, x.name, x.from_port, x.to_port, x.notes, x.skipper, x.crew)), sortBy, asc));
+	const done = $derived(shown.filter((x) => x.ended_at != null));
 	const all = $derived.by(() => {
 		const s = { n: done.length, nm: 0, sail: 0, motor: 0, eng: 0, max: 0 };
 		for (const x of done) (s.nm += x.total_nm), (s.sail += x.sail_nm), (s.motor += x.motor_nm), (s.eng += x.engine_hours ?? 0), (s.max = Math.max(s.max, x.max_sog_kn ?? 0));
 		return { ...s, pct: s.nm ? Math.round((s.sail / s.nm) * 100) : 0 };
 	});
 	const tz = $derived(showTz());
-	const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { timeZone: tz, ...o });
-	const ym = (ms: number) => fmt(ms, { month: 'long', year: 'numeric' });
+	const fmt = (ms: number | string, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { timeZone: tz, ...o });
+	const ym = (ms: number | string) => fmt(ms, { month: 'long', year: 'numeric' });
+	// nach Datum: Monatsgruppen wie in der Pro-App; sonst eine Rangliste
 	const groups = $derived.by(() => {
 		const g: { label: string; list: Trip[] }[] = [];
-		for (const x of trips) {
-			const l = x.ended_at == null ? t('Underway') : ym(x.started_at);
+		for (const x of shown) {
+			const l = x.ended_at == null ? t('Underway') : sortBy === 'date' ? ym(x.started_at) : '';
 			if (g.at(-1)?.label !== l) g.push({ label: l, list: [] });
 			g.at(-1)!.list.push(x);
 		}
@@ -84,7 +97,7 @@
 	const n = (v: V | undefined, d = 1) => (v == null ? '—' : dec(v, d));
 	const pct = (x: Trip) => (x.total_nm ? Math.round((x.sail_nm / x.total_nm) * 100) : 0);
 	const dur = (x: Trip) => {
-		const m = Math.round(((x.ended_at ?? Date.now()) - x.started_at) / 60e3);
+		const m = Math.round(tripMs(x) / 60e3);
 		return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
 	};
 	const title = (x: Trip) => x.name ?? (x.from_port ? `${x.from_port}${x.to_port ? ` → ${x.to_port}` : ''}` : t('Trip'));
@@ -93,9 +106,9 @@
 
 	/** alle Einträge einer Fahrt als CSV (Tabellenkalkulation) */
 	function csv(x: Trip) {
-		const head = ['time_utc', 'type', 'lat', 'lon', 'cog_deg', 'sog_kn', 'dist_nm', 'tws_kn', 'twd_deg', 'aws_kn', 'awa_deg', 'baro_hpa', 'depth_m', 'air_c', 'water_c', 'batt_soc', 'engine_on', 'engine_rpm', 'engine_temp_c', 'engine_h', 'text'];
-		const q = (v: unknown) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-		const rows = entries.map((e) => [new Date(e.t).toISOString(), e.k, e.lat, e.lon, e.cog, e.sog, e.dist, e.tws, e.twd, e.aws, e.awa, e.baro, e.depth, e.air, e.water, e.soc, e.on, e.rpm, e.etemp, e.eng, e.by ? `${e.txt} (${e.by})` : e.txt].map(q).join(','));
+		const head = ['time_utc', 'type', 'lat', 'lon', 'cog_deg', 'sog_kn', 'dist_nm', 'tws_kn', 'twd_deg', 'aws_kn', 'awa_deg', 'baro_hpa', 'depth_m', 'air_c', 'water_c', 'batt_soc', 'engine_on', 'engine_rpm', 'engine_temp_c', 'engine_h', 'sea_state', 'sails', 'text'];
+		const cell = (v: unknown) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+		const rows = entries.map((e) => [new Date(e.t).toISOString(), e.k, e.lat, e.lon, e.cog, e.sog, e.dist, e.tws, e.twd, e.aws, e.awa, e.baro, e.depth, e.air, e.water, e.soc, e.on, e.rpm, e.etemp, e.eng, e.sea, e.sails, e.by ? `${e.txt} (${e.by})` : e.txt].map(cell).join(','));
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(new Blob([[head.join(','), ...rows].join('\n')], { type: 'text/csv' }));
 		a.download = `logbook-${fmt(x.started_at, { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\D+/g, '-')}.csv`;
@@ -111,6 +124,21 @@
 	</header>
 	<div class="body">
 		{#if err}<div class="warn small">{err}</div>{/if}
+		<div class="tools">
+			<Icon name="search" size={16} />
+			<input type="search" bind:value={q} placeholder={t('Search name, port, crew, notes …')} aria-label={t('Search')} />
+			<select bind:value={year} aria-label={t('Year')}>
+				<option value="all">{t('All years')}</option>
+				{#each years as y (y)}<option value={y}>{y}</option>{/each}
+			</select>
+			<select bind:value={sortBy} aria-label={t('Sort')}>
+				<option value="date">{t('Date')}</option>
+				<option value="nm">{t('Distance')}</option>
+				<option value="time">{t('Duration')}</option>
+				<option value="speed">{t('Top speed')}</option>
+			</select>
+			<button class="mini" onclick={() => (asc = !asc)} title={asc ? t('Ascending') : t('Descending')}><Icon name="sort" size={14} /> {asc ? t('Ascending') : t('Descending')}</button>
+		</div>
 		{#if all.n}
 			<div class="stats">
 				<div><b class="num">{dec(all.nm, 0)}</b><span>{t('nm sailed')}</span></div>
@@ -123,13 +151,16 @@
 			<div class="muted small">{t('{n} trips', { n: all.n })}</div>
 		{/if}
 		{#each groups as g (g.label)}
-			<h4>{g.label}</h4>
+			{#if g.label}<h4>{g.label}</h4>{/if}
 			{#each g.list as x (x.id)}
 				<div class="trip" class:live={x.ended_at == null}>
-					<button class="head" onclick={() => toggle(x)}>
-						<span class="name">{title(x)}</span>
-						<span class="muted small num">{fmt(x.started_at, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-					</button>
+					<div class="hrow">
+						<button class="head" onclick={() => toggle(x)}>
+							<span class="name">{title(x)}</span>
+							<span class="muted small num">{fmt(x.started_at, { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+						</button>
+						<button class="mini" onclick={() => (editTrip = x)} title={t('Edit trip')} aria-label={t('Edit trip')}><Icon name="edit" size={13} /></button>
+					</div>
 					<div class="ratio"><i class="bar"><i style="width:{pct(x)}%"></i></i><span class="small num">{t('Sail')} {pct(x)} % · {n(x.total_nm)} nm</span></div>
 					<div class="chips small num">
 						<span>{dur(x)}</span>
@@ -139,6 +170,7 @@
 						{#if x.motor_nm > 0}<span class="eng">{t('Engine')} {n(x.motor_nm)} nm</span>{/if}
 						{#if x.engine_hours}<span class="eng">{n(x.engine_hours)} h</span>{/if}
 					</div>
+					{#if x.skipper || x.crew}<div class="small muted">{#if x.skipper}{t('Skipper')}: {x.skipper}{/if}{#if x.skipper && x.crew} · {/if}{#if x.crew}{t('Crew')}: {x.crew}{/if}</div>{/if}
 					{#if x.notes}<div class="small">{x.notes}</div>{/if}
 					{#if open === x.id}
 						<div class="detail">
@@ -151,9 +183,9 @@
 							</div>
 							<div class="tbl">
 								<table class="small num">
-									<thead><tr><th>{t('Time')}</th><th>{t('Type')}</th><th>{t('Position')}</th><th>COG</th><th>SOG</th><th>+nm</th><th>TWS</th><th>TWD</th><th>AWS</th><th>AWA</th><th>hPa</th><th>{t('Depth')}</th><th>{t('Air')}</th><th>{t('Water')}</th><th>SOC</th><th>RPM</th><th>{t('Engine')}</th><th>{t('Entry')}</th></tr></thead>
+									<thead><tr><th>{t('Time')}</th><th>{t('Type')}</th><th>{t('Position')}</th><th>COG</th><th>SOG</th><th>+nm</th><th>TWS</th><th>TWD</th><th>AWS</th><th>AWA</th><th>hPa</th><th>{t('Depth')}</th><th>{t('Air')}</th><th>{t('Water')}</th><th>SOC</th><th>RPM</th><th>{t('Engine')}</th><th>{t('Sea state')}</th><th>{t('Entry')}</th><th></th></tr></thead>
 									<tbody>
-										{#each entries as e, i (i)}
+										{#each entries as e (e.id)}
 											<tr class={e.k}>
 												<td>{fmt(e.t, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
 												<td>{kind(e)}</td>
@@ -172,7 +204,9 @@
 												<td>{e.soc == null ? '—' : `${e.soc} %`}</td>
 												<td>{e.rpm ?? '—'}</td>
 												<td>{e.on ? t('on') : '—'}{e.etemp != null ? ` ${e.etemp}°C` : ''}{e.eng != null ? ` · ${n(e.eng)} h` : ''}</td>
-												<td class="txt">{e.txt ?? ''}{e.by ? ` (${e.by})` : ''}</td>
+												<td>{e.sea ?? ''}</td>
+												<td class="txt">{e.txt ?? ''}{e.sails ? ` · ${e.sails}` : ''}{e.by ? ` (${e.by})` : ''}</td>
+												<td>{#if e.k !== 'p'}<button class="mini" onclick={() => (editEntry = e)} aria-label={t('Edit entry')}><Icon name="edit" size={12} /></button>{/if}</td>
 											</tr>
 										{/each}
 									</tbody>
@@ -183,10 +217,12 @@
 				</div>
 			{/each}
 		{:else}
-			<div class="muted small">{t('No trips yet.')}</div>
+			<div class="muted small">{q || year !== 'all' ? t('No trips match.') : t('No trips yet.')}</div>
 		{/each}
 	</div>
 </div>
+{#if editTrip}<LogEdit trip={editTrip} onclose={() => (editTrip = null)} onsaved={() => (load(), open === editTrip?.id && (open = null))} />{/if}
+{#if editEntry}<LogEdit entry={editEntry} onclose={() => (editEntry = null)} onsaved={() => open && loadEntries(open)} />{/if}
 
 <style>
 	.screen { position: fixed; inset: 0; z-index: 60; background: var(--panel); display: flex; flex-direction: column; color: var(--text); }
@@ -202,7 +238,11 @@
 	h4 { margin: 10px 0 0; font-size: 13px; color: var(--muted); text-transform: capitalize; }
 	.trip { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 	.trip.live { border-color: var(--ok); }
-	.head { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+	.hrow { display: flex; gap: 6px; align-items: center; }
+	.head { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex: 1; min-width: 0; }
+	.tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+	.tools input { flex: 1; min-width: 140px; }
+	.tools input, .tools select { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; min-height: 32px; }
 	.head:focus-visible { outline: 2px solid var(--focus); }
 	.name { font-weight: 700; }
 	.bar { display: block; height: 6px; border-radius: 3px; background: var(--warn); overflow: hidden; flex: 1; }

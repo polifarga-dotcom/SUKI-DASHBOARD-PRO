@@ -1,5 +1,8 @@
 // Inline-SVG-Icons (stroke, 24er Raster). Keine Emojis/GIFs.
 export const ICONS: Record<string, string> = {
+	edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+	search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM21 21l-4.35-4.35',
+	sort: 'M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4',
 	plus: 'M12 5v14M5 12h14',
 	minus: 'M5 12h14',
 	bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
