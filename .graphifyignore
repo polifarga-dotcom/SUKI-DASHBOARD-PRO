@@ -1,0 +1,34 @@
+# Fremdcode / Build-Artefakte / Worktrees
+node_modules/
+.svelte-kit/
+.claude/
+**/dist/
+**/build/
+**/build-usb/
+**/libraries/
+**/managed_components/
+radar-station/pi/chart-proxy-data/
+# Geheimnisse
+.env
+.env.*
+**/secrets.h
+**/SukiSecrets.h
+supabase/.temp/
+# Generierte Schriften/Bilder, Medien
+**/*font*.c
+**/*_logo.c
+*.png
+*.jpg
+*.pdf
+*.tgz
+*.bin
+package-lock.json
+*.svg
+*.webp
+polars/
+radar-station/src/lib/fixtures/
+**/LICENSE.txt
+**/CMakeLists.txt
+static/robots.txt
+src/app.html
+radar-station/index.html

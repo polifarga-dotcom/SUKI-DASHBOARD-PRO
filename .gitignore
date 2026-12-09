@@ -22,3 +22,6 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 signalk-plugin-suki-bridge/*.tgz
+
+# graphify
+graphify-out/
