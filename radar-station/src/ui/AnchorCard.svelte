@@ -56,8 +56,8 @@
 
 		<div class="btns">
 			{#if !a.act}
-				<button class="primary" disabled={!a.gps || !!busy} onclick={() => send({ action: 'set', radius_m: loc.rad, chain_length_m: loc.chain, bearing_deg: loc.brg }, t('Set anchor {c} m ahead at {b}°, radius {r} m?', { c: loc.chain, b: loc.brg, r: loc.rad }))}>{busy === 'set' ? '…' : t('Set anchor')}</button>
-				<button disabled={!a.gps || !!busy} onclick={() => send({ action: 'drop_now' }, t('Drop anchor now at the bow position (radius 6 × depth)?'))}>{busy === 'drop_now' ? '…' : t('Drop now')}</button>
+				<button class="primary" title={t('Chain is already out: anchor position = boat + chain length in the set bearing')} disabled={!a.gps || !!busy} onclick={() => send({ action: 'set', radius_m: loc.rad, chain_length_m: loc.chain, bearing_deg: loc.brg }, t('Set anchor {c} m ahead at {b}°, radius {r} m?', { c: loc.chain, b: loc.brg, r: loc.rad }))}>{busy === 'set' ? '…' : t('Set from chain length')}</button>
+				<button title={t('Anchor is dropping right now: anchor position = bow position, radius 6 × depth')} disabled={!a.gps || !!busy} onclick={() => send({ action: 'drop_now' }, t('Drop anchor now at the bow position (radius 6 × depth)?'))}>{busy === 'drop_now' ? '…' : t('Anchor down now')}</button>
 				{#if a.prev}<button disabled={!!busy} onclick={() => send({ action: 'restore' }, t('Restore the last anchor alarm?'))}>{busy === 'restore' ? '…' : t('Restore')}</button>{/if}
 			{:else}
 				<button class="danger" disabled={!!busy} onclick={() => send({ action: 'up' }, t('Clear anchor? The anchor alarm stops on all devices.'))}>{busy === 'up' ? '…' : t('Clear anchor')}</button>
