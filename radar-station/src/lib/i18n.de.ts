@@ -1915,5 +1915,6 @@ export const DE: Record<string, string> = {
 	'Top speed': 'Höchstgeschwindigkeit',
 	'Ascending': 'Aufsteigend',
 	'Descending': 'Absteigend',
-	'No trips match.': 'Keine passende Fahrt.'
+	'No trips match.': 'Keine passende Fahrt.',
+	'Under sail': 'Unter Segel',
 };

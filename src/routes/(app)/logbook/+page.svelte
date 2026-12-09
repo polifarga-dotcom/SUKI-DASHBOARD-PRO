@@ -15,6 +15,7 @@
 	import type { LogEntry, LogTrip } from '$lib/types.js';
 	import TripCharts, { type ChartPoint } from '$lib/components/charts/TripCharts.svelte';
 	import { fmtLatLon } from '$lib/utils/units';
+	import { engineSegments } from '$lib/utils/geo';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
 	// ── Reactive store snapshots ──────────────────────────────────────────────
@@ -422,7 +423,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	let expandedMapInst: any = null;
 	let tripBoat: any = null; // Bootspunkt, folgt dem Zeitregler
-	let expandedMapPositions = $state<{ lat: number; lon: number }[]>([]);
+	let expandedMapPositions = $state<{ lat: number; lon: number; on: boolean }[]>([]);
 
 	async function ensureLeaflet() {
 		if (!L_ref) {
@@ -453,8 +454,9 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 
 		const latlngs = expandedMapPositions.map(p => [p.lat, p.lon] as [number, number]);
 
-		if (latlngs.length > 1) {
-			L.polyline(latlngs, { color: '#00c8ff', weight: 2.5, opacity: 0.85 }).addTo(expandedMapInst);
+		// orange = Motor lief, blau = unter Segel
+		for (const sg of engineSegments(expandedMapPositions)) {
+			if (sg.latlngs.length > 1) L.polyline(sg.latlngs, { color: sg.on ? '#fb923c' : '#00c8ff', weight: 2.5, opacity: 0.85 }).addTo(expandedMapInst);
 		}
 
 		// Start marker — green
@@ -579,7 +581,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		expandedEntryCount   = countRes.count ?? 0;
 		// ganze Fahrt, gleichmäßig ausgedünnt: Karte bis 2000, Grafik bis 1000 Punkte
 		expandedMapPositions = thin(allRows.filter(r => r.lat != null && r.lon != null)
-			.map(r => ({ lat: r.lat as number, lon: r.lon as number })), 2000);
+			.map(r => ({ lat: r.lat as number, lon: r.lon as number, on: !!r.engine_on })), 2000);
 		const windRows = thin(allRows, 1000);
 
 		// Legacy WindPoint (for existing mini SVG charts)
@@ -1852,6 +1854,9 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 							</svg>
 						</button>
 					</div>
+					{#if expandedMapPositions.length > 1}
+					<div class="trip-map-legend"><span class="sw" style="background:#00c8ff"></span>Sail<span class="sw" style="background:#fb923c"></span>Engine</div>
+					{/if}
 				</div>
 
 				<!-- Interactive trip charts with shared time slider -->
@@ -2682,6 +2687,14 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	.no-trips { font-size: 13px; color: var(--muted); text-align: center; padding: 16px 0; }
 
 	/* ── Trip map ─────────────────────────────────────────────────────────── */
+	.trip-map-legend {
+		position: absolute; left: 8px; bottom: 8px; z-index: 500;
+		display: flex; align-items: center; gap: 5px;
+		font-size: 10px; color: #e5e7eb; background: rgba(0,0,0,0.55);
+		padding: 3px 8px; border-radius: 6px; pointer-events: none;
+	}
+	.trip-map-legend .sw { width: 14px; height: 3px; border-radius: 2px; }
+	.trip-map-legend .sw + .sw, .trip-map-legend .sw:not(:first-child) { margin-left: 6px; }
 	.trip-map-wrap {
 		position: relative; height: 200px; background: #0a1520;
 		border-radius: 7px; overflow: hidden; margin-bottom: 10px;

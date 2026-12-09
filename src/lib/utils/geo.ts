@@ -45,3 +45,15 @@ export function destinationPoint(
 		);
 	return [(lat2 * 180) / Math.PI, ((lon2 * 180) / Math.PI + 540) % 360 - 180];
 }
+
+/** Track in Abschnitte mit gleichem Motorzustand teilen (für Farbe je Abschnitt); Nachbarabschnitte teilen den Wechselpunkt, damit keine Lücke entsteht */
+export function engineSegments<P extends { lat: number; lon: number; on: boolean }>(pts: P[]): { on: boolean; latlngs: [number, number][] }[] {
+	const out: { on: boolean; latlngs: [number, number][] }[] = [];
+	for (const p of pts) {
+		const ll: [number, number] = [p.lat, p.lon];
+		const cur = out.at(-1);
+		if (cur && cur.on === p.on) cur.latlngs.push(ll);
+		else out.push({ on: p.on, latlngs: cur ? [cur.latlngs.at(-1)!, ll] : [ll] });
+	}
+	return out;
+}

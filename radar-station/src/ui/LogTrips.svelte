@@ -10,6 +10,8 @@
 	import Icon from './Icon.svelte';
 	import TripCharts, { type ChartPoint } from '../../../src/lib/components/charts/TripCharts.svelte';
 	import LogEdit from './LogEdit.svelte';
+	import { engineSegments } from '../../../src/lib/utils/geo';
+	const ENGINE_COLOR = '#fb923c';
 	import { toEntry, matches, sortTrips, tripMs, type Entry, type Trip, type LogRow, type TripSort } from '../lib/logrow';
 	type V = number | null;
 
@@ -50,11 +52,12 @@
 		await loadEntries(tr.id);
 		loading = false;
 		await tick();
-		const pts = entries.filter((e) => e.lat != null && e.lon != null).map((e) => [e.lat, e.lon] as [number, number]);
+		const track = entries.filter((e) => e.lat != null && e.lon != null).map((e) => ({ lat: e.lat as number, lon: e.lon as number, on: !!e.on }));
+		const pts = track.map((p) => [p.lat, p.lon] as [number, number]);
 		if (!mapEl || !pts.length) return;
 		map = L.map(mapEl, { attributionControl: false });
 		L.tileLayer('/tiles/t/osm/{z}/{x}/{y}', { maxZoom: 18 }).addTo(map);
-		L.polyline(pts, { color: '#00c8ff', weight: 2.5 }).addTo(map);
+		for (const sg of engineSegments(track)) L.polyline(sg.latlngs, { color: sg.on ? ENGINE_COLOR : '#00c8ff', weight: 2.5 }).addTo(map); // orange = Motor lief
 		L.circleMarker(pts[0], { radius: 5, color: '#2fc77e' }).addTo(map);
 		L.circleMarker(pts[pts.length - 1], { radius: 5, color: '#ff4040' }).addTo(map);
 		boat = L.circleMarker(pts[0], { radius: 7, color: '#fff', weight: 2, fillColor: '#00c8ff', fillOpacity: 1 }).addTo(map);
@@ -177,6 +180,7 @@
 					{#if open === x.id}
 						<div class="detail">
 							<div class="map" bind:this={mapEl}>{#if !loading && !entries.some((e) => e.lat != null)}<span class="muted small">{t('No GPS positions recorded')}</span>{/if}</div>
+							{#if entries.some((e) => e.lat != null)}<div class="legend muted small"><span class="sw" style="background:#00c8ff"></span>{t('Under sail')}<span class="sw" style="background:{ENGINE_COLOR}"></span>{t('Engine')}</div>{/if}
 							{#if loading}<div class="muted small">{t('loading…')}</div>{/if}
 							{#if chart.length >= 2}<div class="charts">{#key x.id}<TripCharts points={chart} posLabel={(p) => (p.lat != null && p.lon != null ? `${fmtLat(p.lat)} ${fmtLon(p.lon)}` : '')} oncursor={(p) => p.lat != null && p.lon != null && boat?.setLatLng([p.lat, p.lon])} />{/key}</div>{/if}
 							<div class="title">
@@ -255,6 +259,8 @@
 	.chips .sail { color: var(--ok); }
 	.chips .eng { color: var(--warn); }
 	.detail { display: flex; flex-direction: column; gap: 8px; }
+	.legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+	.legend .sw { width: 16px; height: 3px; border-radius: 2px; margin-left: 6px; }
 	.map { height: 260px; border-radius: 8px; background: var(--chart-bg); display: flex; align-items: center; justify-content: center; }
 	.charts { color: var(--text); }
 	.title { display: flex; justify-content: space-between; align-items: center; }
