@@ -507,6 +507,28 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		}
 	}
 
+	// Alle Punkte einer Fahrt seitenweise (PostgREST liefert höchstens 1000 Zeilen je Abfrage)
+	const TRIP_COLS = [
+		'logged_at', 'sog_kn', 'wind_speed_kn', 'wind_dir_deg',
+		'apparent_wind_speed_kn', 'apparent_wind_angle_deg',
+		'baro_hpa', 'depth_m', 'batt_soc', 'air_temp_c', 'water_temp_c',
+		'engine_on', 'engine_rpm', 'engine_sb_rpm', 'wave_height_m', 'wave_period_s', 'lat', 'lon',
+	].join(', ');
+	async function tripRows(tripId: string): Promise<Record<string, unknown>[]> {
+		const rows: Record<string, unknown>[] = [];
+		for (let from = 0; from < 20_000; from += 1000) { // 20 000 Punkte ≈ 4 Wochen bei 2 min
+			const { data, error } = await supabase.from('log_entries').select(TRIP_COLS)
+				.eq('trip_id', tripId).order('logged_at').order('id').range(from, from + 999);
+			if (error || !data) break;
+			rows.push(...(data as unknown as Record<string, unknown>[]));
+			if (data.length < 1000) break;
+		}
+		return rows;
+	}
+	/** n Punkte gleichmäßig über die ganze Liste, erster und letzter bleiben */
+	const thin = <T,>(a: T[], n: number): T[] =>
+		a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round((i * (a.length - 1)) / (n - 1))]);
+
 	async function toggleTripExpand(tripId: string) {
 		if (expandedTripId === tripId) {
 			// Collapse
@@ -535,29 +557,14 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		expandedEntryCount = 0;
 
 		// Parallel: first entry, last entry, count, all positions for map, wind/baro data
-		const [firstRes, lastRes, countRes, posRes, windRes] = await Promise.all([
+		const [firstRes, lastRes, countRes, allRows] = await Promise.all([
 			supabase.from('log_entries').select('*')
 				.eq('trip_id', tripId).order('logged_at', { ascending: true }).limit(1),
 			supabase.from('log_entries').select('*')
 				.eq('trip_id', tripId).order('logged_at', { ascending: false }).limit(1),
 			supabase.from('log_entries').select('id', { count: 'exact', head: true })
 				.eq('trip_id', tripId),
-			supabase.from('log_entries').select('lat, lon')
-				.eq('trip_id', tripId)
-				.not('lat', 'is', null)
-				.not('lon', 'is', null)
-				.order('logged_at', { ascending: true })
-				.limit(1000),
-			supabase.from('log_entries')
-				.select([
-					'logged_at', 'sog_kn', 'wind_speed_kn', 'wind_dir_deg',
-					'apparent_wind_speed_kn', 'apparent_wind_angle_deg',
-					'baro_hpa', 'depth_m', 'batt_soc', 'air_temp_c', 'water_temp_c',
-					'engine_on', 'engine_rpm', 'engine_sb_rpm', 'wave_height_m', 'wave_period_s', 'lat', 'lon',
-				].join(', '))
-				.eq('trip_id', tripId)
-				.order('logged_at', { ascending: true })
-				.limit(600),
+			tripRows(tripId),
 		]);
 
 		const first = firstRes.data?.[0] as LogEntry | undefined;
@@ -570,12 +577,13 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		}
 
 		expandedEntryCount   = countRes.count ?? 0;
-		expandedMapPositions = (posRes.data ?? []).filter(
-			(p): p is { lat: number; lon: number } => p.lat != null && p.lon != null
-		);
+		// ganze Fahrt, gleichmäßig ausgedünnt: Karte bis 2000, Grafik bis 1000 Punkte
+		expandedMapPositions = thin(allRows.filter(r => r.lat != null && r.lon != null)
+			.map(r => ({ lat: r.lat as number, lon: r.lon as number })), 2000);
+		const windRows = thin(allRows, 1000);
 
 		// Legacy WindPoint (for existing mini SVG charts)
-		expandedWindData = (windRes.data ?? []).map((r: Record<string, unknown>) => ({
+		expandedWindData = windRows.map((r: Record<string, unknown>) => ({
 			t:   new Date(r.logged_at as string).getTime(),
 			w:   r.wind_speed_kn           as number | null,
 			d:   r.wind_dir_deg            as number | null,
@@ -586,7 +594,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 		}));
 
 		// Full ChartPoint dataset for interactive TripCharts
-		chartPoints = (windRes.data ?? []).map((r: Record<string, unknown>) => ({
+		chartPoints = windRows.map((r: Record<string, unknown>) => ({
 			t:          new Date(r.logged_at as string).getTime(),
 			sog:        r.sog_kn                  as number | null,
 			tws:        r.wind_speed_kn            as number | null,

@@ -1,6 +1,6 @@
 // Logbuch: eine JSONL-Datei je UTC-Monat (YYYY-MM.jsonl). Einträge:
 //   k 'h' = stündlicher Eintrag, 'e' = Ereignis (Alarm, Anker, Motor, Wache, MOB), 'n' = Notiz der Crew (src 'pro' = aus der Pro-App),
-//   'p' = Trackpunkt einer Fahrt (alle 5 min, mit trip-ID und Strecke dist in sm)
+//   'p' = Trackpunkt einer Fahrt (alle 2 min, mit trip-ID und Strecke dist in sm)
 // Messwerte kommen aus SignalK (REST-Baum) und dem Node-RED-State; fehlende Werte bleiben null.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -65,8 +65,8 @@ export function events(prev, cur, watchPrev, watchCur) {
 }
 
 // ── Fahrt-Erkennung (portiert aus Supabase log-position): Start nach 2 min ≥ 1,5 kn (rückdatiert auf den ersten schnellen Moment),
-// Ende nach 15 min < 1,5 kn; Fahrtende = letzter Moment ≥ 0,5 kn, der ruhige Schwanz fällt weg. Trackpunkt alle 5 min.
-const START_KN = 1.5, CONFIRM_MS = 120e3, STOP_MS = 15 * 60e3, MOVE_KN = 0.5, PT_MS = 300e3;
+// Ende nach 15 min < 1,5 kn; Fahrtende = letzter Moment ≥ 0,5 kn, der ruhige Schwanz fällt weg. Trackpunkt alle 2 min.
+const START_KN = 1.5, CONFIRM_MS = 120e3, STOP_MS = 15 * 60e3, MOVE_KN = 0.5, PT_MS = 120e3;
 const distM = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 const fixOf = (s) => (s.lat != null && s.lon != null ? { lat: s.lat, lon: s.lon } : null);
 const r3 = (v) => Math.round(v * 1000) / 1000;

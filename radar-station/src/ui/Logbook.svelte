@@ -48,7 +48,7 @@
 		const r = await fetch(search ? `${API}/search?q=${encodeURIComponent(q.trim())}` : `${API}?from=${from}&to=${to}`).catch(() => null);
 		if (!r?.ok) return (err = t('Logbook not reachable on the Pi.'));
 		err = '';
-		raw = ((await r.json()) as LogRow[]).map(toEntry); // ohne Trackpunkte (alle 5 min, in den Fahrten)
+		raw = ((await r.json()) as LogRow[]).map(toEntry); // ohne Trackpunkte (alle 2 min, in den Fahrten)
 	}
 	$effect(() => {
 		void days, fromD, toD, q;
@@ -117,7 +117,7 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 		<button class="mini" onclick={() => (showTrips = true)}><Icon name="route" size={14} /> {t('Trips')}</button>
 		<button class="mini" onclick={print} disabled={!list.length} title={t('Print or save as PDF')}><Icon name="download" size={14} /> {t('Print / PDF')}</button>
 	</div>
-	<div class="muted small">{t('The Pi logs trips automatically (track every 5 min, an entry every hour while underway) and records alarms, anchor, engine, MOB and watch changes – even when no app is open. Same logbook as the Pro app.')}</div>
+	<div class="muted small">{t('The Pi logs trips automatically (track every 2 min, an entry every hour while underway) and records alarms, anchor, engine, MOB and watch changes – even when no app is open. Same logbook as the Pro app.')}</div>
 	<div class="noterow">
 		<input bind:value={note} maxlength="500" placeholder={t('Note, e.g. reefed, sails, crew …')} onkeydown={(e) => e.key === 'Enter' && add()} />
 		<button onclick={add} disabled={busy || !note.trim()}><Icon name="plus" size={14} /> {t('Add')}</button>

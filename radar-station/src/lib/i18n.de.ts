@@ -1201,7 +1201,7 @@ export const DE: Record<string, string> = {
 	'Entry': 'Eintrag',
 	'Print or save as PDF': 'Drucken oder als PDF sichern',
 	'Print / PDF': 'Drucken / PDF',
-	'The Pi logs trips automatically (track every 5 min, an entry every hour while underway) and records alarms, anchor, engine, MOB and watch changes – even when no app is open. Same logbook as the Pro app.': 'Der Pi zeichnet Fahrten automatisch auf (Track alle 5 min, unterwegs stündlich ein Eintrag) und protokolliert Alarme, Anker, Motor, MOB und Wachwechsel – auch wenn keine App offen ist. Gleiches Logbuch wie in der Pro-App.',
+	'The Pi logs trips automatically (track every 2 min, an entry every hour while underway) and records alarms, anchor, engine, MOB and watch changes – even when no app is open. Same logbook as the Pro app.': 'Der Pi zeichnet Fahrten automatisch auf (Track alle 2 min, unterwegs stündlich ein Eintrag) und protokolliert Alarme, Anker, Motor, MOB und Wachwechsel – auch wenn keine App offen ist. Gleiches Logbuch wie in der Pro-App.',
 	'Departed': 'Abgelegt',
 	"Estimated leeway {k} kn downwind (wind only, no current){l}.": "Geschätzte Abdrift {k} kn nach Lee (nur Wind, ohne Strom){l}.",
 	", reaches land in about {t}": ", erreicht Land in etwa {t}",

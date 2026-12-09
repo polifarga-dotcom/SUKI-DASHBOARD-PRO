@@ -38,7 +38,7 @@ describe('logbook', () => {
 		await s.removeTrip('none');
 		expect(await s.read(0, Infinity)).toHaveLength(2);
 	});
-	it('records a trip like log-position: backdated start, 5-min track, idle tail trimmed', () => {
+	it('records a trip like log-position: backdated start, regular track points, idle tail trimmed', () => {
 		const st = {}, m = 60e3, T = Date.UTC(2026, 10, 22, 7, 30);
 		let lat = 36.78;
 		const all = { ev: [], pts: [], ended: null };
