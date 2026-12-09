@@ -60,7 +60,7 @@
 
 <section>
 	<b>{t('Full backup')}</b>
-	<div class="muted small">{t('All data of the app on the Pi (usage statistics, logbook, track, routes, anchorages, watch plan, alarms, device settings, Mini-Dash settings) plus the settings of this device in one file. Store it in a cloud storage. Not included: charts and other downloads, API keys and passwords.')}</div>
+	<div class="muted small">{t('All data of the app on the Pi (usage statistics, logbook, track, routes, anchorages, watch plan, inventory, alarms, device settings, Mini-Dash settings) plus the settings of this device in one file. Store it in a cloud storage. Not included: charts and other downloads, API keys and passwords.')}</div>
 	<div class="row">
 		<button onclick={create} disabled={busy}>{t('Create backup')}</button>
 		<button onclick={() => file.click()} disabled={busy}>{t('Restore from file…')}</button>

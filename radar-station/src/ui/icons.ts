@@ -72,5 +72,6 @@ export const ICONS: Record<string, string> = {
 	battery: 'M2 7h16v10H2zM22 11v2M6 10v4M10 10v4',
 	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
 	drop: 'M12 2.7l5.7 5.7a8 8 0 1 1-11.4 0z',
-	stats: 'M3 3v18h18M7 16v-4M12 16V8M17 16v-7'
+	stats: 'M3 3v18h18M7 16v-4M12 16V8M17 16v-7',
+	box: 'M21 8 12 3 3 8v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8'
 };

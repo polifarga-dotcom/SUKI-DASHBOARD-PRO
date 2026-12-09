@@ -28,6 +28,8 @@
 	import AlarmsTab from './ui/AlarmsTab.svelte';
 	import SetupScreen from './ui/SetupScreen.svelte';
 	import SystemScreen from './ui/SystemScreen.svelte';
+	import InventoryScreen from './ui/InventoryScreen.svelte';
+	import { inv, loadInventory, itemState } from './data/inventory.svelte';
 	import LayersTab from './ui/LayersTab.svelte';
 	import RadioTab from './ui/RadioTab.svelte';
 	import InstrumentsTab from './ui/InstrumentsTab.svelte';
@@ -290,9 +292,24 @@
 	// Setup liegt im großen Kartenbereich (zu lang für die Seitenleiste)
 	let setupOpen = $state(false);
 	let systemOpen = $state(false); // Batterien, Solar, Tanks, Shelly – ebenfalls im Kartenbereich
+	let invOpen = $state(false); // Lagerhaltung, ebenfalls im Kartenbereich
+	let invAt = $state<string | null>(null);
+	loadInventory();
+	/** NFC-Tag an Kiste/Schrank: Link …#inv=<id> öffnet die Lagerhaltung mit diesem Ort */
+	function invFromHash() {
+		const m = /^#inv=([\w-]{4,40})$/.exec(location.hash);
+		if (!m) return;
+		history.replaceState(null, '', location.pathname + location.search);
+		invAt = m[1];
+		invOpen = true;
+		setupOpen = systemOpen = false;
+	}
+	invFromHash();
+	const invFlags = $derived(inv.items.filter((a) => itemState(a).flag).length);
 	if ((settings.sideTab as string) === 'settings') settings.sideTab = 'instruments'; // alte gespeicherte Auswahl
 </script>
 
+<svelte:window onhashchange={invFromHash} />
 <div class="app">
 		{#snippet chips()}
 			<button class="pill chipbtn" aria-pressed={pop === 'sk'} onclick={() => togglePop('sk')} class:ok={sk.connected} title={sk.connected ? t('SignalK connected') : t('SignalK disconnected')}>SK</button>
@@ -343,8 +360,9 @@
 		{/snippet}
 		{#snippet panelSetup(lbl: boolean)}
 			<button class:on={settings.sidePanel} onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')}><Icon name="panel" />{#if lbl}<span>{t('Side panel')}</span>{/if}</button>
-			<button class:on={systemOpen} onclick={() => ((systemOpen = !systemOpen), (setupOpen = false))} title={t('System: batteries, solar, tanks, switches')} aria-label={t('System')} aria-pressed={systemOpen}><Icon name="battery" />{#if lbl}<span>{t('System')}</span>{/if}</button>
-			<button class:on={setupOpen} onclick={() => ((setupOpen = !setupOpen), (systemOpen = false))} title={t('Settings')} aria-label={t('Settings')} aria-pressed={setupOpen}><Icon name="gear" />{#if lbl}<span>{t('Settings')}</span>{/if}</button>
+			<button class:on={systemOpen} onclick={() => ((systemOpen = !systemOpen), (setupOpen = invOpen = false))} title={t('System: batteries, solar, tanks, switches')} aria-label={t('System')} aria-pressed={systemOpen}><Icon name="battery" />{#if lbl}<span>{t('System')}</span>{/if}</button>
+			<button class:on={invOpen} class="invbtn" onclick={() => ((invOpen = !invOpen), (setupOpen = systemOpen = false))} title={t('Inventory: stores and spare parts on board')} aria-label={t('Inventory')} aria-pressed={invOpen}><Icon name="box" />{#if invFlags}<span class="badge" title={t('Items below minimum stock or expiring')}>{invFlags}</span>{/if}{#if lbl}<span>{t('Inventory')}</span>{/if}</button>
+			<button class:on={setupOpen} onclick={() => ((setupOpen = !setupOpen), (systemOpen = invOpen = false))} title={t('Settings')} aria-label={t('Settings')} aria-pressed={setupOpen}><Icon name="gear" />{#if lbl}<span>{t('Settings')}</span>{/if}</button>
 		{/snippet}
 		{#snippet mob()}
 			<button class="mob" class:hold={mobHold} onpointerdown={mobDown} onpointerup={mobUp} onpointerleave={mobUp} onpointercancel={mobUp} title={t('Man overboard – hold')} aria-label={t('Man overboard – hold')}>MOB</button>
@@ -403,13 +421,14 @@
 			</button>
 			{#if setupOpen}<SetupScreen onclose={() => (setupOpen = false)} />{/if}
 			{#if systemOpen}<SystemScreen onclose={() => (systemOpen = false)} />{/if}
+			{#if invOpen}<InventoryScreen at={invAt} onclose={() => ((invOpen = false), (invAt = null))} />{/if}
 			<div class="panes" class:dual>
 				{#key settings.radarBase}
 					<RadarPane radarId={settings.radarId} pane={0} label={dual ? 'A' : ''} />
 					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} />{/key}{/if}
 				{/key}
 			</div>
-			{#if !setupOpen && !systemOpen}<MapBoxes />{/if}
+			{#if !setupOpen && !systemOpen && !invOpen}<MapBoxes />{/if}
 		</div>
 		{#if settings.sidePanel}
 			<aside class="side">
@@ -474,7 +493,8 @@
 	.watchbtn { gap: 6px; font-weight: 700; }
 	.watchbtn.due { background: var(--pill-warn); border-color: var(--pill-warn); color: var(--pill-fg); }
 	.watchbtn.over { background: var(--pill-bad); border-color: var(--pill-bad); color: var(--pill-bad-fg); animation: mutepulse 1s ease-in-out infinite; }
-	.alarmbtn { position: relative; }
+	.alarmbtn, .invbtn { position: relative; }
+	.invbtn .badge { background: var(--warn); }
 	.wchip { gap: 6px; font-weight: 700; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.wchip.soon { background: var(--pill-warn); border-color: var(--pill-warn); color: var(--pill-fg); }
 	.wchip.soon .muted { color: inherit; }
