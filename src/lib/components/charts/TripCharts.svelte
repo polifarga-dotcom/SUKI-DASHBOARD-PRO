@@ -17,10 +17,13 @@
 		wave_h:       number | null;  // meters
 		wave_period_s: number | null; // seconds
 		eng_on:       boolean;
+		lat?:         number | null;
+		lon?:         number | null;
 	};
 
-	interface Props { points: ChartPoint[]; }
-	let { points }: Props = $props();
+	// posLabel: Text neben der Uhrzeit am Regler (z. B. Position); oncursor: Punkt unter dem Regler (z. B. Boot auf der Karte)
+	interface Props { points: ChartPoint[]; posLabel?: (p: ChartPoint) => string; oncursor?: (p: ChartPoint) => void; }
+	let { points, posLabel, oncursor }: Props = $props();
 
 	// ── SVG coordinate space ─────────────────────────────────────────────────
 	const W  = 600;   // viewBox width (unitless — CSS scales it)
@@ -50,6 +53,7 @@
 		return best;
 	})());
 	const cur = $derived(points[cursorIdx]);
+	$effect(() => { if (cur) oncursor?.(cur); });
 
 	// ── Coordinate helpers ───────────────────────────────────────────────────
 	function tx(t: number): number { return PL + ((t - tMin) / tRange) * IW; }
@@ -579,7 +583,8 @@
 		</div>
 		<input type="range" class="time-slider" min="0" max="1000" step="1"
 			bind:value={sliderVal} aria-label="Timeline position"/>
-		<div class="cursor-time">{cursorLabel}</div>
+		<!-- folgt dem Reglerknopf; translateX hält das Etikett an den Rändern innerhalb der Spur -->
+		<div class="cursor-time" style="left:{cursorPct * 100}%;transform:translateX(-{cursorPct * 100}%)">{cursorLabel}{#if posLabel && cur}{@const pos = posLabel(cur)}{#if pos}<span class="cursor-pos">{pos}</span>{/if}{/if}</div>
 	</div>
 
 </div>
@@ -686,12 +691,20 @@
 		cursor: pointer;
 	}
 	.cursor-time {
+		position: relative;
+		display: inline-block;
+		white-space: nowrap;
 		margin-top: 4px;
-		text-align: center;
 		font-size: 10px;
 		font-weight: 600;
 		color: var(--accent);
 		font-variant-numeric: tabular-nums;
+	}
+
+	.cursor-pos {
+		margin-left: 8px;
+		font-weight: 500;
+		color: var(--text, inherit);
 	}
 
 	/* ── Animations ──────────────────────────────────────────────────────── */

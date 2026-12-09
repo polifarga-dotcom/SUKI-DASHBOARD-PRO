@@ -22,6 +22,7 @@
 	let loading = $state(false);
 	let mapEl = $state<HTMLDivElement>();
 	let map: L.Map | null = null;
+	let boat: L.CircleMarker | null = null; // folgt dem Regler der Grafik
 	let q = $state('');
 	let sortBy = $state<TripSort>('date');
 	let asc = $state(false);
@@ -41,7 +42,7 @@
 
 	async function toggle(tr: Trip) {
 		map?.remove();
-		map = null;
+		map = boat = null;
 		if (open === tr.id) return (open = null);
 		open = tr.id;
 		loading = true;
@@ -56,6 +57,7 @@
 		L.polyline(pts, { color: '#00c8ff', weight: 2.5 }).addTo(map);
 		L.circleMarker(pts[0], { radius: 5, color: '#2fc77e' }).addTo(map);
 		L.circleMarker(pts[pts.length - 1], { radius: 5, color: '#ff4040' }).addTo(map);
+		boat = L.circleMarker(pts[0], { radius: 7, color: '#fff', weight: 2, fillColor: '#00c8ff', fillOpacity: 1 }).addTo(map);
 		map.fitBounds(L.latLngBounds(pts), { padding: [16, 16], maxZoom: 14 });
 		setTimeout(() => map?.invalidateSize(), 200); // Größe erst nach dem Aufklappen endgültig
 	}
@@ -68,7 +70,7 @@
 		entries.filter((e) => e.k !== 'e').map((e) => ({
 			t: e.t, sog: e.sog, tws: e.tws, twd: e.twd, aws: e.aws, awa: e.awa ?? null, baro: e.baro, depth: e.depth,
 			batt_soc: e.soc ?? null, air_temp: e.air ?? null, water_temp: e.water ?? null, eng_rpm: e.rpm ?? null, eng_sb_rpm: null,
-			wave_h: null, wave_period_s: null, eng_on: !!e.on
+			wave_h: null, wave_period_s: null, eng_on: !!e.on, lat: e.lat, lon: e.lon
 		}))
 	);
 
@@ -176,7 +178,7 @@
 						<div class="detail">
 							<div class="map" bind:this={mapEl}>{#if !loading && !entries.some((e) => e.lat != null)}<span class="muted small">{t('No GPS positions recorded')}</span>{/if}</div>
 							{#if loading}<div class="muted small">{t('loading…')}</div>{/if}
-							{#if chart.length >= 2}<div class="charts">{#key x.id}<TripCharts points={chart} />{/key}</div>{/if}
+							{#if chart.length >= 2}<div class="charts">{#key x.id}<TripCharts points={chart} posLabel={(p) => (p.lat != null && p.lon != null ? `${fmtLat(p.lat)} ${fmtLon(p.lon)}` : '')} oncursor={(p) => p.lat != null && p.lon != null && boat?.setLatLng([p.lat, p.lon])} />{/key}</div>{/if}
 							<div class="title">
 								<span class="small">{t('All entries')} · {entries.length}</span>
 								<button class="mini" onclick={() => csv(x)} disabled={!entries.length}><Icon name="download" size={13} /> CSV</button>
