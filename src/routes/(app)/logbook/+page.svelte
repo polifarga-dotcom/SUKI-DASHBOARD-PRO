@@ -14,6 +14,7 @@
 	import { queueLogEntry, getPendingCount, syncPendingEntries, subscribeToOnline } from '$lib/offline.js';
 	import type { LogEntry, LogTrip } from '$lib/types.js';
 	import TripCharts, { type ChartPoint } from '$lib/components/charts/TripCharts.svelte';
+	import { fmtLatLon } from '$lib/utils/units';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
 	// ── Reactive store snapshots ──────────────────────────────────────────────
@@ -420,6 +421,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	let expandedMapEl = $state<HTMLDivElement | null>(null);
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	let expandedMapInst: any = null;
+	let tripBoat: any = null; // Bootspunkt, folgt dem Zeitregler
 	let expandedMapPositions = $state<{ lat: number; lon: number }[]>([]);
 
 	async function ensureLeaflet() {
@@ -473,6 +475,16 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 				iconSize: [12, 12], iconAnchor: [6, 6],
 			});
 			L.marker(latlngs[latlngs.length - 1], { icon: endIcon }).addTo(expandedMapInst);
+		}
+
+		// Bootspunkt, folgt dem Zeitregler der Grafik
+		if (latlngs.length > 0) {
+			const boatIcon = L.divIcon({
+				className: '',
+				html: '<div style="width:14px;height:14px;border-radius:50%;background:#00c8ff;border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.6)"></div>',
+				iconSize: [14, 14], iconAnchor: [7, 7],
+			});
+			tripBoat = L.marker(latlngs[0], { icon: boatIcon, zIndexOffset: 1000 }).addTo(expandedMapInst);
 		}
 
 		expandedMapInst.invalidateSize();
@@ -541,7 +553,7 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 					'logged_at', 'sog_kn', 'wind_speed_kn', 'wind_dir_deg',
 					'apparent_wind_speed_kn', 'apparent_wind_angle_deg',
 					'baro_hpa', 'depth_m', 'batt_soc', 'air_temp_c', 'water_temp_c',
-					'engine_on', 'engine_rpm', 'engine_sb_rpm', 'wave_height_m', 'wave_period_s',
+					'engine_on', 'engine_rpm', 'engine_sb_rpm', 'wave_height_m', 'wave_period_s', 'lat', 'lon',
 				].join(', '))
 				.eq('trip_id', tripId)
 				.order('logged_at', { ascending: true })
@@ -591,6 +603,8 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 			eng_sb_rpm: r.engine_sb_rpm            as number | null,
 			wave_h:     r.wave_height_m            as number | null,
 			wave_period_s: r.wave_period_s         as number | null,
+			lat:        r.lat                      as number | null,
+			lon:        r.lon                      as number | null,
 		}));
 		expandedLoading = false;
 
@@ -1838,7 +1852,9 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 				{#key expandedTripId}
 				{#if chartPoints.length >= 2}
 				<div class="charts-bleed">
-					<TripCharts points={chartPoints} />
+					<TripCharts points={chartPoints}
+						posLabel={(p) => (p.lat != null && p.lon != null ? fmtLatLon(p.lat, p.lon) : '')}
+						oncursor={(p) => { if (p.lat != null && p.lon != null) tripBoat?.setLatLng([p.lat, p.lon]); }} />
 				</div>
 				{/if}
 				{/key}
