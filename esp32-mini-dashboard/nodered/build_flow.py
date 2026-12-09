@@ -13,7 +13,7 @@ from pathlib import Path
 NODE_RED = 'http://192.168.0.100:1880'
 SK = 'http://192.168.0.100:3000/signalk/v1/api/vessels/self'
 MFD_FN = 'https://lzvwhzzscsjeivtviyjm.supabase.co/functions/v1/mfd-anchor'
-MFD_KEY = 'mfd-b00c60fed1bb860778d4c704eb12a8804884377bffafca83'  # anchor_config.mfd_api_key (SUKI)
+MFD_KEY = '__MFD_API_KEY__'  # Platzhalter; echter Key (anchor_config.mfd_api_key) kommt aus ../../.env und nur beim --deploy hinein
 ANCHOR_URL = f'{MFD_FN}?key={MFD_KEY}'
 CFG_FILE = '/home/admin/esp-dash/config.json'
 WIFI_FILE = '/home/admin/esp-dash/wifi.json'
@@ -1023,6 +1023,18 @@ flow = {'id': TAB, 'label': LABEL, 'disabled': False,
 (HERE / 'flow.json').write_text(json.dumps(flow, indent=2, ensure_ascii=False))
 print(f'flow.json geschrieben ({len(nodes)} Nodes, Tab {TAB})')
 
+def mfd_key():
+    """MFD_API_KEY aus der Umgebung oder der (git-ignorierten) .env im Repo-Wurzelordner."""
+    import os
+    k = os.environ.get('MFD_API_KEY')
+    env = HERE.parent.parent / '.env'
+    if not k and env.exists():
+        k = next((l.split('=', 1)[1].strip() for l in env.read_text().splitlines() if l.startswith('MFD_API_KEY=')), None)
+    if not k or not k.startswith('mfd-'):
+        sys.exit('MFD_API_KEY fehlt (in .env oder Umgebung) — Deploy abgebrochen')
+    return k
+
+
 if '--deploy' in sys.argv:
     hdr = {'Content-Type': 'application/json', 'Node-RED-Deployment-Type': 'flows'}
     # Node-RED vergibt beim Anlegen eine eigene Tab-ID → Tab über das Label finden
@@ -1035,6 +1047,6 @@ if '--deploy' in sys.argv:
         for n in nodes:
             n['z'] = tab
     req = urllib.request.Request(f'{NODE_RED}/flow' + (f'/{tab}' if exists else ''),
-                                 data=json.dumps(flow).encode(), headers=hdr,
+                                 data=json.dumps(flow).replace(MFD_KEY, mfd_key()).encode(), headers=hdr,
                                  method='PUT' if exists else 'POST')
     print(('Aktualisiert' if exists else 'Angelegt'), urllib.request.urlopen(req, timeout=20).read().decode())
