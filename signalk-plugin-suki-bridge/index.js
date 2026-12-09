@@ -102,6 +102,7 @@ module.exports = function (app) {
   // normal first-value-wins behaviour applies.
   let _battSocVenusSeen   = {};  // col → boolean: Venus battery source seen at least once (persists)
   let _battSocVenusLast   = {};  // col → number:  last value from a Venus battery source (persists)
+  let _rpmSeen            = {};  // col → ms of last RPM delta; silence = engine off (see batch sender)
   let _rigLast            = {};  // col → {v, t}: Cyclops BLE sensors send only every 10–60 s
   let _battDiscoveredCols = {};  // instKey → column assignment ('batt_main_soc' | 'batt_eng_soc')
                                  // Sorted by numeric instance ID: lowest → main, second → engine.
@@ -531,6 +532,7 @@ module.exports = function (app) {
             const transformed = TRANSFORMS[path] ? TRANSFORMS[path](value) : value;
             pending[col] = transformed;
             if (col === 'rig_port' || col === 'rig_sb') _rigLast[col] = { v: transformed, t: Date.now() };
+            if (col === 'eng_rpm' || col === 'eng_sb_rpm') _rpmSeen[col] = Date.now();
           });
         } catch (e) {
           app.debug(`Could not subscribe to ${path}: ${e.message}`);
@@ -611,6 +613,13 @@ module.exports = function (app) {
         for (const col of ['rig_port', 'rig_sb']) {
           const l = _rigLast[col];
           if (payload[col] == null && l && Date.now() - l.t < 120000) payload[col] = l.v;
+        }
+
+        // Engine RPM: the gateway simply stops sending when the engine is off. signalk-ingest
+        // only updates columns present in the payload, so the last RPM stayed in telemetry
+        // for hours (ghost "engine on"). 30 s without an RPM delta → send 0.
+        for (const col of ['eng_rpm', 'eng_sb_rpm']) {
+          if (payload[col] == null && _rpmSeen[col] && Date.now() - _rpmSeen[col] > 30000) payload[col] = 0;
         }
 
         // ── Merge dynamic solar values (sum across all discovered MPPT instances) ─
