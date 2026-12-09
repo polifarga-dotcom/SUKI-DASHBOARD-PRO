@@ -22,7 +22,7 @@ const DEF = {
     svcInt: 200, svcAt: 0,      // Motor-Service: Intervall (h) und Betriebsstunden beim letzten Service (0 = nicht gesetzt)
     planLph: 4, planSog: 5.5,   // Reichweite bei stehendem Motor: konservativer Planwert
     baroAlarmOn: true, baroLowHpa: 995, baroHystHpa: 1, baroWinMin: 2,
-    anchorAlarmOn: true, stormAlarmOn: true, anchorLocalFallback: true,
+    anchorAlarmOn: true, stormAlarmOn: true,
     ackMinutes: 5, staleSec: 30, testUntil: 0, mode: 'dusk', modeAuto: false,   // mode: day (weiß) | dusk (schwarz) | night (schwarz/rot)
     soundOn: true, soundNight: 'short',
 };
@@ -211,10 +211,10 @@ if (pLeaf && isNum(pLeaf.value) && ageS(pLeaf.timestamp) < cfg.staleSec && ageS(
     warns.push('No pressure data');
 }
 
-// ── Anker (Supabase via mfd-anchor Edge Function) ─────────────────────────
+// ── Anker: Position/Radius aus Supabase (mfd-anchor), Driftprüfung lokal mit der Pi-Position ──
 const cloud = flow.get('anchor') || {};
-// Fenster passend zum Abruftakt (Node "Anker-Poll drosseln"): Anker aktiv 10 s, sonst 60 s
-const cloudWin = Math.max(cfg.staleSec, (cloud.data && cloud.data.anchor && cloud.data.anchor.active) ? 30 : 150);
+// Fenster passend zum Abruftakt (Node "Anker-Poll drosseln", 60 s); eigene Aktionen aktualisieren sofort
+const cloudWin = Math.max(cfg.staleSec, 150);
 const cloudOk = cloud.t && ageS(cloud.t) < cloudWin;
 const anc = (cloud.data && cloud.data.anchor) || null;
 const skN = flow.get('sk_nav');
@@ -273,29 +273,31 @@ function haversine(lat1, lon1, lat2, lon2) {
     return 2 * R * Math.asin(Math.sqrt(x));
 }
 
-const anchor = { st: 'na', act: false, dist: null, rad: null, cloud: !!cloudOk };
+const anchor = { st: 'na', act: false, dist: null, rad: null, cloud: !!cloudOk, local: false };
+if (!anc) flow.set('anchor_drift', null);
 if (anc) {
     anchor.act = !!anc.active;
     anchor.rad = isNum(anc.radius_m) ? Math.round(anc.radius_m) : null;
     if (anchor.act && posOk && isNum(anc.lat) && isNum(anc.lon)) {
         anchor.dist = Math.round(haversine(pos.value.latitude, pos.value.longitude, anc.lat, anc.lon));
     }
-    if (!anchor.act) {
-        anchor.st = 'off';
-    } else if (cloudOk && anc.alarming) {
-        anchor.st = 'alarm';
-    } else if (!cloudOk && cfg.anchorLocalFallback && anchor.dist != null && anchor.rad != null) {
-        // Cloud weg (z.B. Starlink): lokale Driftprüfung mit zuletzt bekannter Ankerposition
+    let local = false;
+    if (anchor.act && anchor.dist != null && anchor.rad != null) {
+        // Der Pi rechnet den Ankeralarm (jede Sekunde, auch ohne Internet). Beginn/Ende meldet "Drift melden"
+        // an Supabase, das nur noch Telegram/Pushover verschickt (anchor-check).
         let since = context.get('localDragSince') || 0;
         if (anchor.dist > anchor.rad) { if (!since) since = now; } else since = 0;
         context.set('localDragSince', since);
         const delay = (isNum(anc.alarm_delay_s) ? anc.alarm_delay_s : 10) * 1000;
-        anchor.st = since && now - since >= delay ? 'alarm' : 'ok';
+        local = !!since && now - since >= delay;
     } else {
-        anchor.st = 'ok';
+        context.set('localDragSince', 0);
     }
+    anchor.st = !anchor.act ? 'off' : local || (cloudOk && anc.alarming) ? 'alarm' : 'ok';
+    anchor.local = local;
+    flow.set('anchor_drift', anchor.act && anchor.dist != null ? { drag: local, dist: anchor.dist, lat: pos.value.latitude, lon: pos.value.longitude } : null);
     if (anchor.st === 'alarm' && cfg.anchorAlarmOn) {
-        alarms.push({ key: 'anchor', text: cloudOk ? 'ANCHOR ALARM' : `ANCHOR DRAG ${anchor.dist} m (local)` });
+        alarms.push({ key: 'anchor', text: local ? `ANCHOR DRAG ${anchor.dist} m` : 'ANCHOR ALARM' });
     } else if (anchor.st === 'alarm') {
         anchor.st = 'ok';
     }

@@ -207,7 +207,7 @@ Deno.serve(async (req: Request) => {
       const lat = num(body.lat), lon = num(body.lon);
       if (!isValidLat(lat) || !isValidLon(lon)) return json({ error: 'lat/lon required' }, 400);
       patch = {
-        lat, lon, active: true, alarming: false,
+        lat, lon, active: true, alarming: false, pi_drag: false,
         radius_m: clamp(num(body.radius_m) ?? 50, 10, 300),
         chain_length_m: clamp(num(body.chain_length_m) ?? 0, 0, 150),
         bearing_deg: ((num(body.bearing_deg) ?? 0) % 360 + 360) % 360,
@@ -225,7 +225,7 @@ Deno.serve(async (req: Request) => {
         : [boatLat, boatLon];
       const autoRadius = depthM != null && depthM > 0 ? Math.round(depthM * 6) : 30;
       patch = {
-        lat: ancLat, lon: ancLon, active: true, alarming: false,
+        lat: ancLat, lon: ancLon, active: true, alarming: false, pi_drag: false,
         chain_length_m: 0,
         radius_m: clamp(autoRadius, 10, 300),
         bearing_deg: ((Math.round(hdgDeg) % 360) + 360) % 360,
@@ -236,7 +236,7 @@ Deno.serve(async (req: Request) => {
     case 'set_anchor_by_gps': {
       const lat = num(body.lat), lon = num(body.lon);
       if (!isValidLat(lat) || !isValidLon(lon)) return json({ error: 'lat/lon required' }, 400);
-      patch = { lat, lon, active: true, alarming: false, anchor_depth_at_set: num(body.anchor_depth_at_set) };
+      patch = { lat, lon, active: true, alarming: false, pi_drag: false, anchor_depth_at_set: num(body.anchor_depth_at_set) };
       break;
     }
     case 'update_settings': {
@@ -250,7 +250,21 @@ Deno.serve(async (req: Request) => {
     case 'lift_anchor':
     case 'clear_anchor': {
       await writeAnchorHistory(supabase, boatId);
-      patch = { active: false, alarming: false };
+      // laufenden Pushover-Notfallalarm beenden; anchor-check läuft ohne Drift/Alarm nicht mehr
+      await cancelPushoverByTag((boat.pushover_app_token as string | null) ?? null, `anchor_${boatId.substring(0, 8)}`);
+      patch = {
+        active: false, alarming: false, pi_drag: false,
+        alarm_started_at: null, alarm_notify_count: 0, alarm_next_notify_at: null, alarm_telegram_muted: false,
+      };
+      break;
+    }
+    case 'drift_report': {
+      // Der Pi rechnet die Drift selbst (Node-RED) und meldet Beginn/Ende, während der Drift alle 5 min den Abstand
+      patch = {
+        pi_drag: body.drag === true,
+        pi_drag_dist_m: num(body.dist_m), pi_drag_lat: num(body.lat), pi_drag_lon: num(body.lon),
+        pi_drag_at: new Date().toISOString(),
+      };
       break;
     }
     case 'mute_alarm': {
@@ -262,7 +276,7 @@ Deno.serve(async (req: Request) => {
       const pushoverTag = `anchor_${boatId.substring(0, 8)}`;
       await cancelPushoverByTag((boat.pushover_app_token as string | null) ?? null, pushoverTag);
       patch = {
-        active: false, alarming: false,
+        active: false, alarming: false, pi_drag: false,
         alarm_started_at: null, alarm_notify_count: 0,
         alarm_next_notify_at: null, alarm_telegram_muted: false,
       };
@@ -276,12 +290,18 @@ Deno.serve(async (req: Request) => {
     .from('anchor_config')
     .update(patch)
     .eq('boat_id', boatId)
-    .select('active, lat, lon, radius_m, chain_length_m, bearing_deg, alarm_delay_s, alarming, alarm_telegram_muted, anchor_depth_at_set')
+    .select('active, lat, lon, radius_m, chain_length_m, bearing_deg, alarm_delay_s, alarming, alarm_telegram_muted, anchor_depth_at_set, pi_drag')
     .single();
 
   if (error) {
     console.error('[mfd-anchor] update error:', error.message);
     return json({ error: error.message }, 500);
+  }
+
+  // Drift gemeldet oder beendet: Benachrichtigung sofort, nicht erst beim nächsten Cron-Lauf
+  if (action === 'drift_report' && (updated.pi_drag || updated.alarming)) {
+    await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/anchor-check`, { method: 'POST', body: '{}' })
+      .catch((e) => console.error('[mfd-anchor] anchor-check trigger failed', e));
   }
 
   console.log(`[mfd-anchor] boat=${boatId} action=${action}`);

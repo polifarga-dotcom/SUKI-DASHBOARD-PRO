@@ -78,6 +78,7 @@ Deno.serve(async (req: Request) => {
   await admin.from('anchor_config').update({
     active: false,
     alarming: false,
+    pi_drag: false,
     alarm_started_at: null,
     alarm_notify_count: 0,
     alarm_next_notify_at: null,

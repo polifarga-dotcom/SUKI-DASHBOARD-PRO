@@ -256,8 +256,9 @@ async function poll() {
 		nr.energy = s?.energy ?? null;
 		nr.tanks = Array.isArray(s?.tanks) ? s.tanks : [];
 		nr.batt = s?.batt ?? null;
+		// alarming = lokale Driftprüfung des Pi oder Alarm aus Supabase (evaluate.js)
 		const a = s?.anchor, m = a?.map;
-		nr.anchor = m ? { act: !!a.act, dist: a.dist ?? null, rad: a.rad ?? null, lat: m.lat ?? null, lon: m.lon ?? null, chain: m.chain ?? 0, brg: m.brg ?? 0, hdg: m.hdg ?? null, prev: m.lat != null, alarming: !!m.alarming, muted: !!m.muted, gps: m.blat != null } : null;
+		nr.anchor = m ? { act: !!a.act, dist: a.dist ?? null, rad: a.rad ?? null, lat: m.lat ?? null, lon: m.lon ?? null, chain: m.chain ?? 0, brg: m.brg ?? 0, hdg: m.hdg ?? null, prev: m.lat != null, alarming: a.st === 'alarm', muted: !!m.muted, gps: m.blat != null } : null;
 		if (Array.isArray(s?.mob)) syncShared('mob', s.mob);
 		if (Array.isArray(s?.marks)) syncShared('mark', s.marks);
 		nr.source = s?.ais?.cortex ? 'cortex' : 'suki';

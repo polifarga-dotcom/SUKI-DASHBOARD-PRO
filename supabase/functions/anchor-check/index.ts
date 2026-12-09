@@ -1,22 +1,16 @@
 /**
  * anchor-check — Supabase Edge Function
  *
- * Called every minute via pg_cron + pg_net.
- * Reads all active anchor watches, fetches GPS from telemetry (SignalK plugin)
- * or VRM as fallback, runs the full escalation state machine, and sends
- * Telegram/Pushover alerts with escalating repeat intervals.
+ * Der Pi an Bord (Node-RED) rechnet den Ankeralarm jede Sekunde und meldet Beginn/Ende der Drift
+ * über mfd-anchor 'drift_report' (pi_drag, pi_drag_dist_m, pi_drag_lat/lon). Diese Funktion verschickt
+ * nur noch die Benachrichtigungen:
+ *   1. Keine Drift mehr gemeldet → Alarm beenden, Entwarnung per Telegram/Pushover
+ *   2. Drift gemeldet → erste Meldung sofort, dann alle 15 min (≤5×), danach stündlich
+ *   Mute: alarm_telegram_muted=true → Pushover läuft weiter, Telegram still
  *
- * State machine (matches server.py monitor_loop behaviour):
- *   1. In range  → clear alarm if set; reset all state
- *   2. Dragging, grace period (< alarm_delay_s) → record alarm_started_at, wait
- *   3. Dragging, past grace → first alert + repeat every 15 min (≤5×), then 60 min
- *   Mute: alarm_telegram_muted=true → Pushover still fires, Telegram silent
- *
- * Multi-boat: every watch uses its own credentials from anchor_config.
- * Pushover tag is boat-specific (anchor_<first-8-chars-boat_id>) so
- * cancelling one boat's alarm never affects another.
- *
- * No bearer auth — called only by pg_cron (Supabase-internal infrastructure).
+ * Aufruf: von mfd-anchor direkt nach einer Driftmeldung, sonst per pg_cron jede Minute,
+ * aber nur solange pi_drag oder alarming gesetzt ist (Bedingung im Cron-Befehl).
+ * Fällt der Pi aus, kommen keine Meldungen mehr (bewusst so entschieden, 2026-12-09).
  */
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -39,82 +33,6 @@ function json(body: unknown, status = 200) {
     status,
     headers: { ...CORS, 'Content-Type': 'application/json' },
   });
-}
-
-// ── Haversine distance (metres) ───────────────────────────────────────────────
-function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6_371_000;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-    Math.cos((lat2 * Math.PI) / 180) *
-    Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.asin(Math.sqrt(a));
-}
-
-// ── Fetch GPS from VRM diagnostics ────────────────────────────────────────────
-async function fetchGPSFromVRM(
-  token: string,
-  installationId: number
-): Promise<{ lat: number; lon: number } | null> {
-  try {
-    const url = `https://vrmapi.victronenergy.com/v2/installations/${installationId}/diagnostics?count=1000`;
-    const res = await fetch(url, {
-      headers: { 'X-Authorization': `Token ${token}` },
-    });
-    if (!res.ok) {
-      console.error('[anchor-check] VRM fetch failed', res.status);
-      return null;
-    }
-    const data = await res.json();
-    const records: { dbusPath: string; rawValue: number }[] = data?.records ?? [];
-
-    let lat: number | null = null;
-    let lon: number | null = null;
-    for (const r of records) {
-      if (r.dbusPath === '/Position/Latitude'  && lat == null) lat = r.rawValue;
-      if (r.dbusPath === '/Position/Longitude' && lon == null) lon = r.rawValue;
-      if (lat != null && lon != null) break;
-    }
-    if (lat == null || lon == null) return null;
-    return { lat, lon };
-  } catch (e) {
-    console.error('[anchor-check] VRM error', e);
-    return null;
-  }
-}
-
-// ── Resolve GPS: telemetry table first (5 s cadence), VRM as fallback ─────────
-// deno-lint-ignore no-explicit-any
-async function resolveGPS(
-  // deno-lint-ignore no-explicit-any
-  supabase: any,
-  boatId: string,
-  vrmToken: string | null,
-  vrmInstallId: number | null
-): Promise<{ lat: number; lon: number; source: string } | null> {
-  const { data: tel } = await supabase
-    .from('telemetry')
-    .select('nav_lat, nav_lon, updated_at')
-    .eq('boat_id', boatId)
-    .maybeSingle();
-
-  if (tel?.nav_lat != null && tel?.nav_lon != null && tel?.updated_at) {
-    const ageSec = (Date.now() - new Date(tel.updated_at).getTime()) / 1000;
-    if (ageSec < 120) {
-      return { lat: tel.nav_lat, lon: tel.nav_lon, source: 'telemetry' };
-    }
-    console.log(`[anchor-check] telemetry stale (${Math.round(ageSec)}s) — falling back to VRM`);
-  }
-
-  if (vrmToken && vrmInstallId) {
-    const gps = await fetchGPSFromVRM(vrmToken, vrmInstallId);
-    if (gps) return { ...gps, source: 'vrm' };
-  }
-
-  return null;
 }
 
 // ── Telegram notification ─────────────────────────────────────────────────────
@@ -232,7 +150,7 @@ Deno.serve(async (req: Request) => {
     .select('*, boats(name)')
     .or('active.eq.true,alarming.eq.true')
     .not('boat_id', 'is', null);
-  const watches = (rows ?? []).filter((w) => w.active && w.lat != null);
+  const watches = (rows ?? []).filter((w) => w.active);
   const staleAlarms = (rows ?? []).filter((w) => !w.active && w.alarming);
 
   if (watchErr) {
@@ -248,26 +166,18 @@ Deno.serve(async (req: Request) => {
   for (const watch of watches) {
     const boatName: string = (watch.boats as { name: string } | null)?.name ?? watch.boat_id ?? 'Unknown';
 
-    const gps = await resolveGPS(supabase, watch.boat_id, watch.vrm_api_token ?? null, watch.vrm_installation_id ?? null);
-    if (!gps) {
-      console.log(`[anchor-check] ${boatName}: GPS unavailable (no telemetry or VRM)`);
-      results.push({ boat: boatName, status: 'gps_unavailable' });
-      continue;
-    }
-
-    const dist = haversine(gps.lat, gps.lon, watch.lat!, watch.lon!);
-    const dragging = dist > watch.radius_m;
+    // Drift-Zustand meldet der Pi; die Alarmverzögerung hat er bereits abgewartet
+    const dragging = !!watch.pi_drag;
+    const dist = watch.pi_drag_dist_m ?? 0;
+    const gps = { lat: watch.pi_drag_lat as number | null, lon: watch.pi_drag_lon as number | null };
 
     // Boat-specific Pushover tag — ensures cancel only affects this boat's alarms.
     const pushoverTag = `anchor_${String(watch.boat_id).substring(0, 8)}`;
-
     const nowMs = Date.now();
-    const alarmDelaySec = watch.alarm_delay_s ?? 60;
 
     // ── STATE 1: Back in range ────────────────────────────────────────────────
     if (!dragging) {
       if (watch.alarming) {
-        // All-clear: cancel Pushover emergency + send Telegram clear
         await cancelPushoverByTag(watch.pushover_app_token, pushoverTag);
 
         const msg =
@@ -292,38 +202,12 @@ Deno.serve(async (req: Request) => {
 
         results.push({ boat: boatName, status: 'alarm_cleared', dist_m: Math.round(dist) });
       } else {
-        // Was in grace period or not alarming — clear any grace period start
-        if (watch.alarm_started_at) {
-          await supabase.from('anchor_config')
-            .update({ alarm_started_at: null })
-            .eq('boat_id', watch.boat_id);
-        }
-        results.push({ boat: boatName, status: 'ok', dist_m: Math.round(dist) });
+        results.push({ boat: boatName, status: 'ok' });
       }
       continue;
     }
 
-    // ── STATE 2: Dragging — start or check grace period ───────────────────────
-    let alarmStartedAt = watch.alarm_started_at
-      ? new Date(watch.alarm_started_at).getTime()
-      : null;
-
-    if (alarmStartedAt == null) {
-      // First time we detect drag — record start time, wait for next tick
-      await supabase.from('anchor_config')
-        .update({ alarm_started_at: new Date(nowMs).toISOString() })
-        .eq('boat_id', watch.boat_id);
-      results.push({ boat: boatName, status: 'grace_period', dist_m: Math.round(dist) });
-      continue;
-    }
-
-    const elapsedSec = (nowMs - alarmStartedAt) / 1000;
-    if (elapsedSec < alarmDelaySec) {
-      results.push({ boat: boatName, status: 'grace_period', dist_m: Math.round(dist) });
-      continue;
-    }
-
-    // ── STATE 3: Dragging, past grace period — fire or escalate ───────────────
+    // ── STATE 2: Dragging — fire or escalate ──────────────────────────────────
     const notifyCount = watch.alarm_notify_count ?? 0;
     const nextNotifyAt = watch.alarm_next_notify_at
       ? new Date(watch.alarm_next_notify_at).getTime()
@@ -337,7 +221,7 @@ Deno.serve(async (req: Request) => {
       const msg =
         `⚓ <b>ANCHOR ALARM — ${boatName}</b>\n` +
         `Distance: <b>${Math.round(dist)} m</b> (radius: ${watch.radius_m} m)\n` +
-        `Position: ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` +
+        (gps.lat != null && gps.lon != null ? `Position: ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` : '') +
         (notifyCount > 0 ? `\nAlert #${notifyCount + 1}` : '') +
         `\n\nNo access to the app? Reply <b>/mute</b> to this bot to stop repeat Telegram alerts ` +
         `(Pushover keeps firing). <b>/unmute</b> re-enables them.`;
@@ -365,6 +249,7 @@ Deno.serve(async (req: Request) => {
 
       await supabase.from('anchor_config').update({
         alarming: true,
+        alarm_started_at: watch.alarm_started_at ?? new Date(nowMs).toISOString(),
         alarm_notify_count: newCount,
         alarm_next_notify_at: nextNotify,
       }).eq('boat_id', watch.boat_id);

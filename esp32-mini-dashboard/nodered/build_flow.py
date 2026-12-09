@@ -74,14 +74,11 @@ for topic, path, every in [('id_name', '/name', 60), ('id_mmsi', '/mmsi', 60), (
 inject('Anker (Supabase)', 150, y, 'Anker-Poll drosseln', 10,
        [str_prop('topic', 'anchor'), num_prop('requestTimeout', 6000)])
 
-# Edge-Function-Aufrufe sparen (Free-Quota): Anker aktiv alle 10 s, sonst 1x/min.
-# Das Aktualitätsfenster cloudOk in src/evaluate.js muss zu diesen Takten passen.
+# Edge-Function-Aufrufe sparen (Free-Quota): 1x/min, auch bei aktivem Anker. Die Driftprüfung läuft lokal
+# in src/evaluate.js; eigene Aktionen aktualisieren den Cache sofort (Anker-up Antwort). cloudOk-Fenster passt dazu.
 fn('Anker-Poll drosseln', """\
-const a = flow.get('anchor');
-const active = !!(a && a.data && a.data.anchor && a.data.anchor.active);
-const every = active ? 10000 : 60000;
 const now = Date.now();
-if (now - (context.get('last') || 0) < every - 1000) return null;
+if (now - (context.get('last') || 0) < 59000) return null;
 context.set('last', now);
 return msg;""", 255, 200, wires=[['Supabase GET']])
 
@@ -486,11 +483,11 @@ const DEF = { windAlarmOn: true, windAlarmKn: 25, windHystKn: 2, windSource: 'au
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
     engMaxRpm: 3000, engRedRpm: 2500, engGreenFrom: 1800, engGreenTo: 2200, fuelInstance: 'auto', fuelUseSensor: true, fuelCurve: '800:0.8,1000:1.2,1500:2.2,2000:3.8,2500:6.2,3000:9.5',
     planLph: 4, planSog: 5.5, svcInt: 200, svcAt: 0,
-    anchorAlarmOn: true, anchorLocalFallback: true, stormAlarmOn: true, ackMinutes: 5, staleSec: 30, testUntil: 0, mode: 'dusk', modeAuto: false,
+    anchorAlarmOn: true, stormAlarmOn: true, ackMinutes: 5, staleSec: 30, testUntil: 0, mode: 'dusk', modeAuto: false,
     soundOn: true, soundNight: 'short', radarSel: 'A' };
 const RANGE = { windWinMin: [1, 360], windAlarmKn: [5, 80], windHystKn: [0, 10], windAvgSec: [2, 120], battLowSoc: [5, 95],
     battHystSoc: [0, 20], battLowVolt: [0, 60], waterLowPct: [0, 95], waterHystPct: [0, 20], baroLowHpa: [900, 1050], baroHystHpa: [0, 10], baroWinMin: [1, 360], sosPob: [1, 30], aisCruiseNm: [0.05, 5], aisOffshoreNm: [0.2, 10], aisTcpaMin: [1, 120], aisRangeNm: [0.25, 24], sailCloseFrom: [0, 90], sailCloseTo: [0, 120], bwWarnPct: [10, 100], bwHighPct: [10, 100], fuelWarnPct: [0, 90], fuelLowPct: [0, 90], dayWarnPct: [0, 95], dayLowPct: [0, 95], dayHystPct: [0, 20], rigWarnT: [0.5, 20], rigAlarmT: [0.5, 25], rigHystT: [0, 2], rigScaleT: [1, 30], gpsLostSec: [10, 600], gpsHdopMax: [1, 20], gpsJumpM: [50, 5000], gpsMinSats: [0, 12], piTempC: [50, 85], piMemPct: [50, 99], piDiskPct: [50, 99], piLoadPerCpu: [0.5, 4], aisTxStaleMin: [3, 60], aisTxTrendPct: [20, 300], engTempWarnC: [40, 130], engTempAlarmC: [40, 130], engTempHystC: [0, 10], engMaxRpm: [1000, 6000], engRedRpm: [500, 6000], engGreenFrom: [0, 6000], engGreenTo: [0, 6000], ackMinutes: [1, 120], staleSec: [5, 300], planLph: [0.5, 50], planSog: [1, 20], svcInt: [10, 2000], svcAt: [0, 100000] };
-const BOOL = ['modeAuto', 'soundOn', 'baroAlarmOn', 'rigAlarmOn', 'gpsAlarmOn', 'bwSwap', 'engTempAlarmOn', 'fuelUseSensor', 'windAlarmOn', 'battAlarmOn', 'waterAlarmOn', 'anchorAlarmOn', 'anchorLocalFallback', 'stormAlarmOn', 'dayAlarmOn', 'piWarnOn', 'aisTxWarnOn', 'aisTxSilentWarn', 'aisTxVswrWarn', 'aisTxTrendOn'];
+const BOOL = ['modeAuto', 'soundOn', 'baroAlarmOn', 'rigAlarmOn', 'gpsAlarmOn', 'bwSwap', 'engTempAlarmOn', 'fuelUseSensor', 'windAlarmOn', 'battAlarmOn', 'waterAlarmOn', 'anchorAlarmOn', 'stormAlarmOn', 'dayAlarmOn', 'piWarnOn', 'aisTxWarnOn', 'aisTxSilentWarn', 'aisTxVswrWarn', 'aisTxTrendOn'];
 const cfg = Object.assign({}, DEF, flow.get('cfg') || {});
 
 if (msg.req.method === 'POST') {
@@ -816,6 +813,61 @@ if (msg.dryRun) {
 }
 return msg;""", 800, 620, [['anchor-up antwort']])
 http_out('anchor-up antwort', 1000, 620)
+
+# ── 4d) Ankeralarm: der Pi rechnet, Supabase benachrichtigt ──
+# evaluate.js legt flow.anchor_drift = {drag, dist, lat, lon} ab. Gemeldet wird nur ein Wechsel (Beginn/Ende)
+# und während des Alarms alle 5 min der aktuelle Abstand (für die Telegram-Wiederholungen).
+# Ohne Internet wird wiederholt, bis Supabase bestätigt. Supabase ruft daraufhin anchor-check auf.
+inject('Drift prüfen 5 s', 150, 1820, 'Drift melden', 5, [], once_delay=10)
+fn('Drift melden', f"""\
+const d = flow.get('anchor_drift');
+if (!d) return null;
+const sent = flow.get('anchor_drift_sent') || {{}};
+const now = Date.now();
+if (sent.drag === d.drag && !(d.drag && now - (sent.t || 0) > 300000)) return null;
+if (now - (context.get('try') || 0) < 15000) return null;   // höchstens alle 15 s neu versuchen
+context.set('try', now);
+msg.url = '{MFD_FN}';
+msg.method = 'POST';
+msg.headers = {{ 'content-type': 'application/json' }};
+msg.requestTimeout = 8000;
+msg.drag = d.drag;
+msg.payload = {{ api_key: '{MFD_KEY}', action: 'drift_report', drag: d.drag, dist_m: d.dist, lat: d.lat, lon: d.lon }};
+return msg;""", 340, 1820, [['Supabase POST Drift']])
+add('Supabase POST Drift', 'http request', 540, 1820, [['Drift bestätigt']], method='POST', ret='obj',
+    paytoqs='ignore', url='', tls='', persist=False, proxy='', insecureHTTPParser=False,
+    authType='', senderr=False, headers=[])
+fn('Drift bestätigt', """\
+if (msg.statusCode === 200 && msg.payload && msg.payload.ok) {
+    flow.set('anchor_drift_sent', { drag: msg.drag, t: Date.now() });
+    node.status({ fill: msg.drag ? 'red' : 'green', text: (msg.drag ? 'Drift gemeldet ' : 'Ende gemeldet ') + new Date().toLocaleTimeString() });
+} else {
+    node.status({ fill: 'yellow', text: 'Supabase ' + (msg.statusCode || 'offline') + ', neuer Versuch' });
+}
+return null;""", 740, 1820)
+
+# ── 4e) B&G-App (Zeus, /mfd-anchor/) nur im Bord-LAN: Zustand aus dem Cache, Aktionen über Node-RED ──
+# Spart die 3-s-Abfrage der B&G-App bei Supabase; der Bootsschlüssel bleibt im Flow statt in der Seite.
+http_in('GET mfd', '/esp-dash/api/mfd', 'get', 150, 1880, 'MFD Zustand')
+fn('MFD Zustand', """\
+const c = flow.get('anchor') || {};
+const st = (flow.get('state') || {}).anchor || {};
+const a = c.data && c.data.anchor;
+msg.payload = { anchor: a ? Object.assign({}, a, { alarming: st.st === 'alarm' }) : null, dist_m: st.dist, local: !!st.local };
+return msg;""", 340, 1880, [['mfd antwort']])
+http_out('mfd antwort', 540, 1900)
+http_in('POST mfd', '/esp-dash/api/mfd', 'post', 150, 1920, 'MFD Aktion')
+fn('MFD Aktion', f"""\
+const ALLOWED = ['set_anchor', 'drop_anchor_now', 'set_anchor_by_gps', 'update_settings', 'clear_anchor', 'mute_alarm', 'silence_alarm'];
+const b = msg.payload || {{}};
+if (ALLOWED.indexOf(b.action) < 0) {{ msg.statusCode = 400; msg.payload = {{ ok: false, error: 'unknown action' }}; return [null, msg]; }}
+const body = Object.assign({{}}, b, {{ api_key: '{MFD_KEY}' }});
+msg.url = '{MFD_FN}';
+msg.method = 'POST';
+msg.headers = {{ 'content-type': 'application/json' }};
+msg.requestTimeout = 8000;
+msg.payload = body;
+return [msg, null];""", 340, 1940, [['Supabase POST 2'], ['mfd antwort']], outputs=2)
 
 # ── 4c) Anker-Aktionen vom Display/Simulator (systemweit über Supabase mfd-anchor) ──
 # Setzen/Ändern berechnet Node-RED aus der Live-Position (SignalK) — das Display schickt nur die Absicht.

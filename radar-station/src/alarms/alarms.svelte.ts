@@ -23,7 +23,7 @@ import { openMeets, ackMeet, openFriends, ackNotice } from '../chart/anchorlog.s
 
 export type Level = 'alarm' | 'warning';
 
-export type Category = 'collision' | 'guard' | 'sart' | 'lost' | 'system' | 'mob' | 'depth' | 'watch' | 'squall' | 'rig' | 'gps' | 'coast' | 'social' | 'nav' | 'seawx' | 'anomaly';
+export type Category = 'collision' | 'guard' | 'sart' | 'lost' | 'system' | 'mob' | 'depth' | 'watch' | 'squall' | 'rig' | 'gps' | 'coast' | 'social' | 'nav' | 'seawx' | 'anomaly' | 'anchor';
 
 export interface Alarm {
 	id: string;
@@ -58,7 +58,8 @@ const CATEGORY_LABEL: Record<Category, string> = {
 	social: 'Anchorage',
 	nav: 'Navigation',
 	seawx: 'Sea warning',
-	anomaly: 'Unusual'
+	anomaly: 'Unusual',
+	anchor: 'Anchor'
 };
 export const categoryLabel = (c: Category) => t(CATEGORY_LABEL[c]);
 
@@ -274,6 +275,18 @@ export function evaluateAlarms(now = Date.now()) {
 			advice: k === 'gps_lost' ? t('Note the last position and time, steer by compass and log; check GPS antenna and SignalK.') : t('Do not trust the chart position: cross-check with radar, depth and bearings.')
 		});
 	}
+
+	// Ankeralarm vom Pi: Node-RED prüft die Drift jede Sekunde mit der eigenen GPS-Position, auch ohne Internet
+	const anc = nr.anchor;
+	if (anc?.alarming)
+		want.set('anchor', {
+			id: 'anchor',
+			level: 'alarm',
+			category: 'anchor',
+			title: t('Anchor alarm'),
+			detail: anc.dist != null && anc.rad != null ? t('Boat is {d} from the anchor, radius {r}.', { d: fmtDist(anc.dist), r: fmtDist(anc.rad) }) : t('The anchor watch reports drift.'),
+			advice: t('Check position and anchor, start the engine if needed.')
+		});
 
 	// Radar-Echos in Guard Zones (Zählung im Spoke-Worker)
 	const rid = settings.radarId;

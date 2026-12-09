@@ -271,7 +271,7 @@
       SUKI Anchor Watch
     </h1>
     <div id="badges">
-      <span id="cloud-badge" class="badge" title="Supabase anchor sync">cloud: connecting…</span>
+      <span id="cloud-badge" class="badge" title="Anchor watch on the Pi">cloud: connecting…</span>
       <span id="conn-badge" class="badge" title="Local SignalK GPS/instruments">GPS: connecting…</span>
       <a id="alarms-link" class="badge" href="#" style="color:inherit;text-decoration:none;border:1px solid currentColor">Alarms &amp; Watch</a>
       <script>document.getElementById('alarms-link').href = 'http://' + location.hostname + ':8090/mfd/';</script>
@@ -385,8 +385,8 @@
   'use strict';
 
   // ── Boat-specific configuration ─────────────────────────────────────────
-  var MFD_API_KEY = '__MFD_API_KEY__'; // wird von deploy.sh aus .env eingesetzt (anchor_config.mfd_api_key)
-  var FN_URL       = 'https://lzvwhzzscsjeivtviyjm.supabase.co/functions/v1/mfd-anchor';
+  // Ankerzustand und Aktionen über Node-RED auf dem Pi (Bord-LAN/Tailscale); der Pi rechnet den Alarm
+  var FN_URL       = '/esp-dash/api/mfd';
   var SK_URL       = 'http://192.168.0.100:3000/signalk/v1/api/vessels/self';
   var POLL_MS      = 3000;
 
@@ -622,7 +622,7 @@
     }
     els.gpsWarn.style.display = (pos && pos.lat != null) ? 'none' : 'flex';
 
-    els.cloudBadge.textContent = state.cloudOk ? 'cloud: synced' : 'cloud: offline';
+    els.cloudBadge.textContent = state.cloudOk ? 'pi: synced' : 'pi: offline';
     els.cloudBadge.className = 'badge ' + (state.cloudOk ? 'live' : 'down');
 
     els.mapBox.className = (state.anchor && state.anchor.alarming) ? 'alarming' : '';
@@ -766,7 +766,7 @@
     if (state.cloudInFlight) return;
     state.cloudInFlight = true;
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', FN_URL + '?key=' + encodeURIComponent(MFD_API_KEY), true);
+    xhr.open('GET', FN_URL, true);
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
       state.cloudInFlight = false;
@@ -784,11 +784,11 @@
 
   function postAction(action, params, cb) {
     if (!state.cloudOk) {
-      window.alert('Cloud sync is offline — cannot ' + action.replace(/_/g, ' ') + ' right now.');
+      window.alert('Anchor service on the Pi is offline — cannot ' + action.replace(/_/g, ' ') + ' right now.');
       if (cb) cb(false);
       return;
     }
-    var body = { api_key: MFD_API_KEY, action: action };
+    var body = { action: action };
     for (var k in params) { if (params.hasOwnProperty(k)) body[k] = params[k]; }
     var xhr = new XMLHttpRequest();
     xhr.open('POST', FN_URL, true);
