@@ -140,7 +140,7 @@
 	h3 { display: flex; align-items: center; }
 	.lbl { width: 100%; }
 	.tog { min-width: 84px; min-height: 40px; gap: 6px; }
-	.tog.on { color: var(--ok); border-color: var(--ok); }
+	.tog.on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); border-color: var(--ok); }
 	.mini { align-self: flex-start; min-height: 30px; padding: 2px 10px; }
 	.small { font-size: 12px; }
 	.err { color: var(--alarm); }
