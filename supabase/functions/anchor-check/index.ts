@@ -226,13 +226,14 @@ Deno.serve(async (req: Request) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   );
 
-  // Load all active anchor watches.
-  const { data: watches, error: watchErr } = await supabase
+  // One query per tick (log-ingestion quota): active watches plus alarms left over from a cleared anchor.
+  const { data: rows, error: watchErr } = await supabase
     .from('anchor_config')
     .select('*, boats(name)')
-    .eq('active', true)
-    .not('lat', 'is', null)
+    .or('active.eq.true,alarming.eq.true')
     .not('boat_id', 'is', null);
+  const watches = (rows ?? []).filter((w) => w.active && w.lat != null);
+  const staleAlarms = (rows ?? []).filter((w) => !w.active && w.alarming);
 
   if (watchErr) {
     console.error('[anchor-check] load error', watchErr.message);
@@ -244,7 +245,7 @@ Deno.serve(async (req: Request) => {
   // states below still log; `results` in the response covers routine status.
   const results: { boat: string; status: string; dist_m?: number }[] = [];
 
-  for (const watch of watches ?? []) {
+  for (const watch of watches) {
     const boatName: string = (watch.boats as { name: string } | null)?.name ?? watch.boat_id ?? 'Unknown';
 
     const gps = await resolveGPS(supabase, watch.boat_id, watch.vrm_api_token ?? null, watch.vrm_installation_id ?? null);
@@ -379,14 +380,7 @@ Deno.serve(async (req: Request) => {
   // When a user clears the anchor (active=false) while an alarm is active,
   // anchor-check skips those watches (active=true filter). The Pushover
   // emergency keeps repeating until explicitly cancelled here.
-  const { data: staleAlarms } = await supabase
-    .from('anchor_config')
-    .select('*, boats(name)')
-    .eq('active', false)
-    .eq('alarming', true)
-    .not('boat_id', 'is', null);
-
-  for (const watch of staleAlarms ?? []) {
+  for (const watch of staleAlarms) {
     const boatName: string = (watch.boats as { name: string } | null)?.name ?? watch.boat_id ?? 'Unknown';
     const pushoverTag = `anchor_${String(watch.boat_id).substring(0, 8)}`;
 
