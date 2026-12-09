@@ -1174,6 +1174,7 @@ export const DE: Record<string, string> = {
 	'Logbook not reachable on the Pi.': 'Logbuch auf dem Pi nicht erreichbar.',
 	'Delete this note?': 'Diese Notiz löschen?',
 	'Hourly entry': 'Stündlicher Eintrag',
+	'Pro app': 'Pro-App',
 	'app.': 'schb.',
 	'Logbook': 'Logbuch',
 	'Engine h': 'Motor h',
@@ -1856,5 +1857,9 @@ export const DE: Record<string, string> = {
 	'New subcategory': 'Neue Unterkategorie',
 	'New unit, e.g. can': 'Neue Einheit, z. B. Dose',
 	'Still in use – move or delete its contents first.': 'Noch belegt – zuerst den Inhalt umlagern oder löschen.',
-	'category has subcategories': 'Die Kategorie hat Unterkategorien.'
+	'category has subcategories': 'Die Kategorie hat Unterkategorien.',
+	Anchor: 'Anker',
+	'Boat is {d} from the anchor, radius {r}.': 'Das Boot ist {d} vom Anker entfernt, Radius {r}.',
+	'The anchor watch reports drift.': 'Die Ankerwache meldet Drift.',
+	'Check position and anchor, start the engine if needed.': 'Position und Anker prüfen, bei Bedarf Motor starten.'
 };

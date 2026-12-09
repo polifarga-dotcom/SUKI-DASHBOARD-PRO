@@ -1,5 +1,6 @@
 <script lang="ts">
-	// Logbuch: zeichnet der Pi auf (stündlich + Ereignisse), hier nur lesen, Notizen schreiben, drucken/PDF
+	// Logbuch: zeichnet der Pi auf (stündlich + Ereignisse + Fahrten), hier nur lesen, Notizen schreiben, drucken/PDF.
+	// Gleiche Daten wie das Logbuch der Pro-App: der Pi gleicht alle 30 min mit Supabase ab (Notizen aus der Pro-App kommen mit src 'pro').
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { dec, fmtLat, fmtLon } from '../lib/geo';
 	import { wp, showTz } from '../watch/watch.svelte';
@@ -7,7 +8,7 @@
 	import Icon from './Icon.svelte';
 	import { boatName } from '../data/boat.svelte';
 
-	interface Entry { t: number; k: 'h' | 'e' | 'n'; lat: number | null; lon: number | null; cog: number | null; sog: number | null; hdg: number | null; tws: number | null; twd: number | null; aws: number | null; baro: number | null; depth: number | null; eng: number | null; txt?: string; by?: string }
+	interface Entry { t: number; k: 'h' | 'e' | 'n' | 'p'; src?: 'pro'; lat: number | null; lon: number | null; cog: number | null; sog: number | null; hdg: number | null; tws: number | null; twd: number | null; aws: number | null; baro: number | null; depth: number | null; eng: number | null; txt?: string; by?: string }
 	const API = '/tiles/api/log';
 	let list = $state<Entry[]>([]);
 	let days = $state(1); // 0 = eigener Zeitraum von–bis
@@ -35,7 +36,7 @@
 		const r = await fetch(`${API}?from=${from}&to=${to}`).catch(() => null);
 		if (!r?.ok) return (err = t('Logbook not reachable on the Pi.'));
 		err = '';
-		list = ((await r.json()) as Entry[]).reverse();
+		list = ((await r.json()) as Entry[]).filter((e) => e.k !== 'p').reverse(); // Trackpunkte (alle 5 min) nur für die Pro-App
 	}
 	$effect(() => {
 		void days, fromD, toD;
@@ -133,7 +134,7 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 		<div class="e {e.k}">
 			<div class="row">
 				<span class="tm num">{time(e.t)}</span>
-				<span class="tx">{text(e)}{#if e.by}<span class="muted"> · {e.by}</span>{/if}</span>
+				<span class="tx">{text(e)}{#if e.by}<span class="muted"> · {e.by}</span>{/if}{#if e.src === 'pro'}<span class="muted"> · {t('Pro app')}</span>{/if}</span>
 				{#if e.k === 'n'}<button class="mini" onclick={() => del(e)} title={t('Delete this note?')}><Icon name="trash" size={13} /></button>{/if}
 			</div>
 			<div class="muted small num">{fmtLat(e.lat)} {fmtLon(e.lon)} · {deg3(e.cog)} {n(e.sog)} kn · {t('Wind')} {wind(e)} · {n(e.baro)} hPa{#if e.depth != null} · {n(e.depth)} m{/if}</div>

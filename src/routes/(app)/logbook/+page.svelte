@@ -1254,6 +1254,9 @@ ${lbl ? `<text x="${xl.toFixed(1)}" y="${(yl+3).toFixed(1)}" font-size="7" fill=
 	// The browser only logs extra entries when the tab is open, and shows the toggle.
 	function startAutoLog() {
 		autoLogTimer = setInterval(() => {
+			// Boote mit Pi-Recorder: der Pi schreibt die Fahrt (logbook-sync), der Browser würde nur doppeln
+			const piAt = cfg?.logbook_pi_at;
+			if (piAt && Date.now() - new Date(piAt).getTime() < 24 * 3600_000) return;
 			if ($activeTrip) insertEntry({ source: 'auto' });
 		}, 120_000);
 	}

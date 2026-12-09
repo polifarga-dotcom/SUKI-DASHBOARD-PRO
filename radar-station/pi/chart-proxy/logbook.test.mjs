@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { snapshot, events, logStore, voyage, hourDue } from './logbook.mjs';
+import { snapshot, events, logStore, voyage, hourDue, entryId, toRow, fromRow, syncBatch, applySync, SYNC_BATCH, SYNC_TRIPS, syncAll, syncDelay } from './logbook.mjs';
 
 describe('logbook', () => {
 	it('takes a snapshot from SignalK and Node-RED', () => {
@@ -10,7 +10,7 @@ describe('logbook', () => {
 			navigation: { position: { value: { latitude: 36.781923, longitude: 14.546968 } }, speedOverGround: { value: 3 }, courseOverGroundTrue: { value: Math.PI / 2 } },
 			environment: { wind: { speedTrue: { value: 10 }, directionTrue: { values: { a: { value: Math.PI } } } }, outside: { pressure: { value: 101250 } } }
 		};
-		expect(snapshot(sk, { engine: { hrs: 943.6 }, wind: { kn: 12 } })).toEqual({ lat: 36.78192, lon: 14.54697, cog: 90, sog: 5.8, hdg: null, tws: 19.4, twd: 180, aws: 12, baro: 1012.5, depth: null, eng: 943.6 });
+		expect(snapshot(sk, { engine: { hrs: 943.6 }, wind: { kn: 12 } })).toEqual({ lat: 36.78192, lon: 14.54697, cog: 90, sog: 5.8, hdg: null, tws: 19.4, twd: 180, aws: 12, baro: 1012.5, depth: null, eng: 943.6, on: null });
 		expect(snapshot(null, null).lat).toBeNull();
 	});
 	it('detects events between two states', () => {
@@ -28,31 +28,86 @@ describe('logbook', () => {
 		await s.append({ t: t0, k: 'h' });
 		await s.append({ t: t0 + 2 * 3600e3, k: 'n', txt: 'reef 1' });
 		expect((await s.read(t0, t0 + 3 * 3600e3)).map((e) => e.k)).toEqual(['h', 'n']); // über den Monatswechsel
-		expect(await s.removeNote(t0)).toBe(false);
-		expect(await s.removeNote(t0 + 2 * 3600e3)).toBe(true);
+		expect(await s.removeNote(t0)).toEqual([]);
+		expect((await s.removeNote(t0 + 2 * 3600e3)).map((e) => e.txt)).toEqual(['reef 1']);
 		expect(await s.read(0, Infinity)).toHaveLength(1);
 	});
-	it('detects departure and arrival, ignores short gusts and anchor drift', () => {
+	it('records a trip like log-position: backdated start, 5-min track, idle tail trimmed', () => {
 		const st = {}, m = 60e3, T = Date.UTC(2026, 10, 22, 7, 30);
-		const run = (from, to, sog, lat0 = 36.78, step = 0, off = false) => {
-			const out = [];
-			for (let t = from; t <= to; t += 30e3) out.push(...voyage(st, { t: T + t, lat: lat0 + step * ((t - from) / 30e3), lon: 14.55, sog, eng: false, off }));
-			return out;
+		let lat = 36.78;
+		const all = { ev: [], pts: [], ended: null };
+		const run = (from, to, sog, step = 0, extra = {}) => {
+			for (let t = from; t < to; t += 30e3) {
+				lat += step;
+				const o = voyage(st, { t: T + t, lat, lon: 14.55, sog, on: false, eng: 100 + t / 3600e3, ...extra }, () => 'trip-1');
+				all.ev.push(...o.ev), all.pts.push(...o.pts), (all.ended = o.ended ?? all.ended);
+			}
 		};
-		expect(run(0, 3 * m, 3)).toEqual([]); // 3 min Fahrt: noch kein Ablegen
-		expect(run(3.5 * m, 4 * m, 0.2)).toEqual([]); // kurz langsam: Zähler zurück
-		expect(run(5 * m, 10 * m, 6, 36.78, 0)).toEqual(['Departed']);
+		run(0, 1.5 * m, 3);
+		run(1.5 * m, 2 * m, 0.2); // kurz langsam: Zähler zurück
+		run(2 * m, 3 * m, 3, 0, { anchor: true }); // Ankerwache aktiv: kein Start
+		expect(st.moving).toBeFalsy();
+		run(3 * m, 6 * m, 6, 0.0004);
+		expect(all.ev).toEqual(['Departed']);
+		expect(st.trip.started_at).toBe(T + 3 * m); // rückdatiert auf den ersten schnellen Moment
+		expect(all.pts.map((p) => p.trip)).toEqual(['trip-1', 'trip-1']);
+		run(6 * m, 66 * m, 6, 0.0004, { off: true }); // 1 h offshore, 120 × 44,5 m
+		run(66 * m, 80 * m, 0.3); // 14 min Ruhe: noch keine Ankunft
 		expect(st.moving).toBe(true);
-		run(10.5 * m, 40 * m, 6, 36.78, 0.0008);
-		run(40.5 * m, 70 * m, 6, 36.8272, 0.0008, true); // zweite halbe Stunde offshore; zusammen ~1 h, 119 × 89 m ≈ 5,7 sm
-		expect(run(71 * m, 90 * m, 0.3, 36.875)).toEqual([]); // 19 min langsam
-		const a = run(91 * m, 92 * m, 0.3, 36.875);
-		expect(a).toHaveLength(1);
-		expect(a[0]).toMatch(/^Arrived \(5\.\d nm in 1\.\d h, 0\.5 h offshore > 12 nm\)$/);
+		expect(st.pend.length).toBeGreaterThan(0); // Ruhe-Punkte warten
+		run(80 * m, 82 * m, 0.3);
 		expect(st.moving).toBe(false);
+		const tr = all.ended;
+		expect(tr.ended_at).toBe(T + 65.5 * m); // letzter Moment ≥ 0,5 kn
+		expect(all.pts.every((p) => p.t <= tr.ended_at)).toBe(true); // Ruhe-Schwanz verworfen
+		expect(tr.total_nm).toBeCloseTo(all.pts.reduce((a, p) => a + p.dist, 0), 2);
+		expect(tr.total_nm).toBeGreaterThan(2.8);
+		expect(tr.sail_nm).toBe(tr.total_nm);
+		expect(tr.max_sog_kn).toBe(6);
+		expect(tr.engine_hours).toBeCloseTo(81.5 / 60 - 3 / 60, 1);
+		expect(all.ev[1]).toMatch(/^Arrived \(\d\.\d nm in 1\.0 h, 1\.0 h offshore > 12 nm\)$/);
+		expect(st.done).toEqual([tr]);
+	});
+	it('keeps the trip through a data gap and respects the auto-trip switch', () => {
+		const st = { auto: false }, T = 0;
+		for (let t = 0; t < 600e3; t += 30e3) voyage(st, { t, lat: 36 + t / 1e9, lon: 14, sog: 5 });
+		expect(st.moving).toBeFalsy();
+		st.auto = true;
+		for (let t = 600e3; t < 800e3; t += 30e3) voyage(st, { t, lat: 36 + t / 1e7, lon: 14, sog: 5 });
+		expect(st.moving).toBe(true);
+		for (let t = 800e3; t < 3600e3; t += 30e3) voyage(st, { t: T + t, lat: null, lon: null, sog: null }); // 45 min ohne Daten
+		expect(st.moving).toBe(true);
+	});
+	it('builds upload batches with a cursor and applies the reply', () => {
+		const st = { trip: { id: 'a', started_at: 0, total_nm: 1 }, done: [{ id: 'b', started_at: 0, ended_at: 5 }], del: ['x'] };
+		const list = Array.from({ length: SYNC_BATCH + 3 }, (_, i) => ({ t: i, k: 'p', trip: 'a', dist: 0.1 }));
+		list.push({ t: 1, k: 'n', src: 'pro', txt: 'from pro' });
+		const b = syncBatch(st, list);
+		expect(b.entries).toHaveLength(SYNC_BATCH);
+		expect(b.more).toBe(true);
+		expect(b.trips.map((t) => t.id)).toEqual(['b', 'a']);
+		applySync(st, b, { now: 'N', auto: true, closed: [] });
+		expect(st).toMatchObject({ syncT: SYNC_BATCH - 1, done: [], del: [], pullT: 'N' });
+		const b2 = syncBatch(st, list);
+		expect(b2.entries.map((e) => e.t)).toEqual(list.filter((e) => !e.src).map((e) => e.t).slice(0, SYNC_BATCH)); // 10 min Überlappung (hier alles), Pro-Notizen nie
+		expect(syncBatch({ syncT: 2e6 }, [{ t: 2e6 - 300e3, k: 'p' }, { t: 1e6, k: 'p' }]).entries).toHaveLength(1); // rückdatierter Startpunkt
+		applySync(st, b2, { closed: ['a'] }); // in der Pro-App beendet
+		expect(st.trip).toBeNull();
+		applySync(st, { trips: [], entries: [], del: [] }, { open: { id: 'c', started_at: '2026-12-09T10:00:00Z', total_nm: 4.2 } });
+		expect(st).toMatchObject({ moving: true, trip: { id: 'c', total_nm: 4.2 } }); // in der Pro-App gestartet
+	});
+	it('maps entries to log_entries rows with stable ids', () => {
+		const e = { t: Date.UTC(2026, 11, 9), k: 'n', txt: 'reef 1', by: 'Anna', lat: 36.1, lon: 14.2, sog: 5, on: true };
+		expect(entryId(e)).toBe(entryId({ ...e }));
+		expect(entryId(e)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		expect(entryId(e)).not.toBe(entryId({ ...e, txt: 'reef 2' }));
+		expect(toRow(e)).toMatchObject({ source: 'manual', notes: 'reef 1 (Anna)', engine_on: true, trip_id: null, logged_at: '2026-12-09T00:00:00.000Z' });
+		expect(toRow({ t: 0, k: 'e', txt: 'Departed' })).toMatchObject({ source: 'auto', notes: 'Departed', distance_nm: null });
+		expect(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z', notes: 'hi' })).toMatchObject({ t: e.t, k: 'n', id: 'u', src: 'pro', txt: 'hi' });
+		expect(entryId(fromRow({ id: 'u', logged_at: '2026-12-09T00:00:00Z' }))).toBe('u');
 	});
 	it('writes hourly entries only underway, otherwise every 6 h', () => {
-		const st = {}, h = (H, lat, eng = false) => hourDue(st, { t: Date.UTC(2026, 10, 22, H), lat, lon: 14.55, eng });
+		const st = {}, h = (H, lat, on = false) => hourDue(st, { t: Date.UTC(2026, 10, 22, H), lat, lon: 14.55, on });
 		h(5, 36.78); // erster Lauf merkt sich nur die Position
 		expect(h(7, 36.7801)).toBe(false); // am Anker geschwoit (~11 m)
 		expect(h(12, 36.7802)).toBe(true); // 12 UTC: Sechs-Stunden-Eintrag
@@ -60,5 +115,54 @@ describe('logbook', () => {
 		expect(h(14, 36.80)).toBe(true); // 2 km versetzt
 		st.moving = true;
 		expect(h(15, 36.80)).toBe(true);
+	});
+	it('uploads the whole offline buffer once the internet is back (offshore)', async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'logsync-'));
+		const book = logStore(dir);
+		await book.init();
+		// 10 Tage offshore ohne Netz: 8 beendete Fahrten + eine offene, Trackpunkte alle 5 min, dazu Stundeneinträge und Notizen
+		const T = Date.UTC(2026, 11, 1), st = { syncT: T - 1, pullT: 'P0', done: [] };
+		let t = T;
+		for (let f = 0; f < 9; f++) {
+			const id = `trip-${f}`;
+			for (let i = 0; i < 300; i++, t += 300e3) await book.append({ t, k: 'p', trip: id, lat: 36, lon: 14, dist: 0.4 });
+			await book.append({ t: t++, k: 'n', txt: `note ${f}`, trip: id });
+			if (f < 8) st.done.push({ id, started_at: t - 9e7, ended_at: t, total_nm: 120 });
+			else st.trip = { id, started_at: t - 9e7, total_nm: 120 };
+		}
+		const total = (await book.read(0, Infinity)).length;
+		// Server-Attrappe: wie logbook-sync (Einträge ohne bekannte Fahrt verlieren die Zuordnung → darf nie passieren)
+		const trips = new Set(), rows = new Map();
+		let online = false, calls = 0;
+		const post = async (b) => {
+			calls++;
+			if (!online) throw new Error('fetch failed');
+			expect(b.trips.length).toBeLessThanOrEqual(SYNC_TRIPS + 1);
+			for (const tr of b.trips) trips.add(tr.id);
+			for (const r of b.entries) {
+				expect(r.trip_id == null || trips.has(r.trip_id)).toBe(true);
+				rows.set(r.id, r);
+			}
+			return { now: `N${calls}`, auto: true, closed: [] };
+		};
+		const save = async () => {};
+		// offline: jeder Versuch scheitert, nichts geht verloren, Cursor bleibt
+		for (let k = 0; k < 3; k++) await expect(syncAll(st, book, post, save)).rejects.toThrow('fetch failed');
+		expect(st).toMatchObject({ syncT: T - 1, pullT: 'P0' });
+		expect(st.done).toHaveLength(8);
+		expect(syncDelay(1)).toBe(120e3); // nach Fehler bald wieder versuchen …
+		expect(syncDelay(3)).toBe(480e3);
+		expect(syncDelay(20)).toBe(30 * 60e3); // … höchstens alle 30 min
+		expect(syncDelay(0)).toBe(30 * 60e3);
+		// Netz wieder da: ein Lauf lädt alles hoch
+		online = true;
+		const n = await syncAll(st, book, post, save);
+		expect(n).toBeGreaterThan(1);
+		expect(rows.size).toBe(total);
+		expect([...trips].sort()).toEqual(Array.from({ length: 9 }, (_, f) => `trip-${f}`));
+		expect(st.done).toEqual([]);
+		expect(st.syncT).toBe(t - 1);
+		expect(st.pullT).toBe(`N${calls}`);
+		expect((await book.read(0, Infinity)).length).toBe(total); // lokaler Puffer bleibt als Logbuch der Radar-App
 	});
 });

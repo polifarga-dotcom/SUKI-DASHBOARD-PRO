@@ -32,6 +32,9 @@ function json(body: unknown, status = 200) {
   });
 }
 
+// Boote mit Pi-Recorder (logbook-sync in den letzten 24 h) überspringen — der Pi erkennt Fahrten selbst
+const piLogs = (at: string | null | undefined) => !!at && Date.now() - new Date(at).getTime() < 24 * 3600_000;
+
 // ── Haversine distance (metres) ───────────────────────────────────────────────
 function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6_371_000;
@@ -334,12 +337,13 @@ Deno.serve(async (req: Request) => {
 
     const { data: autoCfgs } = await supabase
       .from('anchor_config')
-      .select('boat_id, auto_trip_enabled, auto_fast_since, auto_miss_ticks, auto_last_lat, auto_last_lon, active, vrm_api_token, vrm_installation_id')
+      .select('boat_id, auto_trip_enabled, auto_fast_since, auto_miss_ticks, auto_last_lat, auto_last_lon, active, vrm_api_token, vrm_installation_id, logbook_pi_at')
       .eq('auto_trip_enabled', true)
       .not('boat_id', 'is', null);
 
     for (const ac of autoCfgs ?? []) {
       const boatId = ac.boat_id as string;
+      if (piLogs(ac.logbook_pi_at)) continue; // Pi zeichnet auf (logbook-sync)
       try {  // ── per-boat isolation: one boat's error never blocks others ──
 
       // Anchor watch active → don't auto-start
@@ -548,9 +552,13 @@ Deno.serve(async (req: Request) => {
 
     const { data: cfg } = await supabase
       .from('anchor_config')
-      .select('vrm_api_token, vrm_installation_id')
+      .select('vrm_api_token, vrm_installation_id, logbook_pi_at')
       .eq('boat_id', boatId)
       .maybeSingle();
+    if (piLogs(cfg?.logbook_pi_at)) {
+      results.push({ trip: trip.id, boat: boatId, status: 'pi_logbook' });
+      continue;
+    }
 
     // ── Duplicate guard: skip if browser was active within 110 s ─────────────
     const { data: lastEntry } = await supabase

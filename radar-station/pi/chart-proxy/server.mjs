@@ -18,7 +18,7 @@ import { cleanRoute, MAX_ROUTES, toGpx } from './routes.mjs';
 import { checkRoute } from './routecheck.mjs';
 import { cleanPlotter, listDirs, sendGpx, gpxName } from './plotter.mjs';
 import { pwStore } from './pwstore.mjs';
-import { logStore, snapshot, events, voyage, hourDue } from './logbook.mjs';
+import { logStore, snapshot, events, voyage, hourDue, entryId, syncAll, syncDelay } from './logbook.mjs';
 import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName, mapName, AUTO_NAME } from './anchorlog.mjs';
 import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
@@ -438,7 +438,7 @@ setInterval(async () => {
 setInterval(() => usageDirty && writeJson('usage.json', usage).then(() => (usageDirty = false)).catch(() => {}), 60e3);
 async function logEntry(k, txt, by) {
 	const [sk, nr] = await Promise.all([getJson(SK_SELF), nrState()]);
-	const e = { t: Date.now(), k, ...snapshot(sk, nr), ...(txt && { txt }), ...(by && { by }) };
+	const e = { t: Date.now(), k, ...snapshot(sk, nr), ...(vst.trip && { trip: vst.trip.id }), ...(txt && { txt }), ...(by && { by }) };
 	await book.append(e);
 	return e;
 }
@@ -457,18 +457,49 @@ hourly();
 let nrPrev = null, watchPrev;
 setInterval(async () => {
 	const [sk, cur] = await Promise.all([getJson(SK_SELF), nrState()]);
-	snap = { ...snapshot(sk, cur), eng: !!cur?.engine?.on };
+	snap = snapshot(sk, cur);
 	const plan = await readJson('watchplan.json', null);
 	const w = plan ? (watchNow(plan).now?.label ?? '') : '';
 	const was = vst.moving;
 	const off = !!coastSeg && snap.lat != null && nearestCoast(coastSeg, snap, 12 * 1852 + 100) > 12 * 1852;
-	const evs = [...voyage(vst, { ...snap, t: Date.now(), off }), ...events(nrPrev, cur, watchPrev, w)];
-	for (const txt of evs) await logEntry('e', txt).catch(() => {});
-	if (vst.moving !== was) await writeJson('logvoyage.json', vst).catch(() => {});
+	const v = voyage(vst, { ...snap, t: Date.now(), off, anchor: !!cur?.anchor?.act });
+	for (const p of v.pts) await book.append(p).catch(() => {});
+	for (const txt of [...v.ev, ...events(nrPrev, cur, watchPrev, w)]) await logEntry('e', txt).catch(() => {});
+	if (vst.moving !== was || v.pts.length) await writeJson('logvoyage.json', vst).catch(() => {});
+	if (vst.moving !== was) logSync(); // Fahrtbeginn/-ende sofort melden
 	if (cur) nrPrev = cur;
 	watchPrev = w;
 	if (cur) await anchorLogTick(cur).catch((e) => console.error('anchorlog:', e.message));
 }, 30e3);
+
+// ── Logbuch-Abgleich mit Supabase (Pro-App): alle 30 min ein Aufruf mit allen neuen Einträgen, offline bleibt alles im Puffer (Cursor in logvoyage.json).
+// Schlüssel = Boot-Key der SignalK-Bridge (suki-bridge); die Antwort bringt Notizen und Fahrtstart/-ende aus der Pro-App zurück.
+const LOGSYNC_URL = process.env.LOGSYNC_URL ?? 'https://lzvwhzzscsjeivtviyjm.supabase.co/functions/v1/logbook-sync';
+const BRIDGE_CFG = process.env.BRIDGE_CFG ?? '/home/admin/.signalk/plugin-config-data/suki-bridge.json';
+let syncing = false, syncFails = 0, syncTimer = null;
+async function logSync() {
+	if (syncing) return;
+	syncing = true;
+	try {
+		const key = JSON.parse(await fs.readFile(BRIDGE_CFG, 'utf8').catch(() => '{}'))?.configuration?.api_key;
+		if (!key) throw new Error('no boat key in suki-bridge config');
+		const post = async (b) => {
+			const r = await fetch(LOGSYNC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(60e3), body: JSON.stringify({ api_key: key, ...b }) });
+			if (!r.ok) throw new Error(`HTTP ${r.status}`);
+			return r.json();
+		};
+		const calls = await syncAll(vst, book, post, () => writeJson('logvoyage.json', vst));
+		if (syncFails) console.log(`logsync: online again, buffer uploaded in ${calls} call(s)`);
+		syncFails = 0;
+	} catch (e) {
+		if (!syncFails++) console.error('logsync:', e.message); // offshore nur die erste Meldung, nicht alle 30 min
+	} finally {
+		syncing = false;
+		clearTimeout(syncTimer);
+		syncTimer = setTimeout(logSync, syncDelay(syncFails));
+	}
+}
+syncTimer = setTimeout(logSync, 60e3);
 
 // ── Ankerplatz-Logbuch: Besuche, Boote vor Anker (≥ 6 h), Wiedersehen (≥ 1 h) – siehe anchorlog.mjs ──
 const alog = await readJson('anchorlog.json', emptyLog());
@@ -1439,7 +1470,11 @@ const server = http.createServer(async (req, res) => {
 				if (!t) return json(res, 400, { error: 'txt required' });
 				return json(res, 200, await logEntry('n', t, String(by ?? '').trim().slice(0, 40)));
 			}
-			if (req.method === 'DELETE' && a1) return json(res, (await book.removeNote(Number(a1))) ? 200 : 404, {});
+			if (req.method === 'DELETE' && a1) {
+				const gone = await book.removeNote(Number(a1));
+				if (gone.length) (vst.del = [...(vst.del ?? []), ...gone.map(entryId)]), await writeJson('logvoyage.json', vst);
+				return json(res, gone.length ? 200 : 404, {});
+			}
 		}
 
 		// Starlink-Erinnerung: Zustand lesen, quittieren; dist?lat&lon nur zum Prüfen des Küstenabstands

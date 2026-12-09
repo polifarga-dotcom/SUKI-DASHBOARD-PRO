@@ -99,6 +99,7 @@ export type AnchorConfig = {
 	mfd_api_key: string | null;       // MFD (Zeus) anchor client authentication key
 	auto_trip_enabled: boolean;       // server-side auto-trip detection on/off
 	auto_fast_since:   string | null; // set by log-position when SOG first ≥ 1.5 kn (confirm window)
+	logbook_pi_at?:    string | null; // last logbook upload from the boat's Pi (logbook-sync) — Pi records trips then
 	// Anchor alarm escalation state (added migration 015)
 	alarm_started_at:      string | null; // when drag was first detected (null = not dragging)
 	alarm_notify_count:    number;        // how many notifications have fired in this alarm
