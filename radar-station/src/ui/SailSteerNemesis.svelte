@@ -23,7 +23,7 @@
 	const s1 = $derived(upAwa != null ? upAwa + 7 : 60);
 
 	const C = 150;
-	const R = 100; // Ringmitte
+	const R = 118; // Ringmitte: Außenkante 128, Marken außen bis 146 (Feld 150)
 	const pt = (deg: number, r: number) => [C + r * Math.sin(deg * D2R), C - r * Math.cos(deg * D2R)] as const;
 	function arc(a0: number, a1: number, r: number) {
 		const [x0, y0] = pt(a0, r);
@@ -109,7 +109,7 @@
 	.rl { fill: var(--muted); font-size: 10.5px; font-weight: 700; text-anchor: middle; }
 	.rl.card { fill: var(--text); font-weight: 800; }
 	.mk { font-size: 10px; font-weight: 800; text-anchor: middle; }
-	.big { fill: var(--text); font-size: 42px; font-weight: 800; text-anchor: middle; }
+	.big { fill: var(--text); font-size: 48px; font-weight: 800; text-anchor: middle; }
 	.cl { fill: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.8px; }
 	.c { text-anchor: middle; }
 	.cv { fill: var(--text); font-size: 22px; font-weight: 800; }
