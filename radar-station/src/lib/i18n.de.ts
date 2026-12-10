@@ -1920,4 +1920,6 @@ export const DE: Record<string, string> = {
 	'Engine speed': 'Motordrehzahl',
 	'Engine hours': 'Motorstunden',
 	'Engine temperature': 'Motortemperatur',
+	'Hide details': 'Details ausblenden',
+	'Show map, charts and entries': 'Karte, Grafiken und Einträge anzeigen',
 };

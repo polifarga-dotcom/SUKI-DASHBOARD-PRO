@@ -12,7 +12,7 @@
 	import LogEdit from './LogEdit.svelte';
 	import { engineSegments } from '../../../src/lib/utils/geo';
 	const ENGINE_COLOR = '#fb923c';
-	import { toEntry, matches, sortTrips, tripMs, type Entry, type Trip, type LogRow, type TripSort } from '../lib/logrow';
+	import { toEntry, matches, sortTrips, tripMs, tripGpx, type Entry, type Trip, type LogRow, type TripSort } from '../lib/logrow';
 	type V = number | null;
 
 	let { onclose }: { onclose: () => void } = $props();
@@ -115,9 +115,14 @@
 		const head = ['time_utc', 'type', 'lat', 'lon', 'cog_deg', 'sog_kn', 'dist_nm', 'tws_kn', 'twd_deg', 'aws_kn', 'awa_deg', 'baro_hpa', 'depth_m', 'air_c', 'water_c', 'batt_soc', 'engine_on', 'engine_rpm', 'engine_temp_c', 'engine_h', 'sea_state', 'sails', 'text'];
 		const cell = (v: unknown) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 		const rows = entries.map((e) => [new Date(e.t).toISOString(), e.k, e.lat, e.lon, e.cog, e.sog, e.dist, e.tws, e.twd, e.aws, e.awa, e.baro, e.depth, e.air, e.water, e.soc, e.on, e.rpm, e.etemp, e.eng, e.sea, e.sails, e.by ? `${e.txt} (${e.by})` : e.txt].map(cell).join(','));
+		save(x, 'csv', [head.join(','), ...rows].join('\n'), 'text/csv');
+	}
+	/** Track der Fahrt als GPX (Navionics, OpenCPN, Google Earth …) */
+	const gpx = (x: Trip) => save(x, 'gpx', tripGpx(x, entries), 'application/gpx+xml');
+	function save(x: Trip, ext: string, body: string, type: string) {
 		const a = document.createElement('a');
-		a.href = URL.createObjectURL(new Blob([[head.join(','), ...rows].join('\n')], { type: 'text/csv' }));
-		a.download = `logbook-${fmt(x.started_at, { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\D+/g, '-')}.csv`;
+		a.href = URL.createObjectURL(new Blob([body], { type }));
+		a.download = `logbook-${fmt(x.started_at, { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\D+/g, '-')}.${ext}`;
 		a.click();
 		URL.revokeObjectURL(a.href);
 	}
@@ -159,10 +164,12 @@
 		{#each groups as g (g.label)}
 			{#if g.label}<h4>{g.label}</h4>{/if}
 			{#each g.list as x (x.id)}
-				<div class="trip" class:live={x.ended_at == null}>
+				<div class="trip" class:live={x.ended_at == null} class:open={open === x.id}>
 					<div class="hrow">
-						<button class="head" onclick={() => toggle(x)}>
+						<button class="head" onclick={() => toggle(x)} aria-expanded={open === x.id} title={open === x.id ? t('Hide details') : t('Show map, charts and entries')}>
+							<span class="chev"><Icon name="chevronRight" size={16} /></span>
 							<span class="name">{title(x)}</span>
+							<span class="spacer"></span>
 							<span class="muted small num">{fmt(x.started_at, { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
 						</button>
 						<button class="mini" onclick={() => (editTrip = x)} title={t('Edit trip')} aria-label={t('Edit trip')}><Icon name="edit" size={13} /></button>
@@ -186,7 +193,10 @@
 							{#if chart.length >= 2}<div class="charts">{#key x.id}<TripCharts points={chart} posLabel={(p) => (p.lat != null && p.lon != null ? `${fmtLat(p.lat)} ${fmtLon(p.lon)}` : '')} oncursor={(p) => p.lat != null && p.lon != null && boat?.setLatLng([p.lat, p.lon])} />{/key}</div>{/if}
 							<div class="title">
 								<span class="small">{t('All entries')} · {entries.length}</span>
-								<button class="mini" onclick={() => csv(x)} disabled={!entries.length}><Icon name="download" size={13} /> CSV</button>
+								<span class="exp">
+									<button class="mini" onclick={() => csv(x)} disabled={!entries.length}><Icon name="download" size={13} /> CSV</button>
+									<button class="mini" onclick={() => gpx(x)} disabled={!entries.some((e) => e.lat != null)}><Icon name="download" size={13} /> GPX</button>
+								</span>
 							</div>
 							<div class="tbl">
 								<table class="small num">
@@ -246,7 +256,14 @@
 	.trip { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 	.trip.live { border-color: var(--ok); }
 	.hrow { display: flex; gap: 6px; align-items: center; }
-	.head { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex: 1; min-width: 0; }
+	.head { all: unset; cursor: pointer; display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+	.head .spacer { flex: 1; }
+	/* Aufklappen deutlich machen: Pfeil dreht sich, ganze Kachel reagiert auf Hover */
+	.chev { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border-radius: 6px; background: var(--btn); color: var(--accent); transition: transform 0.2s; }
+	.trip { transition: background 0.15s, border-color 0.15s; }
+	.trip:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+	.trip.open { border-color: var(--accent); }
+	.trip.open .chev { transform: rotate(90deg); background: var(--accent); color: var(--panel); }
 	.tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 	.tools input { flex: 1; min-width: 140px; }
 	.tools input, .tools select { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; min-height: 32px; }
@@ -265,6 +282,7 @@
 	.map { height: 260px; border-radius: 8px; background: var(--chart-bg); display: flex; align-items: center; justify-content: center; }
 	.charts { color: var(--text); }
 	.title { display: flex; justify-content: space-between; align-items: center; }
+	.exp { display: flex; gap: 6px; }
 	.tbl { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: 8px; }
 	table { border-collapse: collapse; width: 100%; white-space: nowrap; }
 	th { position: sticky; top: 0; background: var(--panel); text-align: left; }

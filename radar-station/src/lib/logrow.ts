@@ -24,3 +24,23 @@ export function sortTrips(list: Trip[], by: TripSort, asc: boolean) {
 	const key = (x: Trip) => (by === 'nm' ? x.total_nm : by === 'time' ? tripMs(x) : by === 'speed' ? (x.max_sog_kn ?? 0) : Date.parse(x.started_at));
 	return [...list].sort((a, b) => (a.ended_at == null ? -1 : b.ended_at == null ? 1 : (asc ? 1 : -1) * (key(a) - key(b))));
 }
+
+const xml = (s: string) => s.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!);
+/** Fahrt als GPX 1.1: Track aus allen Positionen, Ereignisse und Notizen als Wegpunkte */
+export function tripGpx(trip: Trip, entries: Entry[]) {
+	const pos = entries.filter((e) => e.lat != null && e.lon != null).sort((a, b) => a.t - b.t);
+	const ll = (e: Entry) => `lat="${(e.lat as number).toFixed(6)}" lon="${(e.lon as number).toFixed(6)}"`;
+	const time = (e: Entry) => `<time>${new Date(e.t).toISOString()}</time>`;
+	const wpts = pos.filter((e) => (e.k === 'e' || e.k === 'n') && e.txt).map((e) => `  <wpt ${ll(e)}>${time(e)}<name>${xml(e.txt!)}</name>${e.by ? `<desc>${xml(e.by)}</desc>` : ''}<sym>Flag</sym></wpt>`);
+	const pts = pos.filter((e) => e.k === 'p' || e.k === 'h').map((e) => `      <trkpt ${ll(e)}>${time(e)}</trkpt>`);
+	const name = xml(trip.name || [trip.from_port, trip.to_port].filter(Boolean).join(' → ') || 'Trip');
+	const desc = [trip.skipper && `Skipper: ${trip.skipper}`, trip.crew && `Crew: ${trip.crew}`, `${trip.total_nm.toFixed(1)} nm`, trip.notes].filter(Boolean).join(' · ');
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Radar Station" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${name}</name><desc>${xml(desc)}</desc><time>${new Date(trip.started_at).toISOString()}</time></metadata>
+${wpts.join('\n')}${wpts.length ? '\n' : ''}  <trk><name>${name}</name><trkseg>
+${pts.join('\n')}
+  </trkseg></trk>
+</gpx>
+`;
+}
