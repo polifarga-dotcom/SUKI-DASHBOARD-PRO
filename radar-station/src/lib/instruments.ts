@@ -89,7 +89,7 @@ export interface Box {
 	value: (w: Wind) => string;
 	unit: string | (() => string); // Funktion: wechselnder Zusatz (ETA-Wochentag)
 	calc?: (w: Wind) => boolean;
-	/** Farbe der Box: 'warn' | 'alarm' */
+	/** Farbe der Box: 'ok' | 'warn' | 'alarm' (Hintergrund) */
 	level?: () => string | false | undefined;
 }
 
@@ -134,7 +134,7 @@ export const BOXES: Box[] = [
 	{
 		id: 'etemp', label: 'ENG T', name: 'Engine temperature', unit: '°C',
 		value: () => { const e = eng(); return e?.tempLive && e.temp != null ? String(e.temp) : '—'; },
-		level: () => { const s = eng()?.tempLive && eng()?.tst; return (s === 'warn' || s === 'alarm') && s; }
+		level: () => eng()?.tempLive && eng()?.tst // ok / warn / alarm wie Mini Dash
 	},
 	// aktive Navigation (Routen-Tab / Gehe zu)
 	{ id: 'btw', label: 'BTW', name: 'Bearing to waypoint', value: () => deg(navNow()?.c.btw ?? null), unit: '°T' },

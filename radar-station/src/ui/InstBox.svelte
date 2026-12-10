@@ -17,7 +17,7 @@
 	};
 </script>
 
-<div class="box" class:wide={id === 'pos'} class:warn={lvl === 'warn'} class:alarm={lvl === 'alarm'}>
+<div class="box" class:wide={id === 'pos'} class:ok={lvl === 'ok'} class:warn={lvl === 'warn'} class:alarm={lvl === 'alarm'}>
 	<div class="bl">
 		<span>{b.label}</span>
 		{#if b.calc?.(w)}<span class="calc">calc</span>{/if}
@@ -30,7 +30,9 @@
 	.bl { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 800; letter-spacing: 0.8px; color: var(--muted); }
 	.calc { font-size: 9.5px; font-weight: 700; color: var(--warn); letter-spacing: 0; border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; }
 	.bv { font-size: 30px; font-weight: 800; line-height: 1.05; text-align: right; color: var(--text); white-space: nowrap; }
-	.box.warn { border-color: var(--warn); }
+	/* Hintergrund nach Grenzwert (Rigg, Motortemperatur): grün unter Warnung, orange Warnung, rot Alarm */
+	.box.ok { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); background: color-mix(in srgb, var(--ok) 12%, var(--panel-2)); }
+	.box.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--panel-2)); }
 	.box.warn .bv { color: var(--warn); }
 	.box.alarm { border-color: var(--alarm); background: color-mix(in srgb, var(--alarm) 18%, var(--panel-2)); }
 	.box.alarm .bv { color: var(--alarm); }
