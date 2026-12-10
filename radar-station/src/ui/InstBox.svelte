@@ -11,18 +11,31 @@
 		void w; // pro Takt neu lesen (level liest SignalK-Werte direkt)
 		return b.level?.();
 	});
+	const bar = $derived.by(() => {
+		void w;
+		return b.bar?.() ?? null;
+	});
 	const unit = (u: Box['unit']) => {
 		const s = typeof u === 'function' ? u() : u;
 		return s === 'nm' ? nmUnit() : s;
 	};
 </script>
 
-<div class="box" class:wide={id === 'pos'} class:ok={lvl === 'ok'} class:warn={lvl === 'warn'} class:alarm={lvl === 'alarm'}>
+<div class="box" class:wide={id === 'pos'} class:warn={lvl === 'warn'} class:alarm={lvl === 'alarm'}>
 	<div class="bl">
 		<span>{b.label}</span>
 		{#if b.calc?.(w)}<span class="calc">calc</span>{/if}
 	</div>
 	<div class="bv num" class:posv={id === 'pos'}>{v}{#if unit(b.unit)}<span class="bu">{unit(b.unit)}</span>{/if}</div>
+	{#if bar}
+		<!-- Statusbalken: grüne/orange/rote Zonen nach den Grenzen, Füllung bis zum Wert in der Farbe des Status -->
+		<div class="sbar" aria-hidden="true">
+			<div class="zone z-ok" style="width:{bar.warn * 100}%"></div>
+			<div class="zone z-warn" style="left:{bar.warn * 100}%;width:{(bar.alarm - bar.warn) * 100}%"></div>
+			<div class="zone z-alarm" style="left:{bar.alarm * 100}%;right:0"></div>
+			<div class="fill {lvl || ''}" style="width:{bar.v * 100}%"></div>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -30,8 +43,15 @@
 	.bl { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 800; letter-spacing: 0.8px; color: var(--muted); }
 	.calc { font-size: 9.5px; font-weight: 700; color: var(--warn); letter-spacing: 0; border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; }
 	.bv { font-size: 30px; font-weight: 800; line-height: 1.05; text-align: right; color: var(--text); white-space: nowrap; }
-	/* Hintergrund nach Grenzwert (Rigg, Motortemperatur): grün unter Warnung, orange Warnung, rot Alarm */
-	.box.ok { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); background: color-mix(in srgb, var(--ok) 12%, var(--panel-2)); }
+	/* Statusbalken (Rigg, Motortemperatur): Zonen blass, Füllung kräftig in der Statusfarbe */
+	.sbar { position: relative; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 6px; background: var(--line); }
+	.zone { position: absolute; top: 0; bottom: 0; opacity: 0.28; }
+	.z-ok { left: 0; background: var(--ok); }
+	.z-warn { background: var(--warn); }
+	.z-alarm { background: var(--alarm); }
+	.fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--ok); transition: width 0.4s; }
+	.fill.warn { background: var(--warn); }
+	.fill.alarm { background: var(--alarm); }
 	.box.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--panel-2)); }
 	.box.warn .bv { color: var(--warn); }
 	.box.alarm { border-color: var(--alarm); background: color-mix(in srgb, var(--alarm) 18%, var(--panel-2)); }

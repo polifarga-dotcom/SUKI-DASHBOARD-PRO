@@ -91,6 +91,8 @@ export interface Box {
 	calc?: (w: Wind) => boolean;
 	/** Farbe der Box: 'ok' | 'warn' | 'alarm' (Hintergrund) */
 	level?: () => string | false | undefined;
+	/** Statusbalken: Wert und Grenzen als Anteil 0–1 der Skala */
+	bar?: () => { v: number; warn: number; alarm: number } | null;
 }
 
 const kn = (ms: number | null) => (ms == null ? '—' : dec(ms / KN, 1));
@@ -127,14 +129,21 @@ export const BOXES: Box[] = [
 	{ id: 'heel', label: 'HEEL', name: 'Heel', value: () => side(raw('navigation.attitude.roll')), unit: '' },
 	{ id: 'rudder', label: 'RUDDER', name: 'Rudder angle', value: () => side(raw('steering.rudderAngle')), unit: '' },
 	{ id: 'pos', label: 'POS', name: 'Position', value: () => (own.pos ? `${fmtLat(own.pos.lat)}\n${fmtLon(own.pos.lon)}` : '—'), unit: '' },
-	{ id: 'rigp', label: 'RIG P', name: 'Rig load port', value: () => tons('port'), unit: 't', level: () => rigOn() && nr.rig?.pst },
-	{ id: 'rigs', label: 'RIG S', name: 'Rig load starboard', value: () => tons('sb'), unit: 't', level: () => rigOn() && nr.rig?.sst },
+	{ id: 'rigp', label: 'RIG P', name: 'Rig load port', value: () => tons('port'), unit: 't', level: () => rigOn() && nr.rig?.pst, bar: () => rigBar('port') },
+	{ id: 'rigs', label: 'RIG S', name: 'Rig load starboard', value: () => tons('sb'), unit: 't', level: () => rigOn() && nr.rig?.sst, bar: () => rigBar('sb') },
 	{ id: 'rpm', label: 'RPM', name: 'Engine speed', value: () => { const e = eng(); return e ? String(e.rpm ?? (e.on ? '—' : 0)) : '—'; }, unit: 'rpm' },
 	{ id: 'ehrs', label: 'ENG H', name: 'Engine hours', value: () => { const h = eng()?.hrs; return h == null ? '—' : dec(h, 1); }, unit: 'h' },
 	{
 		id: 'etemp', label: 'ENG T', name: 'Engine temperature', unit: '°C',
 		value: () => { const e = eng(); return e?.tempLive && e.temp != null ? String(e.temp) : '—'; },
-		level: () => eng()?.tempLive && eng()?.tst // ok / warn / alarm wie Mini Dash
+		level: () => eng()?.tempLive && eng()?.tst, // ok / warn / alarm wie Mini Dash
+		bar: () => {
+			const e = eng();
+			if (!e?.tempLive || e.temp == null || e.talarm == null || e.twarn == null) return null;
+			const lo = 20, hi = e.talarm + 10; // Skala 20 °C … 10 °C über Alarm
+			const f = (x: number) => Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+			return { v: f(e.temp), warn: f(e.twarn), alarm: f(e.talarm) };
+		}
 	},
 	// aktive Navigation (Routen-Tab / Gehe zu)
 	{ id: 'btw', label: 'BTW', name: 'Bearing to waypoint', value: () => deg(navNow()?.c.btw ?? null), unit: '°T' },
@@ -172,6 +181,13 @@ function tons(side: 'port' | 'sb') {
 }
 /** Motor über Node-RED (Grenzen wie Mini Dash), nur frisch */
 const eng = () => (rigOn() ? nr.engine : null);
+/** Rigg: 0 … Skala des Mini Dash (sonst 1,35 × Alarm) */
+function rigBar(side: 'port' | 'sb') {
+	const r = rigOn() ? nr.rig : null, v = r?.[side];
+	if (!r || v == null) return null;
+	const max = r.scale ?? r.alarm * 1.35, f = (x: number) => Math.min(1, Math.max(0, x / max));
+	return { v: f(v), warn: f(r.warn), alarm: f(r.alarm) };
+}
 function tempC(k: number | null) {
 	return k == null ? '—' : dec(k - 273.15, 1);
 }

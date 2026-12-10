@@ -26,11 +26,11 @@ export const nr = $state({
 	/** Bordzeitzone aus der GPS-Position (Node-RED) */
 	tz: '' as string,
 	/** Rigg-Last aus den Cyclops-Sensoren in t, Status ok/warn/alarm wie der Rigg-Alarm am Mini Dash */
-	rig: null as null | { port: number | null; sb: number | null; pst: string; sst: string; warn: number; alarm: number },
+	rig: null as null | { port: number | null; sb: number | null; pst: string; sst: string; warn: number; alarm: number; scale?: number },
 	/** aktive Rigg-Alarme aus Node-RED (Schlüssel rig_port / rig_sb) */
 	rigAlarms: [] as NrRigAlarm[],
 	/** Motor aus Node-RED: Drehzahl nur frisch (≤ 30 s), Temperatur mit Live-Kennung und Status ok/warn/alarm */
-	engine: null as null | { on: boolean; rpm: number | null; temp: number | null; tempLive: boolean; hrs: number | null; tst: string },
+	engine: null as null | { on: boolean; rpm: number | null; temp: number | null; tempLive: boolean; hrs: number | null; tst: string; twarn?: number; talarm?: number },
 	/** Rigg-Alarm-Einstellung in Node-RED (gilt für Mini Dash, Cabin Watch, Piezo und diese App) */
 	rigCfg: null as null | { on: boolean; warn: number; alarm: number },
 	aisAlarms: [] as NrAisAlarm[],
