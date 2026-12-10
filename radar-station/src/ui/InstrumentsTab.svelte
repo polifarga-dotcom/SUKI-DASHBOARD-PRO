@@ -13,7 +13,7 @@
 	import TideCard from './TideCard.svelte';
 	import SeaWarnCard from './SeaWarnCard.svelte';
 	import { startTide } from '../data/tide.svelte';
-	import { layline } from '../lib/layline';
+	import { laylineNow } from '../lib/laylineNow.svelte';
 	import { D2R, normPi, KN } from '../lib/geo';
 	import { bestAngles } from '../lib/polar';
 	import { boat } from '../data/boat.svelte';
@@ -73,15 +73,15 @@
 		return new Date(Date.now() + ms).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 	};
 	// Ziel: aktive Navigation (Wegpunkt der Route / Gehe zu) vor dem gewählten Zielmarker
-	const navDest = $derived.by(() => {
+	const ln = $derived.by(() => {
 		tick;
 		nav.route;
 		nav.leg;
 		nav.goto;
-		const n = navNow();
-		return n ? { pos: n.to, label: n.name } : null;
+		return laylineNow(w);
 	});
-	const dest = $derived(navDest ?? tools.markers.find((m) => m.id === settings.destId) ?? null);
+	const dest = $derived(ln.dest);
+	const navDest = $derived(ln.fromNav ? ln.dest : null);
 	const toDest = $derived.by(() => {
 		tick;
 		if (!dest || !own.pos) return null;
@@ -91,14 +91,7 @@
 		return { dtg, brg, vmg };
 	});
 	// Wende-/Halsenwinkel: aus der Polare für die aktuelle TWS, sonst die eingestellten Winkel
-	const ang = $derived.by(() => {
-		tick;
-		if (polar && w.tws != null) {
-			const b = bestAngles(polar, w.tws / KN);
-			return { up: b.up.twa, down: b.down.twa, polar: true };
-		}
-		return { up: settings.tackTwa, down: settings.gybeTwa, polar: false };
-	});
+	const ang = $derived(ln.ang);
 	// Ziel-AWA am Wind für die SailSteer-Sektoren: bester Kreuz-TWA + Sollfahrt aus der Polare → scheinbarer Winkel
 	const upAwa = $derived.by(() => {
 		tick;
@@ -107,11 +100,7 @@
 		return Math.atan2(tws * Math.sin(a), tws * Math.cos(a) + b.bsp) / D2R;
 	});
 	// Wende-/Halsenhilfe zum Ziel aus TWD, Kurs und diesen Winkeln
-	const lay = $derived.by(() => {
-		tick;
-		if (!dest || !own.pos || w.twd == null || own.cog == null) return null;
-		return layline(own.pos, dest.pos, w.twd, own.cog, ang.up * D2R, ang.down * D2R);
-	});
+	const lay = $derived(ln.lay);
 	const bow = $derived.by(() => {
 		tick;
 		return own.hdg ?? own.cog;

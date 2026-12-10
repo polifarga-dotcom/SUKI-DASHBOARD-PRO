@@ -14,6 +14,7 @@ describe('layline', () => {
 		expect(l.toLayline).toBeCloseTo(707, 0);
 		expect(l.after).toBeCloseTo(707, 0);
 		expect(Math.round(l.otherHdg / D2R)).toBe(45);
+		expect(Math.round(l.hdg / D2R)).toBe(-45); // Soll-Kurs aktueller Bug (für den Wendepunkt auf der Karte)
 	});
 	it('port tack: target slightly right of the wind → long port leg, short starboard leg', () => {
 		// Wind aus Nord, Ziel 1000 m in 030°, Bb-Bug (Kurs 045°): Layline des Stb-Bugs kommt spät

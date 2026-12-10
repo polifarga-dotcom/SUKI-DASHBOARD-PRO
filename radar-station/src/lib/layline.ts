@@ -6,6 +6,8 @@ export interface Layline {
 	mode: 'direct' | 'beat' | 'run';
 	/** aktueller Bug: Wind von Steuerbord (stbd) oder Backbord (port) */
 	tack: 'stbd' | 'port';
+	/** Kurs (rad) auf dem aktuellen Bug (Soll nach Winkel, nicht COG) */
+	hdg: number;
 	/** Kurs (rad) auf dem anderen Bug, nach der Wende/Halse */
 	otherHdg: number;
 	/** Strecke (m) auf dem aktuellen Bug bis zur Layline des anderen Bugs (Ziel liegt im Kreuzsektor → immer voraus) */
@@ -29,12 +31,12 @@ export function layline(pos: LatLon, dest: LatLon, twd: number, cog: number, upT
 	// Wind von Steuerbord → Kurs = TWD − Winkel; anderer Bug = TWD + Winkel
 	const hc = tack === 'stbd' ? twd - A : twd + A;
 	const ho = tack === 'stbd' ? twd + A : twd - A;
-	if (mode === 'direct') return { mode, tack, otherHdg: ho, toLayline: 0, after: 0 };
+	if (mode === 'direct') return { mode, tack, hdg: hc, otherHdg: ho, toLayline: 0, after: 0 };
 	// Boot + s·u(hc) = Ziel − r·u(ho), r ≥ 0: Schnittpunkt aktueller Bug × Layline des anderen Bugs durchs Ziel
 	const [ux, uy] = [Math.sin(hc), Math.cos(hc)], [vx, vy] = [Math.sin(ho), Math.cos(ho)];
 	const det = ux * vy - uy * vx;
 	if (Math.abs(det) < 1e-6) return null;
 	const s = (dx * vy - dy * vx) / det;
 	const r = (ux * dy - uy * dx) / det;
-	return { mode, tack, otherHdg: ((ho % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), toLayline: s, after: Math.abs(r) };
+	return { mode, tack, hdg: hc, otherHdg: ((ho % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), toLayline: s, after: Math.abs(r) };
 }

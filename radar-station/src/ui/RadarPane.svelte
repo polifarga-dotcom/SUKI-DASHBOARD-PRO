@@ -16,6 +16,8 @@
 	import { tools, addMarker, markSquall, removeSquall } from '../radar/tools.svelte';
 	import { squallPos } from '../collision/squall';
 	import { navNow } from '../chart/nav.svelte';
+	import { laylineNow } from '../lib/laylineNow.svelte';
+	import { readWind } from '../lib/instruments';
 	import { rt, saveRoute, nextColor } from '../chart/routes.svelte';
 	import { toGpx } from '../../pi/chart-proxy/routes.mjs';
 	import { bearingOf, fmtDeg, fmtDist, fmtLat, fmtLon, fmtRange, fmtSpeed, fmtTime, fromLocal, toLocal, routeLength, isNauticalRange, norm2pi, numStr, ringStep, NM, type LatLon } from '../lib/geo';
@@ -393,6 +395,7 @@
 				routes: rt.list.filter((r) => r.show && !(pane === 0 && r.id === rt.editing)),
 				alignFirst: pane === 0 ? (tools.align?.first ?? null) : null,
 				nav: navTarget(),
+				lay: layTarget(),
 				coast: coastw.ok ? coastw.s : null,
 				now: Date.now(),
 				label
@@ -807,6 +810,11 @@
 		ui.version;
 		return heading() == null;
 	});
+	const layTarget = () => {
+		const { dest, lay } = laylineNow(readWind());
+		if (!dest || !lay) return null;
+		return { dest: dest.pos, lay, turn: tr(lay.mode === 'beat' ? 'Tack in {d}' : 'Gybe in {d}', { d: fmtDist(lay.toLayline) }) };
+	};
 	const navTarget = () => {
 		const n = navNow();
 		return n ? { to: n.to, name: n.name, arriveM: settings.navArrive } : null;

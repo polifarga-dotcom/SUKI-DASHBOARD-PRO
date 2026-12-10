@@ -7,6 +7,7 @@ import type { OwnShip } from '../data/signalk.svelte';
 import type { Target } from '../collision/targets.svelte';
 import type { CoastState } from '../data/coastwatch.svelte';
 import type { Ebl, Marker } from './tools.svelte';
+import type { Layline } from '../lib/layline';
 import { toScreen, type View } from './view';
 import { markIcon } from './markIcons';
 import { ICONS } from '../ui/icons';
@@ -37,6 +38,8 @@ export interface OverlayInput {
 	alignFirst: LatLon | null;
 	/** aktive Navigation: Ziel-Wegpunkt (gestrichelte Linie vom Boot, Ankunftskreis) */
 	nav?: { to: LatLon; name: string; arriveM: number } | null;
+	/** Laylines zum Ziel (Kreuz/Vorwind) mit Wende-/Halsenpunkt; Texte schon übersetzt */
+	lay?: { dest: LatLon; lay: Layline; turn: string } | null;
 	/** Küstenwache vom Pi: Korridor voraus, Landfall-Punkt, MOB-Abdrift */
 	coast?: CoastState | null;
 	now: number;
@@ -618,6 +621,46 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 		ctx.stroke();
 		ctx.restore();
 		label(ctx, C, font(12, 800), I.nav.name, x + 10, y + 14, C.ebl);
+	}
+
+	// ── Laylines: beide Bugs durchs Ziel (grün Wind von Steuerbord, rot von Backbord), Wendepunkt auf dem aktuellen Bug ──
+	if (own.pos && I.lay && I.lay.lay.mode !== 'direct') {
+		const { lay, dest, turn } = I.lay;
+		const [dx, dy] = toLocal(own.pos, dest);
+		const len = Math.max(Math.hypot(dx, dy) * 1.5, NM);
+		const stbdH = lay.tack === 'stbd' ? lay.hdg : lay.otherHdg;
+		const portH = lay.tack === 'stbd' ? lay.otherHdg : lay.hdg;
+		ctx.save();
+		ctx.lineWidth = 2;
+		ctx.globalAlpha = 0.85;
+		for (const [h, col] of [[stbdH, C.safe], [portH, C.danger]] as const) {
+			const [x0, y0] = toScreen(v, dx, dy);
+			const [x1, y1] = toScreen(v, dx - Math.sin(h) * len, dy - Math.cos(h) * len); // rückwärts vom Ziel
+			ctx.strokeStyle = col;
+			ctx.beginPath();
+			ctx.moveTo(x0, y0);
+			ctx.lineTo(x1, y1);
+			ctx.stroke();
+		}
+		// Wendepunkt: auf dem aktuellen Bug bis zur Layline des anderen Bugs
+		if (lay.toLayline > 0) {
+			const [ox, oy] = toScreen(v, 0, 0);
+			const [tx, ty] = toScreen(v, Math.sin(lay.hdg) * lay.toLayline, Math.cos(lay.hdg) * lay.toLayline);
+			ctx.globalAlpha = 1;
+			ctx.strokeStyle = C.ebl;
+			ctx.setLineDash([3, 5]);
+			ctx.beginPath();
+			ctx.moveTo(ox, oy);
+			ctx.lineTo(tx, ty);
+			ctx.stroke();
+			ctx.setLineDash([]);
+			ctx.fillStyle = C.ebl;
+			ctx.beginPath();
+			ctx.arc(tx, ty, 5, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.restore();
+			label(ctx, C, font(11, 700), turn, tx + 8, ty - 6, C.ebl);
+		} else ctx.restore();
 	}
 
 	// ── Küstenwache: Korridor (Fächer ± Sicherheitsabstand bis Warnzeit), Treffer, Landfall, MOB-Abdrift ──
