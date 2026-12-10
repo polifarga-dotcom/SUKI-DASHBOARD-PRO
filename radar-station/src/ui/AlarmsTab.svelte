@@ -254,7 +254,7 @@
 	</section>
 
 	<section>
-		<b>{t('Log')}</b>
+		<b>{t('Alarm log')}</b>
 		{#each alarms.log.slice(0, 60) as l}
 			<div class="log small {l.level}"><span class="muted num">{time(l.t)}</span> <span class="ev">{t(EVENT[l.event])}</span> {l.text}</div>
 		{:else}

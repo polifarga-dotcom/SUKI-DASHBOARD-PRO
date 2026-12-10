@@ -4,8 +4,6 @@
 	import { wp, commit, presetOf, newId, showTz } from '../watch/watch.svelte';
 	import { t, isDe } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
-	import Logbook from './Logbook.svelte';
-	import { settings } from '../lib/settings.svelte';
 
 	let { now }: { now: number } = $props();
 	const doc = $derived(wp.doc);
@@ -145,15 +143,7 @@
 </script>
 
 <div class="wrap scroll">
-	<section class="subtabs">
-		<div class="seg">
-			<button class:on={settings.watchSub === 'plan'} onclick={() => (settings.watchSub = 'plan')}><Icon name="users" size={14} /> {t('Watch plan')}</button>
-			<button class:on={settings.watchSub === 'log'} onclick={() => (settings.watchSub = 'log')}><Icon name="list" size={14} /> {t('Logbook')}</button>
-		</div>
-	</section>
-	{#if settings.watchSub === 'log'}
-		<Logbook />
-	{:else if !doc}
+	{#if !doc}
 		<section><div class="muted small">{wp.err ? t('Watch plan not reachable on the Pi: {e}', { e: wp.err }) : t('loading…')}</div></section>
 	{:else}
 		<section>
@@ -310,9 +300,6 @@
 </div>
 
 <style>
-	.subtabs { position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 8px 12px; border-bottom: 1px solid var(--line); }
-	.subtabs .seg { display: flex; flex-wrap: nowrap; }
-	.subtabs .seg button { white-space: nowrap; flex: 1; justify-content: center; }
 	.wrap { height: 100%; }
 	section { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 	.title { display: flex; justify-content: space-between; align-items: center; }

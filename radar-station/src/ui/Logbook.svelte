@@ -7,11 +7,9 @@
 	import { watchNow, zoned, dayOf } from '../../pi/chart-proxy/watch.mjs';
 	import Icon from './Icon.svelte';
 	import { boatName } from '../data/boat.svelte';
-	import LogTrips from './LogTrips.svelte';
 	import LogEdit from './LogEdit.svelte';
 	import { toEntry, matches, type Entry, type LogRow } from '../lib/logrow';
 
-	let showTrips = $state(false);
 	let editing = $state<Entry | null>(null);
 	let q = $state(''); // Suche: ab 2 Zeichen im ganzen Logbuch
 	let kinds = $state<'all' | 'n' | 'e' | 'h'>('all');
@@ -114,7 +112,6 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 <section>
 	<div class="title">
 		<b>{t('Logbook')}</b>
-		<button class="mini" onclick={() => (showTrips = true)}><Icon name="route" size={14} /> {t('Trips')}</button>
 		<button class="mini" onclick={print} disabled={!list.length} title={t('Print or save as PDF')}><Icon name="download" size={14} /> {t('Print / PDF')}</button>
 	</div>
 	<div class="muted small">{t('The Pi logs trips automatically (track every 2 min, an entry every hour while underway) and records alarms, anchor, engine, MOB and watch changes – even when no app is open. Same logbook as the Pro app.')}</div>
@@ -151,7 +148,6 @@ tr.d td{background:#f6f6f6;font-weight:700;padding-top:8px}tr.n td:last-child{fo
 	{#if err}<div class="warn small">{err}</div>{/if}
 </section>
 
-{#if showTrips}<LogTrips onclose={() => (showTrips = false)} />{/if}
 {#if editing}<LogEdit entry={editing} onclose={() => (editing = null)} onsaved={load} />{/if}
 
 <section class="list">

@@ -72,7 +72,7 @@ export interface Settings {
 	aisGuard: boolean; // AIS-Ziele in Guard Zones alarmieren
 	sim: boolean;
 	sidePanel: boolean;
-	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'radio';
+	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'log' | 'radio';
 	setupTopic: 'boat' | 'polar' | 'display' | 'targets' | 'radar' | 'charts' | 'safety' | 'network' | 'system' | 'help';
 	/** Instrumenten-Tab: angezeigte Boxen (Reihenfolge) und SailSteer */
 	instBoxes: string[];
@@ -126,7 +126,6 @@ export interface Settings {
 	layerSub: 'charts' | 'wx' | 'grib';
 	/** Karten-Ebenen: alle, nur Internet-Quellen oder nur offline (Pi/an Bord) */
 	layerShow: 'all' | 'api' | 'local';
-	watchSub: 'plan' | 'log';
 	/** Routen-Tab: Subtab und Favoriten (r:<Routen-ID>, m:<Marker-ID>) */
 	routeSub: 'routes' | 'wps' | 'anch';
 	routeFavs: string[];
@@ -224,7 +223,6 @@ const DEFAULTS: Settings = {
 	layerClosed: [],
 	layerSub: 'charts',
 	layerShow: 'all',
-	watchSub: 'plan',
 	routeSub: 'routes',
 	routeFavs: [],
 	routeFavOnly: false,

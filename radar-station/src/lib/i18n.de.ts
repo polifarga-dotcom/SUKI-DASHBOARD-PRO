@@ -463,7 +463,7 @@ export const DE: Record<string, string> = {
 	Test: 'Test',
 	'iPad: sound works after the first touch on the screen. Keep the iPad unmuted.':
 		'iPad: Ton funktioniert nach der ersten Berührung des Bildschirms. iPad nicht stummschalten.',
-	Log: 'Protokoll',
+	'Alarm log': 'Protokoll',
 	'Empty.': 'Leer.',
 	raised: 'ausgelöst',
 	acked: 'quittiert',

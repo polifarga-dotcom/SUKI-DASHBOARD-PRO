@@ -34,6 +34,7 @@
 	import RadioTab from './ui/RadioTab.svelte';
 	import InstrumentsTab from './ui/InstrumentsTab.svelte';
 	import WatchTab from './ui/WatchTab.svelte';
+	import LogTab from './ui/LogTab.svelte';
 	import RoutesTab from './ui/RoutesTab.svelte';
 	import { startRoutes } from './chart/routes.svelte';
 	import { startNav, navTick } from './chart/nav.svelte';
@@ -278,15 +279,16 @@
 	const chipAt = $derived(wNow?.at != null ? hhmm(wNow.at, showTz()) : ''); // Ortszeit, Plan in UTC
 	const chipNext = $derived(wNow?.next?.label ?? '');
 	/** voller Name als Tooltip, wo das Tab-Label gekürzt ist */
-	const TAB_FULL: Record<string, string> = { instruments: 'Instruments', settings: 'Settings', radio: 'Fusion radio' };
+	const TAB_FULL: Record<string, string> = { instruments: 'Instruments', settings: 'Settings', radio: 'Fusion radio', log: 'Logbook' };
 	const tabs = [
-		['instruments', 'gauge', 'Instr.'], // kurz: 8 Tabs à ~42 px
+		['instruments', 'gauge', 'Instr.'], // kurz: 9 Tabs à ~38 px
 		['targets', 'list', 'Targets'],
 		['radar', 'radar', 'Radar'],
 		['layers', 'layers', 'Layers'],
 		['routes', 'route', 'Routes'],
 		['alarms', 'bell', 'Alarms'],
 		['watch', 'users', 'Watch'],
+		['log', 'book', 'Log'],
 		['radio', 'radio', 'Radio']
 	] as const;
 	// Setup liegt im großen Kartenbereich (zu lang für die Seitenleiste)
@@ -445,6 +447,7 @@
 					{:else if settings.sideTab === 'routes'}<RoutesTab />
 					{:else if settings.sideTab === 'alarms'}<AlarmsTab />
 					{:else if settings.sideTab === 'radio'}<RadioTab />
+					{:else if settings.sideTab === 'log'}<LogTab />
 					{:else}<WatchTab now={clock.getTime()} />{/if}
 				</div>
 			</aside>
@@ -515,7 +518,7 @@
 	/* Griff am rechten Rand des Radarbereichs: Seitenleiste ein-/ausklappen */
 	.sidetoggle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 35; width: 22px; min-height: 64px; padding: 0; border-radius: 8px 0 0 8px; border-right: 0; background: color-mix(in srgb, var(--panel) 85%, transparent); }
 	.side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
-	.tabs { display: grid; grid-template-columns: repeat(8, 1fr); border-bottom: 1px solid var(--line); }
+	.tabs { display: grid; grid-template-columns: repeat(9, 1fr); border-bottom: 1px solid var(--line); }
 	.tabs button { border: 0; border-radius: 0; background: transparent; font-size: 10.5px; padding: 6px 2px 5px; min-height: 48px; border-bottom: 2px solid transparent; flex-direction: column; gap: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
 	.tabs .badge.sm { position: absolute; top: 3px; right: 6px; }
 	.tabs button.on { background: transparent; color: var(--accent); border-bottom-color: var(--accent); }
