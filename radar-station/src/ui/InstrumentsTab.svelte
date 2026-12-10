@@ -4,7 +4,7 @@
 	import { settings } from '../lib/settings.svelte';
 	import { own } from '../data/signalk.svelte';
 	import { BOXES, readWind, type Wind } from '../lib/instruments';
-	import { gcDist, gcBearing, fmtDist, fmtDeg, fmtSpeed } from '../lib/geo';
+	import { gcDist, gcBearing, fmtDist, fmtDeg, fmtSpeed, nmUnit } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { nav, navNow } from '../chart/nav.svelte';
 	import { tools } from '../radar/tools.svelte';
@@ -142,6 +142,17 @@
 		tick;
 		return byId(id).value(w);
 	};
+	// Nemesis-Ecken: frei gewählte Boxen (ohne Position, die ist zweizeilig)
+	const cornerOpts = BOXES.filter((b) => b.id !== 'pos');
+	const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
+	const corners = $derived.by(() => {
+		tick;
+		return settings.nemesisCorners.map((id) => {
+			const b = BOXES.find((x) => x.id === id) ?? byId('stw'); // unbekannte ID (ältere Version) → STW
+			const u = typeof b.unit === 'function' ? b.unit() : b.unit;
+			return { label: b.label, v: b.value(w), u: u === 'nm' ? nmUnit() : u };
+		});
+	});
 	const noSpeed = $derived.by(() => {
 		tick;
 		return own.stw == null && own.sog == null;
@@ -176,6 +187,17 @@
 					<option value="nemesis">Nemesis</option>
 				</select>
 			</label>
+			{#if settings.sailsteer && settings.sailsteerStyle === 'nemesis'}
+				<div class="corners">
+					{#each CORNER_NAMES as nm, i}
+						<label class="ctl"><span class="muted small">{t(nm)}</span>
+							<select bind:value={settings.nemesisCorners[i]}>
+								{#each cornerOpts as b (b.id)}<option value={b.id}>{b.label} – {t(b.name)}</option>{/each}
+							</select>
+						</label>
+					{/each}
+				</div>
+			{/if}
 			<label class="chk"><input type="checkbox" bind:checked={settings.tideCard} /> {t('Tides')}</label>
 			<label class="ctl"><span>{t('Tacking angle (TWA)')} <b class="num">{settings.tackTwa}°</b></span><input type="range" min="30" max="70" step="1" bind:value={settings.tackTwa} /></label>
 			<label class="ctl"><span>{t('Gybing angle (TWA)')} <b class="num">{settings.gybeTwa}°</b></span><input type="range" min="120" max="175" step="1" bind:value={settings.gybeTwa} /></label>
@@ -204,11 +226,8 @@
 						{w}
 						calc={w.calc}
 						bow={bow == null ? null : bow / D2R}
-						sogTxt={val('sog')}
-						stwTxt={val('stw')}
-						dptTxt={val('dpt')}
-						twaTxt={val('twa')}
 						twsTxt={val('tws')}
+						{corners}
 						destRel={rel(toDest?.brg)}
 						layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
 						{upAwa}
@@ -297,6 +316,8 @@
 	.cwarn { color: var(--warn); }
 	.calarm { color: var(--alarm); }
 	.ss { padding: 6px 10px 2px; }
+	.corners { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+	.corners select { width: 100%; font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; min-height: 32px; }
 	.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 10px 12px; }
 	.wide { grid-column: 1 / -1; }
 	.ehead { font-weight: 700; }

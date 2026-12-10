@@ -1,19 +1,18 @@
 <script lang="ts">
-	// SailSteer im Stil der B&G-Nemesis-Anzeigen: schwarzes Feld, dicker lachsfarbener Kompassring (Kurs oben),
-	// Wind-Marken am Ring, große TWS in der Mitte, farbige Werte in den Ecken (STW blau, SOG rot, Tiefe gelb, TWA grün).
+	// SailSteer nach dem Aufbau der B&G-Nemesis-Anzeige (dicker Kompassring mit Kurs oben, Windmarken am Ring,
+	// TWS groß in der Mitte, vier frei wählbare Werte in den Ecken) – Farben und Schrift wie die übrige App.
 	import { normPi, D2R } from '../lib/geo';
 	import type { Wind } from '../lib/instruments';
 	import { t } from '../lib/i18n.svelte';
 
-	let { w, bow = null, twaTxt, twsTxt, stwTxt, sogTxt, dptTxt, calc, destRel = null, layRel = null, upAwa = null }: {
+	type Corner = { label: string; v: string; u: string };
+	let { w, bow = null, twsTxt, corners, calc, destRel = null, layRel = null, upAwa = null }: {
 		w: Wind;
 		/** Kurs des Bugs (Grad rechtweisend) für die Ringbeschriftung; ohne Kurs relative Grad */
 		bow?: number | null;
-		twaTxt: string;
 		twsTxt: string;
-		stwTxt: string;
-		sogTxt: string;
-		dptTxt: string;
+		/** oben links, oben rechts, unten links, unten rechts */
+		corners: Corner[];
 		calc: boolean;
 		destRel?: number | null;
 		layRel?: number | null;
@@ -23,7 +22,7 @@
 	const s1 = $derived(upAwa != null ? upAwa + 7 : 60);
 
 	const C = 150;
-	const R = 104; // Ringmitte
+	const R = 100; // Ringmitte
 	const pt = (deg: number, r: number) => [C + r * Math.sin(deg * D2R), C - r * Math.cos(deg * D2R)] as const;
 	function arc(a0: number, a1: number, r: number) {
 		const [x0, y0] = pt(a0, r);
@@ -36,109 +35,83 @@
 	};
 	const CARD: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
 	// Ringbeschriftung: rechtweisende Grad relativ zum Bug (Kurs oben); ohne Kurs Relativgrad
-	const marks = $derived(Array.from({ length: 12 }, (_, i) => i * 30).map((b) => ({ txt: bow == null ? String(b) : (CARD[b] ?? String(b).padStart(3, '0')), at: bow == null ? b : b - bow })));
-	const ticks = $derived(Array.from({ length: 72 }, (_, i) => i * 5).map((b) => ({ at: bow == null ? b : b - bow, major: b % 30 === 0, mid: b % 10 === 0 })));
+	const marks = $derived(Array.from({ length: 12 }, (_, i) => i * 30).map((b) => ({ txt: bow == null ? String(b) : (CARD[b] ?? String(b).padStart(3, '0')), at: bow == null ? b : b - bow, card: bow != null && b in CARD })));
+	const ticks = $derived(Array.from({ length: 36 }, (_, i) => i * 10).filter((b) => b % 30).map((b) => (bow == null ? b : b - bow)));
 
 	const awaDeg = $derived(w.awa == null ? null : normPi(w.awa) / D2R);
 	const twaDeg = $derived(w.twa == null ? null : normPi(w.twa) / D2R);
+	const POS = [
+		{ x: 4, y: 14, r: false },
+		{ x: 296, y: 14, r: true },
+		{ x: 4, y: 270, r: false },
+		{ x: 296, y: 270, r: true }
+	];
 </script>
 
 <svg viewBox="0 0 300 300" class="nm" role="img" aria-label="SailSteer">
-	<rect x="0" y="0" width="300" height="300" rx="8" fill="var(--nm-bg)" />
-	<!-- Am-Wind-Sektoren innen am Ring -->
-	<path d={arc(-s1, -s0, R - 15)} stroke="var(--nm-port)" stroke-width="5" fill="none" />
-	<path d={arc(s0, s1, R - 15)} stroke="var(--nm-stbd)" stroke-width="5" fill="none" />
 	<!-- Kompassring -->
-	<circle cx={C} cy={C} r={R} fill="none" stroke="var(--nm-ring)" stroke-width="18" />
-	{#each ticks as k}
-		{#if !k.major}
-			{@const [x0, y0] = pt(k.at, R + 9)}
-			{@const [x1, y1] = pt(k.at, k.mid ? R + 3 : R + 6)}
-			<line x1={x0} y1={y0} x2={x1} y2={y1} stroke="var(--nm-bg)" stroke-width={k.mid ? 1.6 : 1} />
-		{/if}
+	<circle cx={C} cy={C} r={R} fill="none" stroke="var(--btn-hi)" stroke-width="20" />
+	<circle cx={C} cy={C} r={R - 10} fill="var(--panel-2)" stroke="var(--line)" />
+	<!-- Am-Wind-Sektoren innen am Ring -->
+	<path d={arc(-s1, -s0, R - 14)} stroke="var(--alarm)" stroke-width="5" fill="none" opacity="0.85" />
+	<path d={arc(s0, s1, R - 14)} stroke="var(--ok)" stroke-width="5" fill="none" opacity="0.85" />
+	{#each ticks as at}
+		{@const [x0, y0] = pt(at, R + 9)}
+		{@const [x1, y1] = pt(at, R + 4)}
+		<line x1={x0} y1={y0} x2={x1} y2={y1} stroke="var(--muted)" stroke-width="1.2" />
 	{/each}
 	{#each marks as m}
 		{@const [x, y] = pt(m.at, R)}
-		<text {x} {y} class="rl" transform="rotate({m.at} {x} {y})" dy="4">{m.txt}</text>
+		<text {x} {y} class="rl" class:card={m.card} transform="rotate({m.at} {x} {y})" dy="4">{m.txt}</text>
 	{/each}
 	<!-- Bugmarke oben -->
-	<polygon points={tri(0, R + 9, R + 24, 6)} fill="var(--nm-port)" stroke="var(--nm-bg)" stroke-width="1" />
+	<polygon points={tri(0, R + 9, R + 24, 6)} fill="var(--accent)" />
 	<!-- Layline (gestrichelt) und Ziel (Raute) -->
 	{#if layRel != null}
-		{@const [lx, ly] = pt(layRel, R - 10)}
-		<line x1={C} y1={C} x2={lx} y2={ly} stroke="var(--nm-ring)" stroke-width="2" stroke-dasharray="5 5" opacity="0.8" />
+		{@const [lx, ly] = pt(layRel, R - 12)}
+		<line x1={C} y1={C} x2={lx} y2={ly} stroke="var(--warn)" stroke-width="2" stroke-dasharray="5 5" />
 	{/if}
 	{#if destRel != null}
 		{@const [dx, dy] = pt(destRel, R + 18)}
-		<rect x={dx - 5} y={dy - 5} width="10" height="10" transform="rotate(45 {dx} {dy})" fill="var(--nm-dpt)" />
+		<rect x={dx - 5} y={dy - 5} width="10" height="10" transform="rotate(45 {dx} {dy})" fill="var(--warn)" />
 	{/if}
-	<!-- TWA: blaues Dreieck außen am Ring mit „T“ -->
+	<!-- TWA: Dreieck außen am Ring mit „T“ -->
 	{#if twaDeg != null}
-		{@const [tx, ty] = pt(twaDeg, R + 26)}
-		<polygon points={tri(twaDeg, R + 10, R + 22, 6)} fill="var(--nm-true)" />
-		<text x={tx} y={ty + 3.5} class="mk" fill="var(--nm-true)">T</text>
+		{@const [tx, ty] = pt(twaDeg, R + 28)}
+		<polygon points={tri(twaDeg, R + 10, R + 22, 6)} fill="var(--accent)" />
+		<text x={tx} y={ty + 3.5} class="mk" fill="var(--accent)">T</text>
 	{/if}
-	<!-- AWA: Pfeil von außen über den Ring, rot Backbord / grün Steuerbord -->
+	<!-- AWA: Pfeil über den Ring, rot Backbord / grün Steuerbord -->
 	{#if awaDeg != null}
-		{@const col = awaDeg < 0 ? 'var(--nm-port)' : 'var(--nm-stbd)'}
-		<polygon points={tri(awaDeg, R - 14, R + 20, 7)} fill={col} stroke="var(--nm-bg)" stroke-width="1" />
-		{@const [ax, ay] = pt(awaDeg, R - 26)}
+		{@const col = awaDeg < 0 ? 'var(--alarm)' : 'var(--ok)'}
+		<polygon points={tri(awaDeg, R - 16, R + 20, 7)} fill={col} stroke="var(--panel)" stroke-width="1" />
+		{@const [ax, ay] = pt(awaDeg, R - 28)}
 		<text x={ax} y={ay + 3.5} class="mk" fill={col}>A</text>
 	{/if}
 	<!-- Mitte: TWS groß, darunter Rumpf -->
-	<text x={C} y={C - 30} class="cl c">TWS{calc ? ' ·' : ''}</text>
-	<text x={C} y={C + 12} class="big">{twsTxt}</text>
-	<text x={C} y={C + 28} class="cl c">kn</text>
-	<path d="M150 {C + 36} C157 {C + 44} 158 {C + 56} 156 {C + 66} L144 {C + 66} C142 {C + 56} 143 {C + 44} 150 {C + 36} Z" fill="var(--nm-hull)" />
-	<!-- Ecken -->
-	<text x="6" y="14" class="cl">STW</text>
-	<text x="6" y="38" class="cv" fill="var(--nm-stw)">{stwTxt}</text>
-	<text x="294" y="14" class="cl r">DPT m</text>
-	<text x="294" y="38" class="cv r" fill="var(--nm-dpt)">{dptTxt}</text>
-	<text x="6" y="270" class="cl">SOG</text>
-	<text x="6" y="294" class="cv" fill="var(--nm-sog)">{sogTxt}</text>
-	<text x="294" y="270" class="cl r">TWA{calc ? ' ·' : ''}</text>
-	<text x="294" y="294" class="cv r" fill="var(--nm-stbd)">{twaTxt}</text>
-	{#if calc}<text x={C} y="12" class="calc">{t('true wind calculated')}</text>{/if}
+	<text x={C} y={C - 28} class="cl c">TWS{calc ? ' ·' : ''}</text>
+	<text x={C} y={C + 14} class="big">{twsTxt}</text>
+	<text x={C} y={C + 30} class="cl c">KN</text>
+	<path d="M150 {C + 38} C157 {C + 46} 158 {C + 58} 156 {C + 68} L144 {C + 68} C142 {C + 58} 143 {C + 46} 150 {C + 38} Z" fill="var(--btn-hi)" stroke="var(--muted)" stroke-width="1" />
+	<!-- Ecken: frei wählbare Werte -->
+	{#each corners.slice(0, 4) as k, i}
+		{@const p = POS[i]}
+		<text x={p.x} y={p.y} class="cl" class:r={p.r}>{k.label}{k.u ? ` ${k.u}` : ''}</text>
+		<text x={p.x} y={p.y + 24} class="cv" class:r={p.r}>{k.v}</text>
+	{/each}
+	{#if calc}<text x={C} y="296" class="calc">{t('true wind calculated')}</text>{/if}
 </svg>
 
 <style>
-	.nm {
-		width: 100%;
-		max-width: 340px;
-		display: block;
-		margin: 0 auto;
-		--nm-bg: #000;
-		--nm-ring: #f2b49a;
-		--nm-port: #e8352a;
-		--nm-stbd: #5ccf4a;
-		--nm-true: #2f7ff0;
-		--nm-stw: #5aa6e0;
-		--nm-sog: #ef5a45;
-		--nm-dpt: #f2c14e;
-		--nm-hull: #3a2e28;
-		--nm-text: #f2b49a;
-		--nm-muted: #8a8f96;
-	}
-	:global([data-theme='night']) .nm {
-		--nm-ring: #6e1e12;
-		--nm-port: #a8321f;
-		--nm-stbd: #8a2a18;
-		--nm-true: #c04a2a;
-		--nm-stw: #d0402c;
-		--nm-sog: #d0402c;
-		--nm-dpt: #d0402c;
-		--nm-hull: #1a0402;
-		--nm-text: #d0402c;
-		--nm-muted: #7a2416;
-	}
-	text { font-family: ui-sans-serif, -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-	.rl { fill: var(--nm-bg); font-size: 11px; font-weight: 800; text-anchor: middle; }
+	.nm { width: 100%; max-width: 340px; display: block; margin: 0 auto; }
+	text { font-family: inherit; font-variant-numeric: tabular-nums; }
+	.rl { fill: var(--muted); font-size: 10.5px; font-weight: 700; text-anchor: middle; }
+	.rl.card { fill: var(--text); font-weight: 800; }
 	.mk { font-size: 10px; font-weight: 800; text-anchor: middle; }
-	.big { fill: var(--nm-text); font-size: 44px; font-weight: 700; text-anchor: middle; }
-	.cl { fill: var(--nm-muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; }
+	.big { fill: var(--text); font-size: 42px; font-weight: 800; text-anchor: middle; }
+	.cl { fill: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.8px; }
 	.c { text-anchor: middle; }
-	.cv { font-size: 24px; font-weight: 700; }
+	.cv { fill: var(--text); font-size: 22px; font-weight: 800; }
 	.r { text-anchor: end; }
-	.calc { fill: #f5a623; font-size: 9.5px; text-anchor: middle; font-weight: 600; }
+	.calc { fill: var(--warn); font-size: 9.5px; text-anchor: middle; font-weight: 600; }
 </style>

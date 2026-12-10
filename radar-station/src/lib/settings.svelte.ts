@@ -86,6 +86,8 @@ export interface Settings {
 	sailsteer: boolean;
 	/** SailSteer-Darstellung: klassisch oder Nemesis-Stil */
 	sailsteerStyle: 'classic' | 'nemesis';
+	/** Nemesis-Ecken: Box-IDs oben links, oben rechts, unten links, unten rechts */
+	nemesisCorners: string[];
 	sortBy: 'danger' | 'cpa' | 'tcpa' | 'range';
 	/** Karte unabhängig von der Radar-Range zoomen */
 	chartZoomFree: boolean;
@@ -236,7 +238,8 @@ const DEFAULTS: Settings = {
 	tackTwa: 45,
 	gybeTwa: 150,
 	sailsteer: true,
-	sailsteerStyle: 'classic'
+	sailsteerStyle: 'classic',
+	nemesisCorners: ['stw', 'dpt', 'sog', 'twa']
 };
 
 const KEY = 'suki-radar-settings-v1';

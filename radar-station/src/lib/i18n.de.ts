@@ -1924,4 +1924,8 @@ export const DE: Record<string, string> = {
 	'Show map, charts and entries': 'Karte, Grafiken und Einträge anzeigen',
 	'SailSteer style': 'SailSteer-Darstellung',
 	'Classic': 'Klassisch',
+	'Top left': 'Oben links',
+	'Top right': 'Oben rechts',
+	'Bottom left': 'Unten links',
+	'Bottom right': 'Unten rechts',
 };
