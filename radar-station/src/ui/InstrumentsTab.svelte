@@ -286,7 +286,7 @@
 						<b class="num">{lay.mode === 'direct' ? t('fetchable directly') : t(lay.mode === 'beat' ? 'Tack in {d}' : 'Gybe in {d}', { d: fmtDist(lay.toLayline) }) + legTime(lay.toLayline)}</b>
 					</div>
 					{#if lay.mode !== 'direct'}
-						<div class="prow"><span>{t('Then on {s} tack', { s: lay.tack === 'stbd' ? t('port') : t('starboard') })}</span><b class="num">{fmtDeg(lay.otherHdg)} · {fmtDist(lay.after)}</b></div>
+						<div class="prow"><span>{t('Then on {s} tack', { s: lay.tack === 'stbd' ? t('port') : t('starboard') })}</span><b class="num" title={t('Course to steer after the tack/gybe, true (°T)')}>{t('Course')} {fmtDeg(lay.otherHdg)}T · {fmtDist(lay.after)}</b></div>
 					{/if}
 				{/if}
 			{:else if !tools.markers.length}
