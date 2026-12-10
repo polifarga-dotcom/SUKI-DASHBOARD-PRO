@@ -1917,4 +1917,7 @@ export const DE: Record<string, string> = {
 	'Descending': 'Absteigend',
 	'No trips match.': 'Keine passende Fahrt.',
 	'Under sail': 'Unter Segel',
+	'Engine speed': 'Motordrehzahl',
+	'Engine hours': 'Motorstunden',
+	'Engine temperature': 'Motortemperatur',
 };

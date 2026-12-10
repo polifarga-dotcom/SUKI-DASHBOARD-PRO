@@ -129,6 +129,13 @@ export const BOXES: Box[] = [
 	{ id: 'pos', label: 'POS', name: 'Position', value: () => (own.pos ? `${fmtLat(own.pos.lat)}\n${fmtLon(own.pos.lon)}` : '—'), unit: '' },
 	{ id: 'rigp', label: 'RIG P', name: 'Rig load port', value: () => tons('port'), unit: 't', level: () => rigOn() && nr.rig?.pst },
 	{ id: 'rigs', label: 'RIG S', name: 'Rig load starboard', value: () => tons('sb'), unit: 't', level: () => rigOn() && nr.rig?.sst },
+	{ id: 'rpm', label: 'RPM', name: 'Engine speed', value: () => { const e = eng(); return e ? String(e.rpm ?? (e.on ? '—' : 0)) : '—'; }, unit: 'rpm' },
+	{ id: 'ehrs', label: 'ENG H', name: 'Engine hours', value: () => { const h = eng()?.hrs; return h == null ? '—' : dec(h, 1); }, unit: 'h' },
+	{
+		id: 'etemp', label: 'ENG T', name: 'Engine temperature', unit: '°C',
+		value: () => { const e = eng(); return e?.tempLive && e.temp != null ? String(e.temp) : '—'; },
+		level: () => { const s = eng()?.tempLive && eng()?.tst; return (s === 'warn' || s === 'alarm') && s; }
+	},
 	// aktive Navigation (Routen-Tab / Gehe zu)
 	{ id: 'btw', label: 'BTW', name: 'Bearing to waypoint', value: () => deg(navNow()?.c.btw ?? null), unit: '°T' },
 	{ id: 'dtw', label: 'DTW', name: 'Distance to waypoint', value: () => { const n = navNow(); return n ? fmtDist(n.c.dtw) : '—'; }, unit: '' },
@@ -163,6 +170,8 @@ function tons(side: 'port' | 'sb') {
 	const v = rigOn() ? nr.rig?.[side] : null;
 	return v == null ? '—' : dec(v, 2);
 }
+/** Motor über Node-RED (Grenzen wie Mini Dash), nur frisch */
+const eng = () => (rigOn() ? nr.engine : null);
 function tempC(k: number | null) {
 	return k == null ? '—' : dec(k - 273.15, 1);
 }

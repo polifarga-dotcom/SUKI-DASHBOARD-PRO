@@ -29,6 +29,8 @@ export const nr = $state({
 	rig: null as null | { port: number | null; sb: number | null; pst: string; sst: string; warn: number; alarm: number },
 	/** aktive Rigg-Alarme aus Node-RED (Schlüssel rig_port / rig_sb) */
 	rigAlarms: [] as NrRigAlarm[],
+	/** Motor aus Node-RED: Drehzahl nur frisch (≤ 30 s), Temperatur mit Live-Kennung und Status ok/warn/alarm */
+	engine: null as null | { on: boolean; rpm: number | null; temp: number | null; tempLive: boolean; hrs: number | null; tst: string },
 	/** Rigg-Alarm-Einstellung in Node-RED (gilt für Mini Dash, Cabin Watch, Piezo und diese App) */
 	rigCfg: null as null | { on: boolean; warn: number; alarm: number },
 	aisAlarms: [] as NrAisAlarm[],
@@ -246,6 +248,7 @@ async function poll() {
 		nr.mode = s?.ais?.mode ?? '';
 		nr.tz = typeof s?.tz === 'string' ? s.tz : '';
 		nr.rig = s?.sail?.rig ?? null;
+		nr.engine = s?.engine ?? null;
 		// am Mini Dash geänderte Grenzen übernehmen (nicht während eigener Eingabe)
 		if (nr.rig && nr.rigCfg && !rigTimer) Object.assign(nr.rigCfg, { warn: nr.rig.warn, alarm: nr.rig.alarm });
 		nr.rigAlarms = parseRig(s);
