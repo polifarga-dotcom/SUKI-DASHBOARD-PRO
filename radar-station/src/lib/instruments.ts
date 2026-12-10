@@ -93,6 +93,8 @@ export interface Box {
 	level?: () => string | false | undefined;
 	/** Statusbalken: Wert und Grenzen als Anteil 0–1 der Skala */
 	bar?: () => { v: number; warn: number; alarm: number } | null;
+	/** Mittenbalken −1 (Backbord, links) … +1 (Steuerbord, rechts), z. B. Ruderlage */
+	mid?: () => number | null;
 }
 
 const kn = (ms: number | null) => (ms == null ? '—' : dec(ms / KN, 1));
@@ -127,7 +129,8 @@ export const BOXES: Box[] = [
 	{ id: 'atemp', label: 'AIR', name: 'Air temperature', value: () => tempC(raw('environment.outside.temperature')), unit: '°C' },
 	{ id: 'baro', label: 'BARO', name: 'Air pressure', value: () => { const p = raw('environment.outside.pressure'); return p == null ? '—' : dec(p / 100, 1); }, unit: 'hPa' },
 	{ id: 'heel', label: 'HEEL', name: 'Heel', value: () => side(raw('navigation.attitude.roll')), unit: '' },
-	{ id: 'rudder', label: 'RUDDER', name: 'Rudder angle', value: () => side(raw('steering.rudderAngle')), unit: '' },
+	{ id: 'rudder', label: 'RUDDER', name: 'Rudder angle', value: () => side(raw('steering.rudderAngle')), unit: '',
+		mid: () => { const r = raw('steering.rudderAngle'); return r == null ? null : Math.max(-1, Math.min(1, normPi(r) / (35 * D2R))); } }, // volle Skala ±35°
 	{ id: 'pos', label: 'POS', name: 'Position', value: () => (own.pos ? `${fmtLat(own.pos.lat)}\n${fmtLon(own.pos.lon)}` : '—'), unit: '' },
 	{ id: 'rigp', label: 'RIG P', name: 'Rig load port', value: () => tons('port'), unit: 't', level: () => rigOn() && nr.rig?.pst, bar: () => rigBar('port') },
 	{ id: 'rigs', label: 'RIG S', name: 'Rig load starboard', value: () => tons('sb'), unit: 't', level: () => rigOn() && nr.rig?.sst, bar: () => rigBar('sb') },
