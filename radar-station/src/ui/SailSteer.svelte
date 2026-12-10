@@ -5,13 +5,12 @@
 	import type { Wind } from '../lib/instruments';
 	import { t } from '../lib/i18n.svelte';
 
-	let { w, twaTxt, twsTxt, twdTxt, stwTxt, sogTxt, calc, destRel = null, layRel = null, upAwa = null }: {
+	let { w, corners, center, calc, destRel = null, layRel = null, upAwa = null }: {
 		w: Wind;
-		twaTxt: string;
-		twsTxt: string;
-		twdTxt: string;
-		stwTxt: string;
-		sogTxt: string;
+		/** oben links, oben rechts, unten links, unten rechts (frei wählbar) */
+		corners: { label: string; v: string; u: string }[];
+		/** großer Wert in der Mitte (frei wählbar) */
+		center: { label: string; v: string; u: string };
 		calc: boolean;
 		/** Peilung zum Ziel und Kurs auf dem anderen Bug (Layline), Grad relativ zum Bug */
 		destRel?: number | null;
@@ -99,17 +98,15 @@
 	<circle cx={C} cy={C} r="9" fill="var(--ss-hub)" stroke="var(--ss-tick)" stroke-width="1.5" />
 	<!-- Mitte: AWA + SOG -->
 	<text x={C} y={C - 46} class="awa">{awaLabel}</text>
-	<text x={C} y={C + 74} class="sog">{sogTxt}</text>
-	<text x={C} y={C + 90} class="sogu">SOG KN</text>
+	<text x={C} y={C + 74} class="sog">{center.v}</text>
+	<text x={C} y={C + 90} class="sogu">{center.label} {center.u.toUpperCase()}</text>
 	<!-- Ecken -->
-	<text x="6" y="16" class="cl">STW</text>
-	<text x="6" y="36" class="cv">{stwTxt}</text>
-	<text x="294" y="16" class="cl r">TWA{calc ? ' ·' : ''}</text>
-	<text x="294" y="36" class="cv r">{twaTxt}</text>
-	<text x="6" y="272" class="cl">TWD</text>
-	<text x="6" y="292" class="cv">{twdTxt}</text>
-	<text x="294" y="272" class="cl r">TWS{calc ? ' ·' : ''}</text>
-	<text x="294" y="292" class="cv r">{twsTxt}</text>
+	{#each corners.slice(0, 4) as k, i}
+		{@const x = i % 2 ? 294 : 6}
+		{@const y = i < 2 ? 16 : 272}
+		<text {x} {y} class="cl" class:r={i % 2}>{k.label}{k.u ? ` ${k.u}` : ''}</text>
+		<text {x} y={y + 20} class="cv" class:r={i % 2}>{k.v}</text>
+	{/each}
 	{#if calc}<text x={C} y="296" class="calc">{t('true wind calculated')}</text>{/if}
 </svg>
 

@@ -6,11 +6,12 @@
 	import { t } from '../lib/i18n.svelte';
 
 	type Corner = { label: string; v: string; u: string };
-	let { w, bow = null, twsTxt, corners, calc, destRel = null, layRel = null, upAwa = null }: {
+	let { w, bow = null, center, corners, calc, destRel = null, layRel = null, upAwa = null }: {
 		w: Wind;
 		/** Kurs des Bugs (Grad rechtweisend) für die Ringbeschriftung; ohne Kurs relative Grad */
 		bow?: number | null;
-		twsTxt: string;
+		/** großer Wert in der Mitte (frei wählbar) */
+		center: Corner;
 		/** oben links, oben rechts, unten links, unten rechts */
 		corners: Corner[];
 		calc: boolean;
@@ -89,9 +90,9 @@
 		<text x={ax} y={ay + 3.5} class="mk" fill={col}>A</text>
 	{/if}
 	<!-- Mitte: TWS groß, darunter Rumpf -->
-	<text x={C} y={C - 28} class="cl c">TWS{calc ? ' ·' : ''}</text>
-	<text x={C} y={C + 14} class="big">{twsTxt}</text>
-	<text x={C} y={C + 30} class="cl c">KN</text>
+	<text x={C} y={C - 28} class="cl c">{center.label}</text>
+	<text x={C} y={C + 14} class="big">{center.v}</text>
+	<text x={C} y={C + 30} class="cl c">{center.u.toUpperCase()}</text>
 	<path d="M150 {C + 38} C157 {C + 46} 158 {C + 58} 156 {C + 68} L144 {C + 68} C142 {C + 58} 143 {C + 46} 150 {C + 38} Z" fill="var(--btn-hi)" stroke="var(--muted)" stroke-width="1" />
 	<!-- Ecken: frei wählbare Werte -->
 	{#each corners.slice(0, 4) as k, i}

@@ -144,10 +144,14 @@
 	};
 	// Nemesis-Ecken: frei gewählte Boxen (ohne Position, die ist zweizeilig)
 	const cornerOpts = BOXES.filter((b) => b.id !== 'pos');
-	const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
+	const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right', 'Centre'];
+	// Eckwerte je Darstellung getrennt gespeichert
+	const cornerIds = $derived(settings.sailsteerStyle === 'nemesis' ? settings.nemesisCorners : settings.classicCorners);
+	// Mitte (Index 4); ältere Einstellungen haben nur vier Einträge
+	const cornerId = (i: number) => cornerIds[i] ?? (i < 4 ? 'stw' : settings.sailsteerStyle === 'nemesis' ? 'tws' : 'sog');
 	const corners = $derived.by(() => {
 		tick;
-		return settings.nemesisCorners.map((id) => {
+		return CORNER_NAMES.map((_, i) => cornerId(i)).map((id) => {
 			const b = BOXES.find((x) => x.id === id) ?? byId('stw'); // unbekannte ID (ältere Version) → STW
 			const u = typeof b.unit === 'function' ? b.unit() : b.unit;
 			return { label: b.label, v: b.value(w), u: u === 'nm' ? nmUnit() : u };
@@ -187,11 +191,11 @@
 					<option value="nemesis">Nemesis</option>
 				</select>
 			</label>
-			{#if settings.sailsteer && settings.sailsteerStyle === 'nemesis'}
+			{#if settings.sailsteer}
 				<div class="corners">
 					{#each CORNER_NAMES as nm, i}
 						<label class="ctl"><span class="muted small">{t(nm)}</span>
-							<select bind:value={settings.nemesisCorners[i]}>
+							<select value={cornerId(i)} onchange={(e) => (cornerIds[i] = e.currentTarget.value)}>
 								{#each cornerOpts as b (b.id)}<option value={b.id}>{b.label} – {t(b.name)}</option>{/each}
 							</select>
 						</label>
@@ -226,7 +230,7 @@
 						{w}
 						calc={w.calc}
 						bow={bow == null ? null : bow / D2R}
-						twsTxt={val('tws')}
+						center={corners[4]}
 						{corners}
 						destRel={rel(toDest?.brg)}
 						layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
@@ -236,11 +240,8 @@
 				<SailSteer
 					{w}
 					calc={w.calc}
-					sogTxt={val('sog')}
-					stwTxt={val('stw')}
-					twaTxt={val('twa')}
-					twsTxt={val('tws')}
-					twdTxt={val('twd')}
+					center={corners[4]}
+					{corners}
 					destRel={rel(toDest?.brg)}
 					layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
 					{upAwa}

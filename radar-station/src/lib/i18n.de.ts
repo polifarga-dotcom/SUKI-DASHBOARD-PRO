@@ -1928,4 +1928,5 @@ export const DE: Record<string, string> = {
 	'Top right': 'Oben rechts',
 	'Bottom left': 'Unten links',
 	'Bottom right': 'Unten rechts',
+	'Centre': 'Mitte',
 };
