@@ -15,7 +15,7 @@
 	import { alarms } from '../alarms/alarms.svelte';
 	import { tools, addMarker, markSquall, removeSquall } from '../radar/tools.svelte';
 	import { squallPos } from '../collision/squall';
-	import { navNow } from '../chart/nav.svelte';
+	import { navNow, nav, navGoto } from '../chart/nav.svelte';
 	import { laylineNow } from '../lib/laylineNow.svelte';
 	import { readWind } from '../lib/instruments';
 	import { rt, saveRoute, nextColor } from '../chart/routes.svelte';
@@ -465,6 +465,25 @@
 		return best;
 	}
 
+	/** gegriffener Marker (ID) oder das „Gehe zu“-Ziel; withGoto = Ziel liegt auf dem Marker und wandert mit */
+	let dragMk: { id: number | 'goto'; withGoto: boolean; moved: boolean } | null = null;
+	const near = (p: LatLon, sx: number, sy: number) => {
+		const [x, y] = toScreen(lastView!, ...toLocal(own.pos!, p));
+		return Math.hypot(x - sx, y - sy);
+	};
+	/** „Gehe zu“-Ziel unter dem Tipp (≤ 26 px) */
+	const pickGoto = (sx: number, sy: number) => !!(nav.goto && lastView && own.pos && near(nav.goto, sx, sy) < 26);
+	function pickDrag(sx: number, sy: number): typeof dragMk {
+		if (tools.tapMode !== 'select' || pane !== 0) return null;
+		const id = pickMarker(sx, sy);
+		const m = id == null ? null : tools.markers.find((x) => x.id === id);
+		if (m && !m.shared) {
+			const g = nav.goto;
+			return { id: m.id, withGoto: !!g && Math.abs(g.lat - m.pos.lat) < 1e-6 && Math.abs(g.lon - m.pos.lon) < 1e-6, moved: false };
+		}
+		return pickGoto(sx, sy) ? { id: 'goto', withGoto: true, moved: false } : null;
+	}
+
 	/** gegriffener Punkt der Messstrecke/Route (Index) */
 	let dragPt: number | null = null;
 	function pickMeasure(sx: number, sy: number) {
@@ -493,6 +512,8 @@
 			clearTimeout(longTimer);
 		} else if (ptrs.size === 1 && (dragPt = pickMeasure(x, y)) != null) {
 			clearTimeout(longTimer); // Routen-/Messpunkt greifen statt Karte schieben
+		} else if (ptrs.size === 1 && (dragMk = pickDrag(x, y))) {
+			clearTimeout(longTimer); // Marker/Ziel greifen statt Karte schieben
 		} else if (ptrs.size === 1) {
 			if (linked) dragStart = null;
 			else if (settings.motion === 'custom' && !panAnchor) dragOffset = [...settings.offset] as [number, number];
@@ -526,6 +547,15 @@
 		if (dragPt != null && ptrs.size === 1 && lastView && own.pos && tools.measure?.[dragPt]) {
 			const geo = fromLocal(own.pos, ...fromScreen(lastView, x, y));
 			tools.measure[dragPt] = { ...tools.measure[dragPt], lat: geo.lat, lon: geo.lon };
+			return;
+		}
+		if (dragMk && ptrs.size === 1 && lastView && own.pos && (dragMk.moved || Math.hypot(x - p.x0, y - p.y0) > 8)) {
+			dragMk.moved = true;
+			const geo = fromLocal(own.pos, ...fromScreen(lastView, x, y));
+			const m = dragMk.id === 'goto' ? null : tools.markers.find((q) => q.id === dragMk!.id);
+			if (m) m.pos = { lat: geo.lat, lon: geo.lon };
+			if (dragMk.withGoto && nav.goto) nav.goto = { ...nav.goto, lat: geo.lat, lon: geo.lon }; // lokal, gesendet beim Loslassen
+			mkPop = null;
 			return;
 		}
 		if (ptrs.size === 2 && pinch0 > 0) {
@@ -562,6 +592,12 @@
 			dragPt = null; // Punkt verschoben (oder nur angetippt): keinen neuen Punkt setzen
 			return;
 		}
+		const dm = dragMk;
+		dragMk = null;
+		if (dm?.moved) {
+			if (dm.withGoto && nav.goto) navGoto(nav.goto, nav.goto.name); // neues Ziel an alle Geräte (Pi)
+			return;
+		}
 		if (!p || ptrs.size > 0) return;
 		const moved = Math.hypot(p.x - p.x0, p.y - p.y0);
 		if (moved > 10 || Date.now() - p.t0 > 600 || e.button === 2) return;
@@ -574,12 +610,12 @@
 	let anchPop = $state<{ sx: number; sy: number; osm?: OsmAnch; own?: OwnAnch; create?: OwnAnch; key: number } | null>(null);
 
 	/** Marker-Infofenster (Name, Symbol, löschen) */
-	let mkPop = $state<{ sx: number; sy: number; id: number } | null>(null);
-	/** Marker unter dem Tipp (≤ 18 px) */
+	let mkPop = $state<{ sx: number; sy: number; id: number | 'goto' } | null>(null);
+	/** Marker unter dem Tipp (≤ 26 px, auch mit dem Finger gut zu treffen) */
 	function pickMarker(sx: number, sy: number) {
 		if (!lastView || !own.pos) return null;
 		let best: number | null = null;
-		let bd = 18;
+		let bd = 26;
 		for (const m of tools.markers) {
 			const [x, y] = toScreen(lastView, ...toLocal(own.pos, m.pos));
 			const d = Math.hypot(x - sx, y - sy);
@@ -662,6 +698,8 @@
 		const k = mk == null ? pick(sx, sy) : null;
 		if (mk != null) {
 			mkPop = { sx, sy, id: mk };
+		} else if (pickGoto(sx, sy)) {
+			mkPop = { sx, sy, id: 'goto' };
 		} else if (k) {
 			ui.selected = k;
 			settings.sidePanel = true;

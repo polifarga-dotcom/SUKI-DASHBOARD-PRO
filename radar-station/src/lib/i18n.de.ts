@@ -1929,4 +1929,6 @@ export const DE: Record<string, string> = {
 	'Bottom left': 'Unten links',
 	'Bottom right': 'Unten rechts',
 	'Centre': 'Mitte',
+	'Drag the marker on the map to move it.': 'Marker auf der Karte ziehen, um ihn zu verschieben.',
+	'Drag the destination on the map to move it.': 'Ziel auf der Karte ziehen, um es zu verschieben.',
 };
