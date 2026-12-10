@@ -1,18 +1,18 @@
 <script lang="ts">
 	// SailSteer nach dem Aufbau der B&G-Zeus-Plotteransicht: grauer Außenring mit A/T-Windmarken, heller Kompassring
-	// mit Kurs oben im Kasten, Rumpfumriss, großer Pfeil in der Mitte (COG relativ zum Bug = Versatz), Laylines als
+	// mit Kurs oben im Kasten, Rumpfumriss, großer Pfeil in der Mitte = Strömung (wohin, relativ zum Bug; nur mit echten Stromdaten), Laylines als
 	// Keile mit gestrichelter Mitte, Ziel als Punkt – Farben und Schrift wie die übrige App.
 	import { normPi, D2R } from '../lib/geo';
 	import type { Wind } from '../lib/instruments';
 	import { t } from '../lib/i18n.svelte';
 
 	type Val = { label: string; v: string; u: string };
-	let { w, bow = null, cogRel = null, corners, center, calc, destRel = null, lays = null, xte = null, upAwa = null }: {
+	let { w, bow = null, cur = null, corners, center, calc, destRel = null, lays = null, xte = null, upAwa = null }: {
 		w: Wind;
 		/** Kurs des Bugs (Grad rechtweisend) für Kompassring und Kursanzeige */
 		bow?: number | null;
-		/** COG relativ zum Bug (Grad) für den Pfeil in der Mitte */
-		cogRel?: number | null;
+		/** Strömung: wohin relativ zum Bug (Grad) und Text (Drift); null = keine Stromdaten → kein Pfeil */
+		cur?: { rel: number; txt: string } | null;
 		corners: Val[];
 		/** Wert im Pfeil */
 		center: Val;
@@ -48,7 +48,6 @@
 	const awaDeg = $derived(w.awa == null ? null : normPi(w.awa) / D2R);
 	const twaDeg = $derived(w.twa == null ? null : normPi(w.twa) / D2R);
 	const hdgTxt = $derived(bow == null ? '—' : String(Math.round(((bow % 360) + 360) % 360) % 360).padStart(3, '0'));
-	const arrowRot = $derived(cogRel ?? 0);
 	const POS = [
 		{ x: 4, y: 14, r: false },
 		{ x: 296, y: 14, r: true },
@@ -93,7 +92,8 @@
 		{/if}
 	{/each}
 	<!-- Pfeil in der Mitte: Kurs über Grund relativ zum Bug, mit frei wählbarem Wert -->
-	<g transform="rotate({arrowRot} {C} {C})">
+	{#if cur}
+	<g transform="rotate({cur.rel} {C} {C})">
 		<defs>
 			<linearGradient id="zsarrow" x1="0" y1="0" x2="0" y2="1">
 				<stop offset="0%" stop-color="var(--accent)" />
@@ -102,8 +102,10 @@
 		</defs>
 		<path d="M150 {C - 56} L174 {C - 14} L160 {C - 14} L160 {C + 46} L140 {C + 46} L140 {C - 14} L126 {C - 14} Z" fill="url(#zsarrow)" />
 	</g>
+	{/if}
 	<text x={C} y={C + 8} class="big">{center.v}</text>
 	<text x={C} y={C + 22} class="cu">{center.label}{center.u ? ` ${center.u}` : ''}</text>
+	{#if cur}<text x={C} y={C + 38} class="cur">{cur.txt}</text>{/if}
 	{#if xte}<text x={C} y={C + 74} class="xte" class:xw={xte.warn}>XTE {xte.txt}</text>{/if}
 	<!-- Ziel als Punkt am Kompassring -->
 	{#if destRel != null}
@@ -148,6 +150,7 @@
 	.cl { fill: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.8px; }
 	.cv { fill: var(--text); font-size: 20px; font-weight: 800; }
 	.r { text-anchor: end; }
+	.cur { fill: var(--accent); font-size: 10.5px; font-weight: 800; text-anchor: middle; paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
 	.xte { fill: var(--text); font-size: 11px; font-weight: 700; text-anchor: middle; }
 	.xte.xw { fill: var(--warn); }
 	.calc { fill: var(--warn); font-size: 9px; text-anchor: middle; font-weight: 600; }

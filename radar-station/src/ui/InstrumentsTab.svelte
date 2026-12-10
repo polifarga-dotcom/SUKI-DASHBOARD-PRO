@@ -17,6 +17,7 @@
 	import SeaWarnCard from './SeaWarnCard.svelte';
 	import { startTide } from '../data/tide.svelte';
 	import { laylineNow } from '../lib/laylineNow.svelte';
+	import { currentNow } from '../lib/current';
 	import { D2R, normPi, KN } from '../lib/geo';
 	import { bestAngles } from '../lib/polar';
 	import { boat } from '../data/boat.svelte';
@@ -115,6 +116,13 @@
 		if (!lay || lay.mode === 'direct') return null;
 		const st = lay.tack === 'stbd';
 		return { stbd: rel(st ? lay.hdg : lay.otherHdg), port: rel(st ? lay.otherHdg : lay.hdg) };
+	});
+	// Strömung (SignalK oder aus Logge berechnet) für die Zeus-Ansicht
+	const cur = $derived.by(() => {
+		tick;
+		const c = currentNow();
+		const r = c ? rel(c.set) : null;
+		return c && r != null ? { rel: r, txt: `${t('Current')} ${fmtSpeed(c.drift)} ${fmtDeg(c.set)}${c.src === 'calc' ? ' ·' : ''}` } : null;
 	});
 	const xte = $derived.by(() => {
 		tick;
@@ -234,7 +242,7 @@
 		{#if settings.sailsteer}
 			<div class="ss">
 				{#if settings.sailsteerStyle === 'zeus'}
-					<SailSteerZeus {w} calc={w.calc} bow={bow == null ? null : bow / D2R} cogRel={rel(own.cog)} center={corners[4]} {corners} destRel={rel(toDest?.brg)} {lays} {xte} {upAwa} />
+					<SailSteerZeus {w} calc={w.calc} bow={bow == null ? null : bow / D2R} {cur} center={corners[4]} {corners} destRel={rel(toDest?.brg)} {lays} {xte} {upAwa} />
 				{:else if settings.sailsteerStyle === 'raymarine'}
 					<SailSteerRaymarine {w} calc={w.calc} target={ang} center={corners[4]} {corners} destRel={rel(toDest?.brg)} {lays} {xte} />
 				{:else if settings.sailsteerStyle === 'garmin'}

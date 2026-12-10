@@ -187,6 +187,14 @@ function applyOwn(path: string, value: any, t: number) {
 			break;
 		case 'navigation.speedThroughWater':
 			own.stw = num(value);
+			if (own.stw != null) inst[path] = { v: own.stw, t }; // mit Zeit: Strömungsberechnung nur mit frischer Logge
+			break;
+		case 'environment.current':
+			// Strom von einem Gerät (Set rechtweisend = wohin, Drift m/s)
+			if (value && num(value.drift) != null && num(value.setTrue) != null) {
+				inst['environment.current.drift'] = { v: value.drift, t };
+				inst['environment.current.setTrue'] = { v: value.setTrue, t };
+			}
 			break;
 		case 'environment.depth.belowKeel':
 		case 'environment.depth.belowTransducer':
@@ -371,6 +379,7 @@ const SUB_PATHS = [
 	'navigation.log',
 	'navigation.trip.log',
 	'performance.velocityMadeGood',
+	'environment.current',
 	''
 ];
 
