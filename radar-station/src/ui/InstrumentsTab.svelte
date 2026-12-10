@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Instrumente: kleines SailSteer + frei wählbare Datenboxen (Wind, Fahrt, Kurs, Tiefe, Umwelt).
 	import { onMount } from 'svelte';
-	import { settings } from '../lib/settings.svelte';
+	import { settings, DEFAULTS } from '../lib/settings.svelte';
 	import { own } from '../data/signalk.svelte';
 	import { BOXES, readWind, type Wind } from '../lib/instruments';
 	import { gcDist, gcBearing, fmtDist, fmtDeg, fmtSpeed, nmUnit } from '../lib/geo';
@@ -10,6 +10,9 @@
 	import { tools } from '../radar/tools.svelte';
 	import SailSteer from './SailSteer.svelte';
 	import SailSteerNemesis from './SailSteerNemesis.svelte';
+	import SailSteerGarmin from './SailSteerGarmin.svelte';
+	import SailSteerZeus from './SailSteerZeus.svelte';
+	import SailSteerRaymarine from './SailSteerRaymarine.svelte';
 	import TideCard from './TideCard.svelte';
 	import SeaWarnCard from './SeaWarnCard.svelte';
 	import { startTide } from '../data/tide.svelte';
@@ -144,11 +147,13 @@
 	};
 	// Nemesis-Ecken: frei gewählte Boxen (ohne Position, die ist zweizeilig)
 	const cornerOpts = BOXES.filter((b) => b.id !== 'pos');
-	const CORNER_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right', 'Centre'];
+	const CORNER_NAMES = $derived(['Top left', 'Top right', 'Bottom left', 'Bottom right', 'Centre', ...(settings.sailsteerStyle === 'garmin' ? ['Hub'] : [])]);
 	// Eckwerte je Darstellung getrennt gespeichert
-	const cornerIds = $derived(settings.sailsteerStyle === 'nemesis' ? settings.nemesisCorners : settings.classicCorners);
+	const STYLE_CORNERS = { classic: 'classicCorners', nemesis: 'nemesisCorners', garmin: 'garminCorners', zeus: 'zeusCorners', raymarine: 'raymarineCorners' } as const;
+	const cornerIds = $derived(settings[STYLE_CORNERS[settings.sailsteerStyle] ?? 'classicCorners']);
 	// Mitte (Index 4); ältere Einstellungen haben nur vier Einträge
-	const cornerId = (i: number) => cornerIds[i] ?? (i < 4 ? 'stw' : settings.sailsteerStyle === 'nemesis' ? 'tws' : 'sog');
+	// fehlende Einträge (ältere Einstellungen): Standard der Darstellung
+	const cornerId = (i: number) => cornerIds[i] ?? DEFAULTS[STYLE_CORNERS[settings.sailsteerStyle] ?? 'classicCorners'][i] ?? 'stw';
 	const corners = $derived.by(() => {
 		tick;
 		return CORNER_NAMES.map((_, i) => cornerId(i)).map((id) => {
@@ -189,6 +194,9 @@
 				<select bind:value={settings.sailsteerStyle} aria-label={t('SailSteer style')} disabled={!settings.sailsteer}>
 					<option value="classic">{t('Classic')}</option>
 					<option value="nemesis">Nemesis</option>
+					<option value="garmin">Garmin</option>
+					<option value="zeus">B&amp;G Zeus</option>
+					<option value="raymarine">Raymarine</option>
 				</select>
 			</label>
 			{#if settings.sailsteer}
@@ -225,7 +233,13 @@
 	{:else}
 		{#if settings.sailsteer}
 			<div class="ss">
-				{#if settings.sailsteerStyle === 'nemesis'}
+				{#if settings.sailsteerStyle === 'zeus'}
+					<SailSteerZeus {w} calc={w.calc} bow={bow == null ? null : bow / D2R} cogRel={rel(own.cog)} center={corners[4]} {corners} destRel={rel(toDest?.brg)} {lays} {xte} {upAwa} />
+				{:else if settings.sailsteerStyle === 'raymarine'}
+					<SailSteerRaymarine {w} calc={w.calc} target={ang} center={corners[4]} {corners} destRel={rel(toDest?.brg)} {lays} {xte} />
+				{:else if settings.sailsteerStyle === 'garmin'}
+					<SailSteerGarmin {w} calc={w.calc} center={corners[4]} hub={corners[5]} {corners} destRel={rel(toDest?.brg)} {lays} {xte} {upAwa} />
+				{:else if settings.sailsteerStyle === 'nemesis'}
 					<SailSteerNemesis
 						{w}
 						calc={w.calc}

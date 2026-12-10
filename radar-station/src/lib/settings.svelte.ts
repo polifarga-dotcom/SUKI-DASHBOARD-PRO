@@ -85,11 +85,16 @@ export interface Settings {
 	gybeTwa: number;
 	sailsteer: boolean;
 	/** SailSteer-Darstellung: klassisch oder Nemesis-Stil */
-	sailsteerStyle: 'classic' | 'nemesis';
+	sailsteerStyle: 'classic' | 'nemesis' | 'garmin' | 'zeus' | 'raymarine';
 	/** Nemesis: Box-IDs oben links, oben rechts, unten links, unten rechts, Mitte */
 	nemesisCorners: string[];
 	/** Klassisches SailSteer: Ecken wie oben */
 	classicCorners: string[];
+	/** Garmin: Ecken, großer Wert im Kasten, kleiner Wert in der Nabe */
+	garminCorners: string[];
+	/** B&G Zeus und Raymarine: Ecken + Mitte */
+	zeusCorners: string[];
+	raymarineCorners: string[];
 	sortBy: 'danger' | 'cpa' | 'tcpa' | 'range';
 	/** Karte unabhängig von der Radar-Range zoomen */
 	chartZoomFree: boolean;
@@ -157,7 +162,7 @@ const zone = (enabled: boolean, inner: number, outer: number): GuardZone => ({
 	sensitivity: 6
 });
 
-const DEFAULTS: Settings = {
+export const DEFAULTS: Settings = {
 	lang: typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('de') ? 'de' : 'en',
 	radarBase: '/mayara',
 	radarId: 'nav6578A',
@@ -242,7 +247,10 @@ const DEFAULTS: Settings = {
 	sailsteer: true,
 	sailsteerStyle: 'classic',
 	nemesisCorners: ['stw', 'dpt', 'sog', 'twa', 'tws'],
-	classicCorners: ['stw', 'twa', 'twd', 'tws', 'sog']
+	classicCorners: ['stw', 'twa', 'twd', 'tws', 'sog'],
+	garminCorners: ['twd', 'awa', 'tws', 'twa', 'aws', 'sog'],
+	zeusCorners: ['tws', 'twa', 'stw', 'dpt', 'sog'],
+	raymarineCorners: ['stw', 'awa', 'sog', 'aws', 'tws']
 };
 
 const KEY = 'suki-radar-settings-v1';

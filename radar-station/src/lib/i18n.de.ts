@@ -1932,4 +1932,7 @@ export const DE: Record<string, string> = {
 	'Drag the marker on the map to move it.': 'Marker auf der Karte ziehen, um ihn zu verschieben.',
 	'Drag the destination on the map to move it.': 'Ziel auf der Karte ziehen, um es zu verschieben.',
 	'Course to steer after the tack/gybe, true (°T)': 'Zu steuernder Kurs nach Wende/Halse, rechtweisend (°T)',
+	'Hub': 'Mitte klein',
+	'Deviation from target TWA': 'Abweichung vom Ziel-TWA',
+	'to target TWA': 'zum Ziel-TWA',
 };
