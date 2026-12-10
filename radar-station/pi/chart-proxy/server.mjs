@@ -40,6 +40,7 @@ import { sample as anomSample, step as anomStep, list as anomList, learning as a
 import { cm93Store } from './cm93.mjs';
 import { backupRoots, createBackup, readBackup, stageRestore, applyStaged } from './backup.mjs';
 import { enforceLimit } from './cachelimit.mjs';
+import { advanceNav } from './navadvance.mjs';
 
 const PORT = Number(process.env.PORT ?? 8091);
 const DATA = process.env.CHART_DATA ?? '/home/admin/chart-proxy-data';
@@ -749,6 +750,17 @@ function connectSignalK() {
 }
 connectSignalK();
 
+// Route weiterschalten: hier statt in den Apps, damit es auch läuft, wenn kein Gerät offen ist, und sich Geräte nicht überschreiben
+setInterval(() => {
+	if (!lastFix || Date.now() - lastFix.t > 30e3) return; // keine frische Position
+	locked('nav.json', async () => {
+		const nav = await readJson('nav.json', { route: null, leg: 1, goto: null });
+		if (!nav.route) return;
+		const next = advanceNav(nav, await readJson('routes.json', []), lastFix);
+		if (next) await writeJson('nav.json', next);
+	}).catch(() => {});
+}, 2000);
+
 // ── HTTP ─────────────────────────────────────────────────────────────────────
 const json = (res, code, obj) => {
 	res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -1199,9 +1211,11 @@ const server = http.createServer(async (req, res) => {
 				const b = JSON.parse((await body(req, 1e4)).toString() || '{}');
 				const g = b.goto;
 				const okGoto = g == null || (Number.isFinite(g.lat) && Math.abs(g.lat) <= 90 && Number.isFinite(g.lon) && Math.abs(g.lon) <= 180);
-				if (!(b.route == null || (typeof b.route === 'string' && b.route.length <= 40)) || !Number.isInteger(b.leg) || b.leg < 1 || b.leg > 9999 || !okGoto) return json(res, 400, { error: 'bad nav state' });
-				const s = { route: b.route ?? null, leg: b.leg, goto: g ? { lat: g.lat, lon: g.lon, name: String(g.name ?? '').slice(0, 60) } : null };
-				await writeJson('nav.json', s);
+				const okArrive = b.arrive == null || (Number.isFinite(b.arrive) && b.arrive >= 10 && b.arrive <= 10000);
+				if (!(b.route == null || (typeof b.route === 'string' && b.route.length <= 40)) || !Number.isInteger(b.leg) || b.leg < 1 || b.leg > 9999 || !okGoto || !okArrive) return json(res, 400, { error: 'bad nav state' });
+				// arrive = Ankunftskreis (m) des Geräts, das zuletzt gestartet/geändert hat; der Pi schaltet danach weiter
+				const s = { route: b.route ?? null, leg: b.leg, goto: g ? { lat: g.lat, lon: g.lon, name: String(g.name ?? '').slice(0, 60) } : null, arrive: b.arrive ?? 185 };
+				await locked('nav.json', () => writeJson('nav.json', s));
 				return json(res, 200, s);
 			}
 		}

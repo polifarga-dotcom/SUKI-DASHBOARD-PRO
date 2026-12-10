@@ -1,4 +1,5 @@
 // Aktive Navigation („Route fahren“ / „Gehe zu“). Der Zustand liegt auf dem Pi, damit alle Geräte dasselbe Ziel zeigen.
+// Das Weiterschalten zum nächsten Wegpunkt macht der Pi (chart-proxy, navadvance.mjs) – auch wenn kein Gerät offen ist.
 // Nur Anzeige und Alarme – an den Autopiloten wird nichts gesendet (kein Schreiben in SignalK).
 import { own } from '../data/signalk.svelte';
 import { settings } from '../lib/settings.svelte';
@@ -15,7 +16,7 @@ export const nav: NavState = $state({ route: null, leg: 1, goto: null });
 const URL_ = '/tiles/api/nav';
 
 async function push() {
-	await fetch(URL_, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify($state.snapshot(nav)) }).catch(() => null);
+	await fetch(URL_, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...$state.snapshot(nav), arrive: settings.navArrive }) }).catch(() => null);
 }
 async function load() {
 	const r = await fetch(URL_, { cache: 'no-store' }).catch(() => null);
@@ -23,7 +24,7 @@ async function load() {
 }
 export function startNav() {
 	load();
-	const t = setInterval(load, 15e3);
+	const t = setInterval(load, 5e3); // Weiterschalten vom Pi zügig auf allen Geräten
 	return () => clearInterval(t);
 }
 
@@ -71,15 +72,4 @@ export function navNow() {
 	const c = navCalc(own.pos, own.cog, own.sog, from, to, rest);
 	const next = rest[0] ?? null;
 	return { from, to, name, last, idx, total, route, next, c };
-}
-
-/** jede Sekunde: Wegpunkt erreicht (Lot überquert oder sehr nah) → nächste Strecke */
-export function navTick() {
-	if (!nav.route) return;
-	if (rt.list.length && !rt.list.some((x) => x.id === nav.route)) return navStop(); // Route gelöscht
-	const n = navNow();
-	if (n && !n.last && (n.c.passed || n.c.dtw < settings.navArrive / 3)) {
-		nav.leg = n.idx + 1;
-		push();
-	}
 }

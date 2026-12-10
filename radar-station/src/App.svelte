@@ -37,7 +37,7 @@
 	import LogTab from './ui/LogTab.svelte';
 	import RoutesTab from './ui/RoutesTab.svelte';
 	import { startRoutes } from './chart/routes.svelte';
-	import { startNav, navTick } from './chart/nav.svelte';
+	import { startNav } from './chart/nav.svelte';
 	import WatchCalendar from './ui/WatchCalendar.svelte';
 	import { wp, startWatchPlan, showTz } from './watch/watch.svelte';
 	import { watchNow, hhmm } from '../pi/chart-proxy/watch.mjs';
@@ -83,7 +83,6 @@
 		if (settings.sim) setTimeout(startSim, 1500);
 		const t1 = setInterval(() => computeTargets(), 500);
 		const t2 = setInterval(() => {
-			navTick();
 			evaluateAlarms();
 			tickWx();
 			if (settings.chart) ensureWx(own.pos, tools.viewBBox); // Position ist nicht tief reaktiv → hier regelmäßig prüfen (billig)
