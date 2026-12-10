@@ -1922,4 +1922,6 @@ export const DE: Record<string, string> = {
 	'Engine temperature': 'Motortemperatur',
 	'Hide details': 'Details ausblenden',
 	'Show map, charts and entries': 'Karte, Grafiken und Einträge anzeigen',
+	'SailSteer style': 'SailSteer-Darstellung',
+	'Classic': 'Klassisch',
 };

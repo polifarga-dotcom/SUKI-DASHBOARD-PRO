@@ -9,6 +9,7 @@
 	import { nav, navNow } from '../chart/nav.svelte';
 	import { tools } from '../radar/tools.svelte';
 	import SailSteer from './SailSteer.svelte';
+	import SailSteerNemesis from './SailSteerNemesis.svelte';
 	import TideCard from './TideCard.svelte';
 	import SeaWarnCard from './SeaWarnCard.svelte';
 	import { startTide } from '../data/tide.svelte';
@@ -169,7 +170,12 @@
 
 	{#if edit}
 		<section class="editor">
-			<label class="chk"><input type="checkbox" bind:checked={settings.sailsteer} /> SailSteer</label>
+			<label class="chk"><input type="checkbox" bind:checked={settings.sailsteer} /> SailSteer
+				<select bind:value={settings.sailsteerStyle} aria-label={t('SailSteer style')} disabled={!settings.sailsteer}>
+					<option value="classic">{t('Classic')}</option>
+					<option value="nemesis">Nemesis</option>
+				</select>
+			</label>
 			<label class="chk"><input type="checkbox" bind:checked={settings.tideCard} /> {t('Tides')}</label>
 			<label class="ctl"><span>{t('Tacking angle (TWA)')} <b class="num">{settings.tackTwa}°</b></span><input type="range" min="30" max="70" step="1" bind:value={settings.tackTwa} /></label>
 			<label class="ctl"><span>{t('Gybing angle (TWA)')} <b class="num">{settings.gybeTwa}°</b></span><input type="range" min="120" max="175" step="1" bind:value={settings.gybeTwa} /></label>
@@ -193,6 +199,21 @@
 	{:else}
 		{#if settings.sailsteer}
 			<div class="ss">
+				{#if settings.sailsteerStyle === 'nemesis'}
+					<SailSteerNemesis
+						{w}
+						calc={w.calc}
+						bow={bow == null ? null : bow / D2R}
+						sogTxt={val('sog')}
+						stwTxt={val('stw')}
+						dptTxt={val('dpt')}
+						twaTxt={val('twa')}
+						twsTxt={val('tws')}
+						destRel={rel(toDest?.brg)}
+						layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
+						{upAwa}
+					/>
+				{:else}
 				<SailSteer
 					{w}
 					calc={w.calc}
@@ -205,6 +226,7 @@
 					layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
 					{upAwa}
 				/>
+				{/if}
 			</div>
 		{/if}
 		<div class="grid">
