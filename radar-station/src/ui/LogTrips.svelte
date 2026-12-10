@@ -244,7 +244,8 @@
 <style>
 	.screen { position: fixed; inset: 0; z-index: 60; background: var(--panel); display: flex; flex-direction: column; color: var(--text); }
 	header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-	.body { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; max-width: 1100px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+	/* Scrollbereich über die ganze Breite (auch die Ränder scrollen), Inhalt per Innenabstand mittig auf max. 1100 px */
+	.body { flex: 1; min-height: 0; overflow: auto; padding: 12px max(12px, calc((100% - 1100px) / 2)); display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box; }
 	.small { font-size: 12px; }
 	.warn { color: var(--warn); }
 	.mini { min-height: 28px; padding: 2px 8px; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
