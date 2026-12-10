@@ -5,7 +5,7 @@
 	import type { Wind } from '../lib/instruments';
 	import { t } from '../lib/i18n.svelte';
 
-	let { w, corners, center, calc, destRel = null, layRel = null, upAwa = null }: {
+	let { w, corners, center, calc, destRel = null, lays = null, xte = null, upAwa = null }: {
 		w: Wind;
 		/** oben links, oben rechts, unten links, unten rechts (frei wählbar) */
 		corners: { label: string; v: string; u: string }[];
@@ -14,7 +14,10 @@
 		calc: boolean;
 		/** Peilung zum Ziel und Kurs auf dem anderen Bug (Layline), Grad relativ zum Bug */
 		destRel?: number | null;
-		layRel?: number | null;
+		/** Laylines beider Bugs (Grad relativ zum Bug): stbd = Wind von Steuerbord, port = von Backbord */
+		lays?: { stbd: number | null; port: number | null } | null;
+		/** Kursversatz zur Routenlinie (nur bei Route) */
+		xte?: { txt: string; warn: boolean } | null;
 		/** Ziel-AWA am Wind aus der Polare (Grad); ohne Polare feste Sektoren 20–60° */
 		upAwa?: number | null;
 	} = $props();
@@ -76,15 +79,18 @@
 	{/each}
 	<!-- Rumpf -->
 	<path d="M150 104 C162 122 163 160 158 196 L142 196 C137 160 138 122 150 104 Z" fill="var(--ss-hull)" stroke="var(--ss-hullline)" stroke-width="1.5" />
-	<!-- Layline: Kurs nach der Wende/Halse (gestrichelt), Ziel als Raute am Rand -->
-	{#if layRel != null}
-		{@const [lx, ly] = pt(layRel, R - 8)}
-		<line x1={C} y1={C} x2={lx} y2={ly} stroke="var(--warn)" stroke-width="2" stroke-dasharray="6 5" />
-	{/if}
+	<!-- Laylines beider Bugs (gestrichelt, grün Steuerbord-Bug / rot Backbord-Bug), Ziel als Punkt am Rand -->
+	{#each [[lays?.stbd, 'var(--ss-stbd)'], [lays?.port, 'var(--ss-port)']] as [a, col]}
+		{#if a != null}
+			{@const [lx, ly] = pt(a as number, R - 8)}
+			<line x1={C} y1={C} x2={lx} y2={ly} stroke={col as string} stroke-width="2" stroke-dasharray="6 5" />
+		{/if}
+	{/each}
 	{#if destRel != null}
 		{@const [dx, dy] = pt(destRel, R - 6)}
-		<rect x={dx - 6} y={dy - 6} width="12" height="12" transform="rotate(45 {dx} {dy})" fill="var(--warn)" stroke="var(--ss-bezel)" />
+		<circle cx={dx} cy={dy} r="7" fill="var(--warn)" stroke="var(--ss-bezel)" stroke-width="1.5" />
 	{/if}
+	{#if xte}<text x={C} y={C + 110} class="xte" class:xw={xte.warn}>XTE {xte.txt}</text>{/if}
 	<!-- TWA-Dreieck -->
 	{#if twaTri}
 		{@const [tx, ty] = pt(twaDeg!, R - 32)}
@@ -167,6 +173,8 @@
 	.cl { fill: var(--ss-muted); font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }
 	.cv { fill: var(--ss-text); font-size: 18px; font-weight: 800; }
 	.r { text-anchor: end; }
+	.xte { fill: var(--ss-text); font-size: 12px; font-weight: 700; text-anchor: middle; }
+	.xte.xw { fill: #f5a623; }
 	.calc { fill: #f5a623; font-size: 9.5px; text-anchor: middle; font-weight: 600; }
 	:global([data-theme='night']) .calc { fill: #d4572a; }
 </style>

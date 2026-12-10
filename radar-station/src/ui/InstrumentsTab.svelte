@@ -107,6 +107,17 @@
 	});
 	/** Winkel (Grad) relativ zum Bug für SailSteer */
 	const rel = (a: number | null | undefined) => (a == null || bow == null ? null : normPi(a - bow) / D2R);
+	// Laylines beider Bugs relativ zum Bug (nur Kreuz/Vorwind) und XTE zur Routenlinie
+	const lays = $derived.by(() => {
+		if (!lay || lay.mode === 'direct') return null;
+		const st = lay.tack === 'stbd';
+		return { stbd: rel(st ? lay.hdg : lay.otherHdg), port: rel(st ? lay.otherHdg : lay.hdg) };
+	});
+	const xte = $derived.by(() => {
+		tick;
+		const x = navNow()?.c.xte;
+		return x == null ? null : { txt: `${fmtDist(Math.abs(x))} ${x > 0 ? t('stbd') : t('port')}`, warn: Math.abs(x) > settings.navXte };
+	});
 	// Küstenwache (Pi): Landfall voraus und Korridor-Status, „Ansteuerung“ schaltet die Korridorwarnung 30 min stumm
 	const cs = $derived(coastw.ok ? coastw.s : null);
 	const snoozed = $derived(!!cs && cs.snoozeUntil > Date.now());
@@ -222,7 +233,8 @@
 						center={corners[4]}
 						{corners}
 						destRel={rel(toDest?.brg)}
-						layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
+						{lays}
+					{xte}
 						{upAwa}
 					/>
 				{:else}
@@ -232,7 +244,8 @@
 					center={corners[4]}
 					{corners}
 					destRel={rel(toDest?.brg)}
-					layRel={lay && lay.mode !== 'direct' ? rel(lay.otherHdg) : null}
+					{lays}
+					{xte}
 					{upAwa}
 				/>
 				{/if}

@@ -6,7 +6,7 @@
 	import { t } from '../lib/i18n.svelte';
 
 	type Corner = { label: string; v: string; u: string };
-	let { w, bow = null, center, corners, calc, destRel = null, layRel = null, upAwa = null }: {
+	let { w, bow = null, center, corners, calc, destRel = null, lays = null, xte = null, upAwa = null }: {
 		w: Wind;
 		/** Kurs des Bugs (Grad rechtweisend) für die Ringbeschriftung; ohne Kurs relative Grad */
 		bow?: number | null;
@@ -16,7 +16,10 @@
 		corners: Corner[];
 		calc: boolean;
 		destRel?: number | null;
-		layRel?: number | null;
+		/** Laylines beider Bugs (Grad relativ zum Bug): stbd = Wind von Steuerbord, port = von Backbord */
+		lays?: { stbd: number | null; port: number | null } | null;
+		/** Kursversatz zur Routenlinie (nur bei Route) */
+		xte?: { txt: string; warn: boolean } | null;
 		upAwa?: number | null;
 	} = $props();
 	const s0 = $derived(upAwa != null ? Math.max(8, upAwa - 7) : 20);
@@ -67,15 +70,18 @@
 	{/each}
 	<!-- Bugmarke oben -->
 	<polygon points={tri(0, R + 9, R + 24, 6)} fill="var(--accent)" />
-	<!-- Layline (gestrichelt) und Ziel (Raute) -->
-	{#if layRel != null}
-		{@const [lx, ly] = pt(layRel, R - 12)}
-		<line x1={C} y1={C} x2={lx} y2={ly} stroke="var(--warn)" stroke-width="2" stroke-dasharray="5 5" />
-	{/if}
+	<!-- Laylines beider Bugs (gestrichelt, grün Steuerbord-Bug / rot Backbord-Bug) und Ziel als Punkt -->
+	{#each [[lays?.stbd, 'var(--ok)'], [lays?.port, 'var(--alarm)']] as [a, col]}
+		{#if a != null}
+			{@const [lx, ly] = pt(a as number, R - 12)}
+			<line x1={C} y1={C} x2={lx} y2={ly} stroke={col as string} stroke-width="2" stroke-dasharray="5 5" />
+		{/if}
+	{/each}
 	{#if destRel != null}
 		{@const [dx, dy] = pt(destRel, R + 18)}
-		<rect x={dx - 5} y={dy - 5} width="10" height="10" transform="rotate(45 {dx} {dy})" fill="var(--warn)" />
+		<circle cx={dx} cy={dy} r="6" fill="var(--warn)" stroke="var(--panel)" stroke-width="1.5" />
 	{/if}
+	{#if xte}<text x={C} y={C + 84} class="xte" class:xw={xte.warn}>XTE {xte.txt}</text>{/if}
 	<!-- TWA: Dreieck außen am Ring mit „T“ -->
 	{#if twaDeg != null}
 		{@const [tx, ty] = pt(twaDeg, R + 28)}
@@ -114,5 +120,7 @@
 	.c { text-anchor: middle; }
 	.cv { fill: var(--text); font-size: 22px; font-weight: 800; }
 	.r { text-anchor: end; }
+	.xte { fill: var(--text); font-size: 11.5px; font-weight: 700; text-anchor: middle; }
+	.xte.xw { fill: var(--warn); }
 	.calc { fill: var(--warn); font-size: 9.5px; text-anchor: middle; font-weight: 600; }
 </style>
