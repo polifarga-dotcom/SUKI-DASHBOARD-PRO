@@ -56,7 +56,8 @@
 		const pts = track.map((p) => [p.lat, p.lon] as [number, number]);
 		if (!mapEl || !pts.length) return;
 		map = L.map(mapEl, { attributionControl: false });
-		L.tileLayer('/tiles/t/osm/{z}/{x}/{y}', { maxZoom: 18 }).addTo(map);
+		L.tileLayer('/tiles/t/osm/{z}/{x}/{y}', { maxZoom: 18 }).addTo(map); // Grund, wo CM93 keine Zelle hat
+		L.tileLayer('/tiles/t/cm93/{z}/{x}/{y}?v=2', { maxZoom: 18 }).addTo(map); // Seekarte vom Pi (wie Hauptkarte)
 		for (const sg of engineSegments(track)) L.polyline(sg.latlngs, { color: sg.on ? ENGINE_COLOR : '#00c8ff', weight: 2.5 }).addTo(map); // orange = Motor lief
 		L.circleMarker(pts[0], { radius: 5, color: '#2fc77e' }).addTo(map);
 		L.circleMarker(pts[pts.length - 1], { radius: 5, color: '#ff4040' }).addTo(map);
