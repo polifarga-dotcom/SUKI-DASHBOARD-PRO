@@ -64,7 +64,7 @@
     #panel { width: 440px; }
   }
   /* Nacht: Karte umgekehrt (dunkler Grund, Linien rot) und abgedunkelt */
-  .night .leaflet-tile-pane { -webkit-filter: invert(1) grayscale(1) brightness(.55) sepia(1) hue-rotate(-50deg) saturate(6); filter: invert(1) grayscale(1) brightness(.55) sepia(1) hue-rotate(-50deg) saturate(6); }
+  .night .leaflet-tile-pane { -webkit-filter: invert(1) grayscale(1) brightness(.3) sepia(1) hue-rotate(-50deg) saturate(6); filter: invert(1) grayscale(1) brightness(.3) sepia(1) hue-rotate(-50deg) saturate(6); }
   .night .leaflet-container { background: #000; }
 
   /* ── Map ────────────────────────────────────────────────────────────── */
@@ -74,7 +74,8 @@
     overflow: hidden; background: #111;
   }
   #map-box.alarming { border-color: var(--al); }
-  #map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+  #map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #c9dbe6; }
+  .night #map { background: #000; }
 
   .map-btns {
     position: absolute; right: 8px; top: 8px; z-index: 600;
@@ -112,20 +113,23 @@
   #ctrl-row > * { margin: 0 6px 6px 0; }
   #ctrl-row > *:last-child { margin-right: 0; }
   .ctrl-btn {
-    flex: 1 1 0; min-width: 0; padding: 11px 6px; border-radius: 8px;
+    flex: 1 1 130px; min-width: 0; padding: 11px 6px; /* Mindestbreite: Reihe bricht um statt Tasten zu quetschen */ border-radius: 8px;
     font-size: 18px; font-weight: 700; min-height: 52px; border: 2px solid transparent;
     display: flex; align-items: center; justify-content: center;
   }
   .ctrl-btn svg { flex-shrink: 0; margin-right: 6px; }
-  .ctrl-btn:disabled { opacity: .4; }
+  .ctrl-btn:disabled { opacity: .6; }
+  .ctrl-btn.cx:disabled { border-style: dashed; }
   .ctrl-btn.primary { background: var(--acc); color: var(--on-acc); }
   .ctrl-btn.danger  { background: var(--al-bg); color: var(--al); border: 2px solid var(--al); }
   .ctrl-btn.warning { background: var(--card2); color: var(--warn); border: 2px solid var(--warn); }
-  .ctrl-btn.ghost   { background: var(--card2); color: var(--tx); border: 2px solid var(--line); flex: 1 1 auto; padding: 10px 12px; }
+  .ctrl-btn.ghost   { background: var(--card2); color: var(--tx); border: 2px solid var(--line); padding: 10px 12px; }
   .ctrl-btn.ghost.active { color: var(--warn); border-color: var(--warn); }
   .ctrl-btn.ghost.silence:active { color: var(--al); border-color: var(--al); }
   .ctrl-btn.cx { flex-direction: column; }
   .ctrl-btn.cx small { font-size: 13px; font-weight: 400; color: var(--mut); margin-top: 2px; }
+  .ctrl-btn.primary.cx small { color: var(--on-acc); }
+  .ctrl-btn.cx svg { margin: 0 0 3px 0; }
 
   #gps-warn {
     display: none; align-items: center; justify-content: center;
@@ -250,14 +254,15 @@
   </div>
 
   <div id="ctrl-row">
-    <button class="ctrl-btn primary" id="btn-set">
+    <button class="ctrl-btn primary cx" id="btn-drop">Drop Now: Pi<small>anchor at boat position</small></button>
+    <!-- Cortex-Anker: Schreibbefehl noch unbekannt (Mitschnitt an Bord offen) → Tasten sichtbar, aber gesperrt -->
+    <button class="ctrl-btn ghost cx" id="btn-drop-both" disabled title="Cortex: not connected yet">Drop Now: Pi + Cortex<small>Cortex not connected yet</small></button>
+    <button class="ctrl-btn ghost cx" id="btn-drop-cortex" disabled title="Cortex: not connected yet">Drop Now: Cortex<small>not connected yet</small></button>
+    <button class="ctrl-btn ghost cx" id="btn-set">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2"/><line x1="12" y1="7" x2="12" y2="21"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><path d="M4.5 15a7.5 7.5 0 0 0 15 0"/></svg>
       <span id="btn-set-label">Set Anchor</span>
+      <small id="btn-set-sub">already anchored: from distance + bearing</small>
     </button>
-    <!-- Cortex-Anker: Schreibbefehl noch unbekannt (Mitschnitt an Bord offen) → Tasten sichtbar, aber gesperrt -->
-    <button class="ctrl-btn ghost cx" id="btn-drop-both" disabled title="Cortex: not connected yet">Drop Pi + Cortex<small>Cortex: not connected yet</small></button>
-    <button class="ctrl-btn ghost" id="btn-drop">Drop Pi</button>
-    <button class="ctrl-btn ghost cx" id="btn-drop-cortex" disabled title="Cortex: not connected yet">Drop Cortex<small>not connected yet</small></button>
     <button class="ctrl-btn ghost" id="btn-restore" style="display:none;">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17A9 9 0 0 0 6 5.3L3 8"/></svg>
       Restore
@@ -425,7 +430,8 @@
 
   // ── Leaflet map (north-up; boat icon itself carries the heading rotation) ──
   var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([54.0, 12.0], 14);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, subdomains: 'abc' }).addTo(map);
+  // Basiskarte offline vom Pi: weltweite CM93-Vektorkarten, im chart-proxy gerendert (Land, Tiefen, Küste, Tonnen) – kein Internet nötig
+  L.tileLayer('/tiles/t/cm93/{z}/{x}/{y}', { maxZoom: 19, maxNativeZoom: 18 }).addTo(map);
 
   // Leaflet needs a correct container size at init time; embedded webviews
   // often report a stale/zero size on first paint, which is what makes
@@ -623,10 +629,10 @@
     var alarming = !!(anc && anc.alarming);
 
     if (active) {
-      els.btnSet.className = 'ctrl-btn danger'; els.btnSetLabel.textContent = 'Clear Anchor';
+      els.btnSet.className = 'ctrl-btn danger'; els.btnSetLabel.textContent = 'Clear Anchor'; $('btn-set-sub').style.display = 'none';
       els.btnSet.disabled = false;
     } else {
-      els.btnSet.className = 'ctrl-btn primary'; els.btnSetLabel.textContent = 'Set Anchor';
+      els.btnSet.className = 'ctrl-btn ghost cx'; els.btnSetLabel.textContent = 'Set Anchor'; $('btn-set-sub').style.display = '';
       els.btnSet.disabled = !(pos && pos.lat != null);
     }
     els.btnDrop.style.display = els.btnDropBoth.style.display = els.btnDropCortex.style.display = active ? 'none' : 'flex';

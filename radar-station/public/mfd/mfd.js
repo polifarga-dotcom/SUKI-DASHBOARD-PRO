@@ -1,14 +1,15 @@
-// Gemeinsame Kopfleiste der B&G-Zeus-Seiten (≈ Chrome 69, ES5): Navigation Anchor · Steer · Alarms & Watch,
+// Gemeinsame Kopfleiste der B&G-Zeus-Seiten (≈ Chrome 69, ES5): Navigation Anchor · Steer · Weather · Alarms & Watch,
 // Status-Platz der Seite (#mfd-status), Bordzeit und Tag/Nacht. Nacht folgt Node-RED (Auto) oder fest Tag/Nacht,
-// gespeichert im Browser (gilt für alle drei Seiten, gleicher Ursprung :8090).
+// gespeichert im Browser (gilt für alle Seiten, gleicher Ursprung :8090).
 (function () {
   'use strict';
   var I = {
     anchor: '<circle cx="12" cy="5" r="2.2"/><line x1="12" y1="7.5" x2="12" y2="21"/><line x1="7" y1="10" x2="17" y2="10"/><path d="M4 15a8 8 0 0 0 16 0"/>',
     steer: '<circle cx="12" cy="12" r="6"/><line x1="12" y1="1" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="23"/><line x1="1" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="23" y2="12"/>',
+    weather: '<path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 18z"/>',
     alarms: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'
   };
-  var PAGES = [['anchor', 'anchor.html', 'Anchor'], ['steer', 'steer.html', 'Steer'], ['alarms', './', 'Alarms & Watch']];
+  var PAGES = [['anchor', 'anchor.html', 'Anchor'], ['steer', 'steer.html', 'Steer'], ['weather', 'weather.html', 'Weather'], ['alarms', './', 'Alarms & Watch']];
   var MODES = ['auto', 'night', 'day'], LBL = { auto: 'Auto', night: 'Night', day: 'Day' };
   var nrNight = false, listeners = [];
   function mode() { try { return localStorage.getItem('mfd-mode') || 'auto'; } catch (e) { return 'auto'; } }

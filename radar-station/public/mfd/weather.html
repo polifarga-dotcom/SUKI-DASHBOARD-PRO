@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUKI Weather</title>
+<!-- Wetter für den B&G Zeus (≈ Chrome 69): nur ES5/XHR. Wetter wie im Mini Dash (Node-RED /esp-dash/api/state → weather),
+     Mond, Solunar und Nachtsicht am Schiffsort mit astro-calc.js (gleiche Rechnung wie die Radar-App).
+     Position aus SignalK REST (nur lesen) alle 10 min, letzte im Browser gemerkt. Ausgeliefert von nginx :8090/mfd/weather.html. -->
+<link rel="stylesheet" href="mfd.css">
+<style>
+  main { flex: 1; display: flex; padding: 6px; min-height: 0; overflow: hidden; }
+  .col { display: flex; flex-direction: column; margin: 6px; min-width: 0; min-height: 0; }
+  .col > * + * { margin-top: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .row3, .row4 { display: flex; }
+  .row3 > *, .row4 > * { flex: 1 1 0; min-width: 0; }
+  .row3 > * + *, .row4 > * + * { margin-left: 12px; }
+  .lbl { font-size: 15px; font-weight: 700; letter-spacing: 1px; color: var(--mut); }
+  .num { font-variant-numeric: tabular-nums; }
+  .ic svg { width: 100%; height: 100%; }
+  /* Heute */
+  .now { display: flex; align-items: center; }
+  .now .ic { width: 104px; height: 104px; flex: none; margin-right: 16px; }
+  .now .big { font-size: 58px; font-weight: 800; line-height: 1; }
+  .now .sub { font-size: 19px; margin-top: 6px; }
+  .now .facts { margin-left: auto; padding-left: 18px; border-left: 1px solid var(--line); font-size: 19px; }
+  .facts div { display: flex; align-items: center; white-space: nowrap; }
+  .facts div + div { margin-top: 5px; }
+  .facts svg { width: 22px; height: 22px; margin-right: 8px; flex: none; }
+  .facts small { color: var(--mut); margin-left: 8px; font-size: 16px; }
+  /* Tagesteile und Folgetage */
+  .part, .day { text-align: center; }
+  .part.cur { border-color: var(--acc); }
+  .part .ic, .day .ic { width: 58px; height: 58px; margin: 4px auto; }
+  .t2 { font-size: 24px; font-weight: 800; }
+  .t2 small { font-size: 18px; color: var(--mut); margin-left: 8px; font-weight: 600; }
+  .w2 { font-size: 17px; margin-top: 4px; white-space: nowrap; }
+  .w2 .g { color: var(--mut); }
+  .x2 { font-size: 15px; color: var(--mut); margin-top: 3px; }
+  .upd.old { color: var(--warn); }
+  /* Mond und Nachtsicht */
+  .moon { flex: 1; min-height: 0; overflow-y: auto; }
+  .moon > * + * { margin-top: 10px; }
+  .mtop { display: flex; align-items: center; }
+  .disc { width: 84px; height: 84px; flex: none; margin-right: 16px; }
+  .lit { fill: #ece6c4; } .shd { fill: #26324a; } .rim { fill: none; stroke: var(--mut); stroke-width: .8; }
+  .mph { font-size: 22px; font-weight: 700; }
+  .grid { display: table; width: 100%; font-size: 17px; }
+  .grid div { display: table-row; }
+  .grid span { display: table-cell; padding: 2px 0; }
+  .grid span:first-child { color: var(--mut); padding-right: 12px; }
+  .vis { padding: 8px 12px; border-radius: 10px; border-left: 5px solid var(--mut); background: var(--card2); font-size: 17px; }
+  .vis b { display: block; font-size: 22px; }
+  .vis.bright { border-left-color: var(--acc); } .vis.moderate { border-left-color: var(--ok); } .vis.dark { border-left-color: var(--warn); }
+  .strip { width: 100%; height: auto; display: block; }
+  .strip text { font-size: 13px; fill: var(--mut); text-anchor: middle; }
+  .sol { display: flex; flex-wrap: wrap; font-size: 17px; }
+  .sol div { width: 50%; padding: 2px 0; }
+  .sol b.maj { color: var(--warn); }
+  .d4 > div { background: var(--card2); border-radius: 10px; padding: 6px 2px; text-align: center; font-size: 15px; }
+  .d4 .disc { width: 34px; height: 34px; margin: 2px auto; display: block; }
+  .lv { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--mut); }
+  .lv.bright { border-color: var(--acc); color: var(--acc); } .lv.moderate { border-color: var(--ok); color: var(--ok); } .lv.dark { border-color: var(--warn); color: var(--warn); }
+  .note { font-size: 14px; color: var(--mut); }
+  /* Wetter-Symbole (wie Mini Dash) */
+  .wx-wind { fill: none; stroke: #9fb4c8; stroke-width: 2.2; stroke-linecap: round; }
+  .wx-sun { fill: #ffc400; } .wx-ray { stroke: #ffc400; stroke-width: 3.5; stroke-linecap: round; }
+  .wx-cl { fill: #c8cdd2; } .wx-cl2 { fill: #8a9096; }
+  .wx-rain { stroke: #2a9df4; stroke-width: 3.5; stroke-linecap: round; } .wx-drop { fill: #2a9df4; }
+  .wx-bolt { fill: #ffc400; } .wx-fog { stroke: #c8cdd2; stroke-width: 4; stroke-linecap: round; }
+  .wx-moon { fill: #e8e4c8; }
+  /* Nacht: nur Rot */
+  .night .wx-sun, .night .wx-bolt, .night .wx-moon, .night .wx-drop { fill: #c00000; }
+  .night .wx-ray, .night .wx-rain { stroke: #c00000; }
+  .night .wx-cl { fill: #700000; } .night .wx-cl2 { fill: #500000; } .night .wx-fog { stroke: #700000; } .night .wx-wind { stroke: #a00000; }
+  .night .lit { fill: #c02020; } .night .shd { fill: #200000; }
+</style>
+</head>
+<body>
+<main>
+  <div class="col" style="flex:3 1 0">
+    <section class="card now">
+      <div class="ic" id="w-ic"></div>
+      <div>
+        <div class="lbl" id="w-day">TODAY</div>
+        <div class="big num" id="w-t">--</div>
+        <div class="sub"><span class="num" id="w-mm"></span> · <span id="w-txt">No weather data</span></div>
+      </div>
+      <div class="facts" id="w-facts"></div>
+    </section>
+    <div class="row4" id="parts"></div>
+    <div class="row3" id="days"></div>
+    <div class="note">Forecast Open-Meteo via Node-RED (same as Mini Dash) · <span class="upd" id="w-upd"></span></div>
+  </div>
+  <div class="col" style="flex:2 1 0">
+    <section class="card moon">
+      <div class="lbl">MOON, SOLUNAR &amp; NIGHT VISIBILITY</div>
+      <div class="mtop">
+        <svg class="disc" id="m-disc" viewBox="-18 -18 36 36"></svg>
+        <div style="flex:1">
+          <div class="mph" id="m-ph">—</div>
+          <div class="grid" id="m-grid"></div>
+        </div>
+      </div>
+      <div id="m-vis"></div>
+      <svg class="strip" id="m-strip" viewBox="0 0 600 96"></svg>
+      <div class="lbl">NEXT SOLUNAR PERIODS</div>
+      <div class="sol" id="m-sol"></div>
+      <div class="row4 d4" id="m-days"></div>
+      <div class="note">Curve: moon height, shaded: night. Solunar major periods ±1 h around moon overhead / underfoot, minor ±30 min around moonrise / moonset. Night visibility: moonlight while the sun is below −6°.</div>
+    </section>
+  </div>
+</main>
+<script src="mfd.js"></script>
+<script src="astro-calc.js"></script>
+<script>
+(function () {
+  'use strict';
+  var A = window.AstroCalc;
+  function $(id) { return document.getElementById(id); }
+  function xhr(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.timeout = 8000;
+    x.onload = function () { var j = null; try { j = JSON.parse(x.responseText); } catch (e) {} cb(x.status >= 200 && x.status < 300, j); };
+    x.onerror = x.ontimeout = function () { cb(false, null); };
+    x.send();
+  }
+  MFD.init('weather');
+  $('mfd-status').innerHTML = '<span class="pill" id="conn">…</span>';
+
+  // ── Wetter-Symbole (inline SVG, 64×64, wie Mini Dash) ──
+  var CLOUD = '<circle class="wx-cl" cx="25" cy="36" r="11"/><circle class="wx-cl" cx="38" cy="30" r="14"/><rect class="wx-cl" x="14" y="36" width="40" height="13" rx="6.5"/>';
+  function sunSvg(cx, cy, r) {
+    var g = '<circle class="wx-sun" cx="' + cx + '" cy="' + cy + '" r="' + r + '"/>';
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
+      g += '<line class="wx-ray" x1="' + (cx + c * r * 1.45).toFixed(1) + '" y1="' + (cy + s * r * 1.45).toFixed(1) + '" x2="' + (cx + c * r * 1.95).toFixed(1) + '" y2="' + (cy + s * r * 1.95).toFixed(1) + '"/>';
+    }
+    return g;
+  }
+  var CRESCENT = '<path class="wx-moon" d="M36 12a20 20 0 1 0 18 28a16 16 0 1 1 -18 -28z"/>';
+  function wxIcon(ic, night) {
+    var g;
+    if (ic === 'sun') g = night ? CRESCENT : sunSvg(32, 32, 12);
+    else if (ic === 'partly') g = (night ? '<g transform="translate(-8 -10) scale(.8)">' + CRESCENT + '</g>' : sunSvg(22, 22, 8)) + '<g transform="translate(6 6) scale(.9)">' + CLOUD + '</g>';
+    else if (ic === 'cloud') g = '<g transform="translate(-6 -4) scale(.75)"><circle class="wx-cl2" cx="38" cy="30" r="14"/><circle class="wx-cl2" cx="25" cy="36" r="11"/></g><g transform="translate(4 4)">' + CLOUD + '</g>';
+    else if (ic === 'rain') g = '<g transform="translate(0 -8)">' + CLOUD + '</g><line class="wx-rain" x1="24" y1="48" x2="20" y2="58"/><line class="wx-rain" x1="34" y1="48" x2="30" y2="58"/><line class="wx-rain" x1="44" y1="48" x2="40" y2="58"/>';
+    else if (ic === 'storm') g = '<g transform="translate(0 -8)">' + CLOUD + '</g><polygon class="wx-bolt" points="34,42 24,54 32,54 28,63 42,49 34,49 38,42"/>';
+    else if (ic === 'snow') g = '<g transform="translate(0 -8)">' + CLOUD + '</g><circle class="wx-drop" cx="22" cy="52" r="3"/><circle class="wx-drop" cx="33" cy="57" r="3"/><circle class="wx-drop" cx="44" cy="52" r="3"/>';
+    else if (ic === 'fog') g = '<line class="wx-fog" x1="12" y1="24" x2="52" y2="24"/><line class="wx-fog" x1="8" y1="34" x2="48" y2="34"/><line class="wx-fog" x1="16" y1="44" x2="56" y2="44"/>';
+    else g = CLOUD;
+    return '<svg viewBox="0 0 64 64">' + g + '</svg>';
+  }
+  var WIND = '<svg viewBox="0 0 24 24"><path class="wx-wind" d="M3 8h11a3 3 0 1 0 -3 -3M3 12h16a3 3 0 1 1 -3 3M3 16h8"/></svg>';
+  var RAIN = '<svg viewBox="0 0 16 16"><path class="wx-drop" d="M8 1 C8 1 3 7 3 10 a5 5 0 0 0 10 0 C13 7 8 1 8 1z"/></svg>';
+  var SUN = '<svg viewBox="0 0 64 64">' + sunSvg(32, 32, 11) + '</svg>';
+  var DEW = '<svg viewBox="0 0 24 24"><path class="wx-wind" d="M12 3v11M9 6h3M9 9h3"/><circle class="wx-wind" cx="12" cy="17" r="4"/></svg>';
+  function deg(v) { return v == null ? '--' : v + '°'; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  var tz = null;
+  function renderWeather(w) {
+    if (!w || !w.ok) { $('w-txt').textContent = 'No weather data'; return; }
+    var t = w.today, c = w.cur;
+    $('w-ic').innerHTML = wxIcon(c.ic, c.night);
+    $('w-day').textContent = 'NOW · ' + t.dow.toUpperCase() + ' ' + t.date;
+    $('w-t').textContent = deg(c.t);
+    $('w-mm').textContent = '↑ ' + deg(t.max) + '  ↓ ' + deg(t.min);
+    $('w-txt').textContent = c.txt;
+    $('w-facts').innerHTML =
+      '<div>' + WIND + c.ws + ' kn ' + esc(c.wd) + '<small>gust ' + c.wg + ' · day max ' + t.ws + '/' + t.wg + '</small></div>' +
+      '<div>' + RAIN + t.pp + ' %<small>' + t.ps + ' mm today</small></div>' +
+      (w.dew ? '<div>' + DEW + 'Dew point ' + deg(w.dew.td) + '<small>' + esc(w.dew.lvl === 'wet' ? 'dew / damp likely' : w.dew.lvl === 'fog' ? 'fog risk' : 'dry') + '</small></div>' : '') +
+      '<div>' + SUN + '↑ ' + t.sr + '  ↓ ' + t.ss + '</div>';
+    $('w-upd').textContent = 'updated ' + w.upd + (w.old ? ' – old' : '');
+    $('w-upd').className = 'upd' + (w.old ? ' old' : '');
+    var h = '';
+    (w.parts || []).slice(0, 4).forEach(function (p, i) {
+      h += '<div class="card part' + (i === 0 ? ' cur' : '') + '"><div class="lbl">' + esc(p.lbl) + '</div><div class="x2">' + esc((p.dl ? p.dl + ' ' : '') + p.hrs) + '</div>' +
+        '<div class="ic">' + wxIcon(p.ic, p.night) + '</div><div class="t2 num">' + deg(p.max) + (p.min !== p.max ? '<small>' + deg(p.min) + '</small>' : '') + '</div>' +
+        '<div class="w2 num">' + p.ws + ' kn ' + esc(p.wd) + ' <span class="g">G' + p.wg + '</span></div>' +
+        '<div class="x2">' + p.pp + ' %' + (p.ps ? ' · ' + p.ps + ' mm' : '') + ' · ' + esc(p.txt) + '</div></div>';
+    });
+    $('parts').innerHTML = h;
+    h = '';
+    (w.days || []).slice(0, 3).forEach(function (d) {
+      h += '<div class="card day"><div class="lbl">' + esc(d.dow.toUpperCase() + ' ' + d.date) + '</div><div class="ic">' + wxIcon(d.ic, false) + '</div>' +
+        '<div class="t2 num">' + deg(d.max) + '<small>' + deg(d.min) + '</small></div>' +
+        '<div class="w2 num">' + d.ws + ' kn ' + esc(d.wd) + ' <span class="g">G' + d.wg + '</span></div>' +
+        '<div class="x2">' + d.pp + ' % rain' + (d.ps ? ' · ' + d.ps + ' mm' : '') + ' · ' + esc(d.txt) + '</div></div>';
+    });
+    $('days').innerHTML = h;
+  }
+  function pollState() {
+    xhr('/esp-dash/api/state?ais=0', function (ok, j) {
+      $('conn').className = 'pill ' + (ok && j ? 'ok' : 'bad');
+      $('conn').textContent = ok && j ? 'live' : 'offline';
+      if (!ok || !j) return;
+      MFD.state(j);
+      if (j.tz && j.tz !== tz) { tz = j.tz; renderMoon(); }
+      renderWeather(j.weather);
+    });
+  }
+
+  // ── Mond, Solunar, Nachtsicht ──
+  var pos = null;
+  try { pos = JSON.parse(localStorage.getItem('mfd-pos') || 'null'); } catch (e) {}
+  function loadPos() {
+    xhr('/signalk/v1/api/vessels/self/navigation/position', function (ok, j) {
+      var v = ok && j && j.value;
+      if (!v || !isFinite(v.latitude) || !isFinite(v.longitude)) return;
+      var p = { lat: Math.round(v.latitude * 10) / 10, lon: Math.round(v.longitude * 10) / 10 };
+      if (!pos || pos.lat !== p.lat || pos.lon !== p.lon) { pos = p; renderMoon(); }
+      try { localStorage.setItem('mfd-pos', JSON.stringify(p)); } catch (e) {}
+    });
+  }
+  function loc(o) { if (tz) o.timeZone = tz; return o; }
+  function hm(ms) {
+    if (ms == null) return '–';
+    try { return new Date(ms).toLocaleTimeString('en-GB', loc({ hour: '2-digit', minute: '2-digit' })); } catch (e) { return new Date(ms).toTimeString().slice(0, 5); }
+  }
+  function wd(ms) { try { return new Date(ms).toLocaleDateString('en-GB', loc({ weekday: 'short' })); } catch (e) { return ''; } }
+  function dayStr(ms) { try { return ms == null ? '–' : new Date(ms).toLocaleDateString('en-GB', loc({ weekday: 'short', day: 'numeric', month: 'short' })); } catch (e) { return '–'; } }
+  function whm(ms) { return ms == null ? '–' : (wd(ms) !== wd(Date.now()) ? wd(ms) + ' ' : '') + hm(ms); }
+  var R = 16;
+  function discPath(p) {
+    var sw = p.phase < 0.5 ? 1 : 0, rx = Math.abs(1 - 2 * p.frac) * R, term = p.frac > 0.5 ? sw : 1 - sw;
+    return 'M0 ' + -R + ' A' + R + ' ' + R + ' 0 0 ' + sw + ' 0 ' + R + ' A' + rx.toFixed(2) + ' ' + R + ' 0 0 ' + term + ' 0 ' + -R + ' Z';
+  }
+  function discSvg(p) { return '<circle class="shd" r="' + R + '"/><path class="lit" d="' + discPath(p) + '"/><circle class="rim" r="' + R + '"/>'; }
+  var LEVEL = { bright: 'Bright moonlight', moderate: 'Some moonlight', dim: 'Little moonlight', dark: 'Dark night' };
+  var SHORT = { bright: 'Bright', moderate: 'Some', dim: 'Little', dark: 'Dark' };
+  var VIS_TXT = { bright: 'Good night vision – horizon and nearby boats visible.', moderate: 'Fair night vision – shapes visible, unlit objects hard to see.', dim: 'Poor night vision – rely on lights, radar and AIS.', dark: 'Very dark – unlit objects nearly invisible, keep a sharp radar watch.' };
+  function renderMoon() {
+    var now = Date.now(), ph = A.moonPhase(now);
+    $('m-disc').innerHTML = discSvg(ph);
+    $('m-ph').textContent = A.phaseName(ph.phase) + ' · ' + Math.round(ph.frac * 100) + ' %';
+    var g = '<div><span>Full moon</span><span class="num">' + dayStr(A.nextPhase(now, 0.5)) + '</span></div>' +
+      '<div><span>New moon</span><span class="num">' + dayStr(A.nextPhase(now, 0)) + '</span></div>';
+    if (!pos) {
+      $('m-grid').innerHTML = g;
+      $('m-vis').innerHTML = '<div class="note">No position yet – rise and set times, solunar and night visibility need the boat position.</div>';
+      $('m-strip').innerHTML = ''; $('m-sol').innerHTML = ''; $('m-days').innerHTML = '';
+      return;
+    }
+    var t0 = now - 2 * 3600e3, SPAN = 24 * 3600e3, W = 600;
+    var ev = A.skyEvents(t0 - 12 * 3600e3, t0 + SPAN + 12 * 3600e3, pos.lat, pos.lon);
+    function nextOf(k) { for (var i = 0; i < ev.length; i++) if (ev[i].kind === k && ev[i].t > now) return ev[i].t; return null; }
+    g += '<div><span>Moonrise / set</span><span class="num">' + whm(nextOf('moonrise')) + ' / ' + whm(nextOf('moonset')) + '</span></div>' +
+      '<div><span>Moon overhead</span><span class="num">' + whm(nextOf('transit')) + '</span></div>' +
+      '<div><span>Sunrise / set</span><span class="num">' + whm(nextOf('sunrise')) + ' / ' + whm(nextOf('sunset')) + '</span></div>';
+    $('m-grid').innerHTML = g;
+    var n = A.nightLight(now, pos.lat, pos.lon);
+    $('m-vis').innerHTML = n
+      ? '<div class="vis ' + n.level + '"><b>' + LEVEL[n.level] + '</b>' + VIS_TXT[n.level] + '<br>' +
+        (n.moonFrom != null ? 'Moon up ' + hm(n.moonFrom) + '–' + hm(n.moonTo) + ' during darkness (' + n.moonHours.toFixed(1) + ' h)' : 'No moon during darkness') +
+        '<br><span style="color:var(--mut)">Dark ' + whm(n.from) + '–' + whm(n.to) + '</span></div>'
+      : '<div class="note">No darkness in the next 24 h.</div>';
+    // 24-h-Streifen: Nacht schattiert, Mondhöhe als Kurve, Solunar-Balken, Jetzt-Strich
+    function x(t) { return Math.max(0, Math.min(W, (t - t0) / SPAN * W)); }
+    function yM(h) { return 40 - (h / 90) * 36; }
+    var s = '', path = '', prev = null, STEPm = 15 * 60e3;
+    for (var t = t0; t <= t0 + SPAN; t += STEPm) {
+      var sa = A.sunAlt(t, pos.lat, pos.lon), ma = A.moonAlt(t, pos.lat, pos.lon);
+      if (prev != null && sa < -0.833) s += '<rect x="' + x(prev).toFixed(1) + '" y="0" width="' + (x(t) - x(prev) + 0.6).toFixed(1) + '" height="58" fill="var(--line)" opacity="' + (sa < -6 ? 0.9 : 0.45) + '"/>';
+      path += (prev == null ? 'M' : 'L') + x(t).toFixed(1) + ' ' + yM(Math.max(-15, ma)).toFixed(1);
+      prev = t;
+    }
+    s += '<line x1="0" x2="' + W + '" y1="' + yM(0) + '" y2="' + yM(0) + '" stroke="var(--mut)" stroke-width="1" stroke-dasharray="3 3"/>';
+    s += '<path d="' + path + '" fill="none" stroke="var(--acc)" stroke-width="3"/>';
+    var sol = A.solunar(ev);
+    sol.forEach(function (p) {
+      if (p.to < t0 || p.from > t0 + SPAN) return;
+      s += '<rect x="' + x(p.from).toFixed(1) + '" y="' + (p.major ? 62 : 66) + '" width="' + (x(p.to) - x(p.from)).toFixed(1) + '" height="' + (p.major ? 10 : 6) + '" rx="2" fill="var(--warn)" opacity="' + (p.major ? 1 : 0.6) + '"/>';
+    });
+    for (var k = 0; k <= 24; k += 6) s += '<text x="' + Math.min(W - 20, Math.max(20, x(t0 + k * 3600e3))) + '" y="92">' + hm(t0 + k * 3600e3) + '</text>';
+    s += '<line x1="' + x(now) + '" x2="' + x(now) + '" y1="0" y2="76" stroke="var(--tx)" stroke-width="2"/>';
+    $('m-strip').innerHTML = s;
+    var h = '';
+    sol.filter(function (p) { return p.to > now; }).slice(0, 4).forEach(function (p) {
+      h += '<div><b class="' + (p.major ? 'maj' : '') + '">' + (p.major ? 'Major' : 'Minor') + '</b> <span class="num">' + whm(p.from) + '–' + hm(p.to) + '</span>' + (p.from <= now ? ' · now' : '') + '</div>';
+    });
+    $('m-sol').innerHTML = h;
+    // nächste 4 Nächte: Phase, Mondlicht, Mondauf-/-untergang (je ab Mittag + k Tage)
+    var noon = now - (now % 864e5) + 12 * 3600e3;
+    h = '';
+    for (var d = 1; d <= 4; d++) {
+      var nn = noon + d * 864e5, p = A.moonPhase(nn + 12 * 3600e3), e = A.skyEvents(nn - 12 * 3600e3, nn + 12 * 3600e3, pos.lat, pos.lon), nl = A.nightLight(nn, pos.lat, pos.lon);
+      var rise = null, set = null;
+      e.forEach(function (q) { if (q.kind === 'moonrise' && rise == null) rise = q.t; if (q.kind === 'moonset' && set == null) set = q.t; });
+      h += '<div><b>' + wd(nn) + '</b><svg class="disc" viewBox="-18 -18 36 36">' + discSvg(p) + '</svg><span class="num">' + Math.round(p.frac * 100) + ' %</span><br>' +
+        (nl ? '<span class="lv ' + nl.level + '">' + SHORT[nl.level] + '</span><br>' : '') + '<span class="num">↑' + hm(rise) + ' ↓' + hm(set) + '</span></div>';
+    }
+    $('m-days').innerHTML = h;
+  }
+
+  pollState(); loadPos(); renderMoon();
+  setInterval(pollState, 60000);
+  setInterval(loadPos, 600000);
+  setInterval(renderMoon, 60000);
+})();
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { moonPhase, phaseName, nextPhase, skyEvents, solunar, nightLight, sunAlt } from './astro';
 
 const at = (s: string) => Date.parse(s);
@@ -33,5 +34,22 @@ describe('astro', () => {
 		expect(nightLight(at('2024-04-08T12:00Z'), 37.9, 23.7)!.level).toBe('dark');
 		expect(nightLight(at('2024-06-21T12:00Z'), 78.2, 15.6)).toBe(null); // Spitzbergen, Mitternachtssonne
 		expect(sunAlt(at('2024-06-21T12:00Z'), 0, 0)).toBeGreaterThan(60);
+	});
+});
+
+// B&G-Zeus-Wetterseite (public/mfd/astro-calc.js, ES5) muss genauso rechnen wie die App
+describe('astro-calc.js (Zeus)', () => {
+	const mod = { exports: {} as any };
+	new Function('module', readFileSync(new URL('../../public/mfd/astro-calc.js', import.meta.url), 'utf8'))(mod);
+	const Z = mod.exports;
+	it('gleiche Phasen, Ereignisse, Solunar und Nachtsicht', () => {
+		for (const [t, lat, lon] of [[at('2026-12-11T11:00Z'), 36.8, 14.5], [at('2024-04-23T20:00Z'), 54.3, 10.1], [at('2025-06-21T12:00Z'), -33.9, 151.2]]) {
+			expect(Z.moonPhase(t)).toEqual(moonPhase(t));
+			expect(Z.nextPhase(t, 0.5)).toBe(nextPhase(t, 0.5));
+			const ev = skyEvents(t, t + 864e5, lat, lon);
+			expect(Z.skyEvents(t, t + 864e5, lat, lon)).toEqual(ev);
+			expect(Z.solunar(ev)).toEqual(solunar(ev));
+			expect(Z.nightLight(t, lat, lon)).toEqual(nightLight(t, lat, lon));
+		}
 	});
 });

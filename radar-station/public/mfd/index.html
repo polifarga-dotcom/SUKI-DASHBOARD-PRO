@@ -20,6 +20,18 @@
   .ahead > * + * { margin-left: 14px; }
   /* Wachkalender: je Tag eine Zeile 00–24 h, Schichten als Zellen nebeneinander (Breite = Dauer) */
   .cal { flex: 1; min-height: 0; }
+  /* Seewetter-Warnungen: ganze METAREA, nächste oben; Liste scrollt, wenn sie nicht passt */
+  .sea { flex: 1; min-height: 0; }
+  #seaList { flex: 1; min-height: 0; overflow-y: auto; }
+  .sw { display: flex; align-items: baseline; padding: 8px 4px; border-top: 1px solid var(--line); }
+  .sw:first-child { border-top: 0; }
+  .sw .a { font-size: 20px; font-weight: 700; min-width: 210px; }
+  .sw .d { font-size: 17px; color: var(--mut); min-width: 90px; text-align: right; padding-right: 14px; font-variant-numeric: tabular-nums; }
+  .sw .b { font-size: 20px; font-weight: 800; min-width: 74px; font-variant-numeric: tabular-nums; }
+  .sw .t { flex: 1; min-width: 0; font-size: 16px; color: var(--mut); }
+  .sea .ok { color: var(--ok); font-size: 20px; }
+  .sw.near .a, .sw.near .b { color: var(--warn); }
+  #seaSum.near { color: var(--warn); }
   #tl { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .ax { display: flex; height: 20px; flex: none; }
   .ax .b { position: relative; flex: 1; }
@@ -87,6 +99,11 @@
     </div>
     <ul id="list"></ul>
     <div class="mut">Acknowledges on all devices: piezo, Mini Dash, Cabin Watch and Radar app.</div>
+  </section>
+  <section class="card sea">
+    <div class="ahead"><h2 id="seaHd">SEA WARNINGS</h2><div class="mut" id="seaSum"></div></div>
+    <div id="seaList"><div class="mut">loading…</div></div>
+    <div class="mut">Official WMO/GMDSS high-seas bulletins, nearest first · areas located roughly, the bulletin is binding</div>
   </section>
   <section class="card cal" id="planCard" style="display:none">
     <div class="ahead"><h2>WATCH · 3 DAYS</h2><div id="wSum"></div></div>
@@ -247,6 +264,35 @@
   $('mfd-status').innerHTML = '<span id="conn" class="pill">…</span>';
 
   pollState(); pollShared(); pollRun();
+
+  // ── Seewetter-Warnungen (Pi lädt alle 30 min für die METAREA am Schiffsort), aufsteigend nach Entfernung ──
+  function pollSea() {
+    xhr('GET', '/tiles/api/seawarn', null, function (ok, j) {
+      if (!ok || !j) { $('seaList').innerHTML = '<div class="mut">Not available</div>'; return; }
+      var areas = [], raw = [];
+      (j.parts || []).forEach(function (p) {
+        if (!p.areas.length) { if (p.text && p.text.trim().length > 20) raw.push(p); return; }
+        p.areas.forEach(function (a) { areas.push(a); });
+      });
+      areas.sort(function (a, b) { return a.near === b.near ? (a.nm == null ? 1e9 : a.nm) - (b.nm == null ? 1e9 : b.nm) : a.near ? -1 : 1; });
+      var near = areas.filter(function (a) { return a.near; }).length;
+      $('seaHd').textContent = 'SEA WARNINGS' + (j.metarea ? ' · METAREA ' + j.metarea : '');
+      $('seaSum').textContent = !j.metarea ? '' : areas.length ? (near ? near + ' near you' : 'none near you') + ' · ' + areas.length + ' in area' : '';
+      $('seaSum').className = 'mut' + (near ? ' near' : '');
+      var h = '';
+      if (!j.metarea) h = '<div class="mut">No warning area known for this position.</div>';
+      else if (!areas.length && !raw.length) h = '<div class="ok">No gale warning in force.</div>';
+      areas.forEach(function (a) {
+        var txt = String(a.text || '').replace(/^[\s.]+/, '').replace(/[\s=]+$/, '').replace(/\s+/g, ' ');
+        h += '<div class="sw' + (a.near ? ' near' : '') + '"><span class="a">' + esc(a.area) + '</span><span class="d">' + (a.nm == null ? '' : a.nm === 0 ? 'here' : a.nm + ' NM') +
+          '</span><span class="b">Bft ' + a.bft + '</span><span class="t">' + esc(txt) + '</span></div>';
+      });
+      raw.forEach(function (p) { h += '<div class="sw"><span class="t">' + esc(p.head + ': ' + p.text.replace(/\s+/g, ' ')) + '</span></div>'; });
+      $('seaList').innerHTML = h;
+    });
+  }
+  pollSea();
+  setInterval(pollSea, 600000);
   setInterval(pollState, 1500);
   setInterval(pollShared, 5000);
   setInterval(renderWatch, 1000);
