@@ -2,7 +2,7 @@
 export interface TankDay { u: number; a: number }
 export interface BatDay { cin: number; cout: number; ain: number; aout: number; pv: number; smin: number | null; smax: number | null }
 export interface SolarDay { y: number; peak: number; m: Record<string, number> }
-export interface UsageDay { t?: Record<string, TankDay>; b?: BatDay; s?: SolarDay }
+export interface UsageDay { t?: Record<string, TankDay>; b?: BatDay; bx?: Record<string, BatDay>; s?: SolarDay }
 export interface UsageEvent { k: string; t0: number; t1: number; l: number; open?: boolean }
 export interface Usage { tz: string; days: Record<string, UsageDay>; years: Record<string, Record<string, Record<string, number>>>; trip: Record<string, Record<string, number>>; ev: UsageEvent[] }
 
@@ -55,13 +55,14 @@ export function sumTank(u: Usage, k: string, keys: string[]) {
 	}
 	return { used, added, n };
 }
-export function sumBat(u: Usage, keys: string[]) {
+/** name = weitere Batterie (z. B. Motor, Tageswerte unter bx), sonst Hauptbatterie */
+export function sumBat(u: Usage, keys: string[], name?: string) {
 	const s = { cin: 0, cout: 0, ain: 0, aout: 0, pv: 0, smin: null as number | null, n: 0 };
 	for (const d of keys) {
-		const b = u.days[d]?.b;
+		const b = name ? u.days[d]?.bx?.[name] : u.days[d]?.b;
 		if (!b) continue;
 		s.n++;
-		s.cin += b.cin, s.cout += b.cout, s.ain += b.ain, s.aout += b.aout, s.pv += b.pv;
+		s.cin += b.cin, s.cout += b.cout, s.ain += b.ain, s.aout += b.aout, s.pv += b.pv ?? 0;
 		if (b.smin != null) s.smin = s.smin == null ? b.smin : Math.min(s.smin, b.smin);
 	}
 	return s;

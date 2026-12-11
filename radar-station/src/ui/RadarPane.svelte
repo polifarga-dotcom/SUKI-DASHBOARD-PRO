@@ -1029,6 +1029,7 @@
 			<button onclick={() => { acquireAt(m.x, m.y); tools.menu = null; }} disabled={!R}><Icon name="target" /> {tr('Acquire target')}</button>
 			<button onclick={() => { setEbl(m.x, m.y); tools.menu = null; }}><Icon name="ruler" /> {tr('EBL/VRM {n} here', { n: tools.activeEbl + 1 })}</button>
 			<button onclick={() => { if (own.pos) addMarker(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }}><Icon name="flag" /> {tr('Place marker')}</button>
+			<button onclick={() => { if (own.pos) navGoto(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }} disabled={!own.pos}><Icon name="compass" /> {tr('Go to this point')}</button>
 			<button onclick={() => { if (own.pos) anchPop = { sx: m.sx, sy: m.sy, create: newOwn(fromLocal(own.pos, m.x, m.y)), key: Date.now() }; tools.menu = null; }} disabled={!own.pos}><Icon name="anchor" /> {tr('Save anchorage here')}</button>
 			<button onclick={() => { if (own.pos) markSquall(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }} disabled={!own.pos} title={tr('Mark the centre of a rain cell; mark it again after a few minutes to get its track.')}><Icon name="cloud" /> {tr('Mark squall')}</button>
 			{#if sq}<button onclick={() => { removeSquall(sq.id); tools.menu = null; }}><Icon name="trash" /> {tr('Remove squall')}</button>{/if}

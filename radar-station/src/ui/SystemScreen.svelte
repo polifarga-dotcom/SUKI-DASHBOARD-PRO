@@ -92,11 +92,11 @@
 		<section class="card">
 			<h3>{t('Batteries')}{@render statBtn('battery', 'battery', e?.bat.n || t('Battery'))}</h3>
 			{#if e}
-				{#each [{ n: e.bat.n || t('Battery'), soc: e.bat.soc, v: e.bat.v, a: e.bat.a }, ...e.bats] as b}
-					<div class="row"><span>{b.n}</span><span class="num muted">{f(b.v, 2)} V · {f(b.a, 1)} A</span></div>
+				{#each [{ n: e.bat.n || t('Battery'), soc: e.bat.soc, v: e.bat.v, a: e.bat.a }, ...e.bats] as b, i}
+					<div class="row"><span>{b.n}</span><span class="num muted">{f(b.v, 2)} V · {f(b.a, 1)} A{#if i > 0}{@render statBtn('bat:' + b.n, 'battery', b.n)}{/if}</span></div>
 					<div class="bar"><i class={socCls(b.soc)} style="width:{Math.max(0, Math.min(100, b.soc ?? 0))}%"></i><span class="num">{f(b.soc)} %</span></div>
 				{/each}
-				{#if e.bat.hist?.length}<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><path d={spark(e.bat.hist)} /></svg><span class="muted small">{t('Main battery current, last 10 min')}</span>{/if}
+				{#if e.bat.hist?.length}<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><path d={spark(e.bat.hist)} /></svg><span class="muted small cap">{t('Main battery current, last 10 min')}</span>{/if}
 			{:else}<p class="muted">—</p>{/if}
 		</section>
 
@@ -104,8 +104,8 @@
 			<h3>{t('Solar')}{@render statBtn('solar', 'solar', t('Solar'))}</h3>
 			{#if e}
 				<div class="row big"><b class="num">{f(e.pv.w)} W</b><span class="num muted">{t('today')} {f(e.pv.today, 2)} kWh · {t('yesterday')} {f(e.pv.yest, 2)} kWh</span></div>
-				{#if e.pv.hist?.length}<svg class="spark sun" viewBox="0 0 100 30" preserveAspectRatio="none"><path d={spark(e.pv.hist)} /></svg><span class="muted small">{t('Solar power, last 10 min')}</span>{/if}
-				{#each e.pv.mppts as m}<div class="row"><span>{m.n}</span><span class="num">{f(m.w)} W <span class="muted">· {f(m.kwh, 2)} kWh</span></span></div>{/each}
+				{#if e.pv.hist?.length}<svg class="spark sun" viewBox="0 0 100 30" preserveAspectRatio="none"><path d={spark(e.pv.hist)} /></svg><span class="muted small cap">{t('Solar power, last 10 min')}</span>{/if}
+				<div class="mppt">{#each e.pv.mppts as m}<div class="row"><span title={m.n}>{m.n}</span><span class="num">{f(m.w)} W <span class="muted">· {f(m.kwh, 2)} kWh</span></span></div>{/each}</div>
 			{:else}<p class="muted">—</p>{/if}
 		</section>
 
@@ -210,9 +210,9 @@
 	.sys { position: absolute; inset: 0; z-index: 40; background: var(--panel); display: flex; flex-direction: column; }
 	.shead { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 	.shead b { display: flex; align-items: center; gap: 8px; font-size: 16px; }
-	.grid { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-content: start; }
+	.grid { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; align-content: start; }
 	.wide { grid-column: 1 / -1; margin: 0; }
-	.card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+	.card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
 	h3 { margin: 0 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #8aa); }
 	.flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 	.box { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; opacity: 0.6; }
@@ -224,9 +224,9 @@
 	.row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
 	.row.big { flex-wrap: wrap; }
 	.row.big b { font-size: 22px; white-space: nowrap; }
-	.row.sw { align-items: center; min-height: 44px; }
+	.row.sw { align-items: center; min-height: 32px; }
 	.row.sw > span:first-child { flex: 1; }
-	.bar { position: relative; display: flex; align-items: center; height: 18px; border-radius: 5px; background: var(--btn); overflow: hidden; border: 1px solid transparent; }
+	.bar { position: relative; display: flex; align-items: center; height: 16px; border-radius: 5px; background: var(--btn); overflow: hidden; border: 1px solid transparent; }
 	.bar.warn { border-color: var(--warn); } .bar.alarm { border-color: var(--alarm); }
 	.bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
 	.bar i.ok { background: var(--ok); } .bar i.warn { background: var(--warn); } .bar i.alarm { background: var(--alarm); }
@@ -235,10 +235,10 @@
 	.spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 	.spark.sun path { stroke: #ffc400; }
 	.row .stat { margin-left: 8px; }
-	.stat { min-height: 26px; min-width: 30px; padding: 2px 6px; margin-left: auto; }
+	.stat { min-height: 22px; min-width: 30px; padding: 2px 6px; margin-left: auto; }
 	h3 { display: flex; align-items: center; }
 	.lbl { width: 100%; }
-	.tog { min-width: 84px; min-height: 40px; gap: 6px; }
+	.tog { min-width: 84px; min-height: 30px; padding-block: 2px; gap: 6px; }
 	.tog.on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); border-color: var(--ok); }
 	.mini { align-self: flex-start; min-height: 30px; padding: 2px 10px; }
 	.small { font-size: 12px; }
@@ -258,7 +258,11 @@
 	.tacho .hub { fill: var(--panel-2); stroke: var(--alarm); stroke-width: 2.5; }
 	.tacho .rpm { fill: var(--text, #fff); font-size: 26px; font-weight: 700; text-anchor: middle; }
 	.tacho .unit { fill: var(--muted, #8aa); font-size: 10px; text-anchor: middle; letter-spacing: 0.06em; }
-	.etiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
+	.mppt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
+	.mppt .row { font-size: 13px; }
+	.mppt .row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.mppt .row > span:last-child { white-space: nowrap; }
+	.etiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; min-width: 0; }
 	.et { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 	.et.warn { border-color: var(--warn); } .et.alarm { border-color: var(--alarm); }
 	.et b { font-size: 20px; }
@@ -266,7 +270,7 @@
 	.thr { margin-left: auto; font-size: 11px; }
 	.sub.over { color: var(--alarm); }
 	.bar.thin { height: 6px; }
-	.range { grid-column: 1 / -1; }
+	.range { grid-column: span 2; }
 	.svrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 	.svrow button { min-height: 36px; flex: 1; gap: 4px; min-width: 0; padding: 4px 6px; }
 	.svrow.act { flex-wrap: wrap; }
@@ -274,6 +278,25 @@
 	.svrow b { flex: 1; text-align: center; font-size: 18px; }
 	.svrow .pri { border-color: var(--accent); color: var(--accent); }
 	.rv { display: flex; gap: 24px; }
+	/* niedrige Bildschirme (iPad Pro 11″, iPad mini im Vollbild): kompakter, damit die Übersicht ohne Scrollen passt */
+	@media (max-height: 860px) {
+		.shead { padding: 4px 12px; }
+		.card { gap: 4px; }
+		.box { padding: 5px 8px; }
+		.box b, .et b { font-size: 17px; }
+		.spark { height: 28px; }
+		.row.sw { min-height: 28px; }
+		.tog { min-height: 26px; }
+		.eng { grid-template-columns: minmax(150px, 190px) 1fr; }
+		.et { padding: 5px 8px; gap: 2px; }
+	}
+	/* iPad mini im Vollbild (768 px hoch) */
+	@media (max-height: 800px) {
+		.grid { padding: 6px; gap: 6px; }
+		.box { padding: 3px 8px; }
+		.bar { height: 13px; }
+		.cap { display: none; }
+	}
 	@container screens (max-width: 820px) {
 		.eng { grid-template-columns: 1fr; }
 		.tacho { max-width: 240px; justify-self: center; }
@@ -282,5 +305,7 @@
 		.span2 { grid-column: auto; }
 		.flow { grid-template-columns: repeat(2, 1fr); }
 		.grid { grid-template-columns: 1fr; padding: 8px; }
+		.etiles { grid-template-columns: 1fr 1fr; }
+		.range { grid-column: 1 / -1; }
 	}
 </style>

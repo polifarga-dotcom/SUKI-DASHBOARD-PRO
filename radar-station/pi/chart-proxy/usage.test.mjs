@@ -41,6 +41,23 @@ describe('usage', () => {
 		expect(usageDeleteYear(st, '2026', 'WATER')).toBe(true);
 		expect(st.years['2026']).toBeUndefined();
 	});
+	it('Motorbatterie: Laden/Entladen aus U × I, Tag, Jahr, Trip', () => {
+		const st = emptyUsage();
+		const s = (a, soc) => ({ energy: { ok: true, bat: {}, pv: {}, bats: [{ n: 'Batt. Engine', v: 12, a, soc }] } });
+		usageStep(st, s(0, 100), T0);
+		for (let i = 1; i <= 360; i++) usageStep(st, s(-10, 95), T0 + i * 10e3); // 1 h mit 10 A entladen
+		for (let i = 361; i <= 540; i++) usageStep(st, s(20, 100), T0 + i * 10e3); // 0,5 h mit 20 A laden
+		const d = st.days[dayKey(T0)].bx['Batt. Engine'];
+		expect(d.aout).toBeCloseTo(10);
+		expect(d.cout).toBeCloseTo(120);
+		expect(d.ain).toBeCloseTo(10);
+		expect([d.smin, d.smax]).toEqual([95, 100]);
+		expect(st.years['2026']['bat:Batt. Engine'].aout).toBeCloseTo(10);
+		expect(st.trip['bat:Batt. Engine'].cin).toBeCloseTo(120);
+		expect(usageReset(st, 'bat:Batt. Engine', T0)).toBe(true);
+		expect(st.trip['bat:Batt. Engine']).toEqual({ since: T0, cin: 0, cout: 0, ain: 0, aout: 0 });
+		expect(usageReset(st, 'bat:Unbekannt')).toBe(false);
+	});
 	it('Solar: Tagesertrag vom Cerbo, je MPPT, Jahr und Trip', () => {
 		const st = emptyUsage();
 		const pv = (today, w, a, b) => ({ energy: { ok: true, bat: {}, pv: { today, w, mppts: [{ n: '#1', kwh: a }, { n: '#2', kwh: b }] } } });

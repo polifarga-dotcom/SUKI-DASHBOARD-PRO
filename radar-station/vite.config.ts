@@ -19,7 +19,8 @@ export default defineConfig({
 			'/signalk': { target: PI, ws: true, changeOrigin: true },
 			'/mayara': { target: PI, ws: true, changeOrigin: true },
 			'/mayara-emu': { target: PI, ws: true, changeOrigin: true },
-			'/tiles': { target: PI, changeOrigin: true }
+			'/tiles': { target: PI, changeOrigin: true },
+			'/esp-dash': { target: PI, changeOrigin: true }
 		}
 	},
 	build: { target: 'es2022', chunkSizeWarningLimit: 1200 },

@@ -22,6 +22,8 @@
 		const s = sumTank(u!, k, keys);
 		return { one: s.used, two: s.added, n: s.n };
 	};
+	// weitere Batterie (Motor …): k = 'bat:<Name>', ohne Solarspalte
+	const bn = $derived(k.startsWith('bat:') ? k.slice(4) : undefined);
 	const l1 = (v: number) => (v < 0.05 ? '0' : v < 10 ? v.toFixed(1) : Math.round(v).toString());
 	const kwh = (wh: number) => (wh / 1000).toFixed(2);
 	const trip = $derived(u?.trip[k] ?? null);
@@ -29,7 +31,7 @@
 	const bars = $derived(
 		u
 			? last30.map((d) =>
-					kind === 'battery' ? { d, one: (u.days[d]?.b?.cout ?? 0) / 1000, two: (u.days[d]?.b?.cin ?? 0) / 1000 } : kind === 'solar' ? { d, one: 0, two: u.days[d]?.s?.y ?? 0 } : { d, ...tank([d]) }
+					kind === 'battery' ? { d, one: ((bn ? u.days[d]?.bx?.[bn] : u.days[d]?.b)?.cout ?? 0) / 1000, two: ((bn ? u.days[d]?.bx?.[bn] : u.days[d]?.b)?.cin ?? 0) / 1000 } : kind === 'solar' ? { d, one: 0, two: u.days[d]?.s?.y ?? 0 } : { d, ...tank([d]) }
 				)
 			: []
 	);
@@ -62,7 +64,7 @@
 		{#if !u}<p class="muted">{usage.err ? t(usage.err) : '…'}</p>
 		{:else}
 			{#snippet batCells(o: Record<string, number | null>)}
-				<td class="num">{kwh(o.cout ?? 0)} kWh<small>{Math.round(o.aout ?? 0)} Ah</small></td><td class="num">{kwh(o.cin ?? 0)} kWh<small>{Math.round(o.ain ?? 0)} Ah</small></td><td class="num">{kwh(o.pv ?? 0)} kWh</td><td class="num">{o.smin != null ? `${o.smin} %` : ''}</td>
+				<td class="num">{kwh(o.cout ?? 0)} kWh<small>{Math.round(o.aout ?? 0)} Ah</small></td><td class="num">{kwh(o.cin ?? 0)} kWh<small>{Math.round(o.ain ?? 0)} Ah</small></td>{#if !bn}<td class="num">{kwh(o.pv ?? 0)} kWh</td>{/if}<td class="num">{o.smin != null ? `${o.smin} %` : ''}</td>
 			{/snippet}
 			{#snippet solCells(kwh: number, peak: number | null, avg: string)}
 				<td class="num">{kwh.toFixed(2)} kWh</td><td class="num">{peak ? `${peak} W` : ''}</td><td class="num">{avg}</td>
@@ -71,12 +73,12 @@
 				<td class="num">{l1(one)} l</td><td class="num">{l1(two)} l</td><td class="num">{avg}</td>
 			{/snippet}
 			{#snippet row(label: string, days: string[])}
-				{#if kind === 'battery'}{@render batCells(sumBat(u!, days))}
+				{#if kind === 'battery'}{@render batCells(sumBat(u!, days, bn))}
 				{:else if kind === 'solar'}{@const s = sumSolar(u!, days)}{@render solCells(s.kwh, s.peak, days.length > 1 && s.n ? `${(s.kwh / s.n).toFixed(2)} kWh` : '')}
 				{:else}{@const s = tank(days)}{@render tankCells(s.one, s.two, days.length > 1 && s.n ? `${l1(s.one / s.n)} l` : '')}{/if}
 			{/snippet}
 			<table>
-				<thead><tr><th></th>{#if kind === 'battery'}<th>{t('Discharged')}</th><th>{t('Charged')}</th><th>{t('Solar')}</th><th>{t('Min SOC')}</th>{:else if kind === 'solar'}<th>{t('Yield')}</th><th>{t('Peak')}</th><th>{t('Ø per day')}</th>{:else}<th>{t(L[0])}</th><th>{t(L[1])}</th><th>{t('Ø per day')}</th>{/if}</tr></thead>
+				<thead><tr><th></th>{#if kind === 'battery'}<th>{t('Discharged')}</th><th>{t('Charged')}</th>{#if !bn}<th>{t('Solar')}</th>{/if}<th>{t('Min SOC')}</th>{:else if kind === 'solar'}<th>{t('Yield')}</th><th>{t('Peak')}</th><th>{t('Ø per day')}</th>{:else}<th>{t(L[0])}</th><th>{t(L[1])}</th><th>{t('Ø per day')}</th>{/if}</tr></thead>
 				<tbody>
 					{#each PERIODS as p}<tr><td>{t(p)}</td>{@render row(p, periodDays(p, today))}</tr>{/each}
 					<tr class="cust">

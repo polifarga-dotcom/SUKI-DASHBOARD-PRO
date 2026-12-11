@@ -1,4 +1,4 @@
-// Verbrauchsstatistik aus dem Node-RED-Zustand (alle 10 s): Tanks in Litern, Hauptbatterie in Wh/Ah, Solarertrag in kWh, je Kalendertag (Bordzeit).
+// Verbrauchsstatistik aus dem Node-RED-Zustand (alle 10 s): Tanks in Litern, Haupt- und weitere Batterien (z. B. Motor) in Wh/Ah, Solarertrag in kWh, je Kalendertag (Bordzeit).
 // Tanks: geglätteter Füllstand (Mittel der mittleren Hälfte, 5 min) mit Totband; fallend = Verbrauch, steigend = Tanken / Wassermacher.
 // Zusammenhängendes Steigen wird als Ereignis gemerkt (Menge, Dauer → l/h). Fäkalientanks werden nicht erfasst.
 
@@ -71,6 +71,18 @@ export function usageStep(st, s, now = Date.now()) {
 		}
 		const soc = e.bat?.soc;
 		if (Number.isFinite(soc)) (b.smin = b.smin == null ? soc : Math.min(b.smin, soc)), (b.smax = b.smax == null ? soc : Math.max(b.smax, soc));
+		// weitere Batterien (Motorbatterie …): Schlüssel 'bat:<Name>', Tageswerte unter d.bx[Name], Leistung = U × I
+		for (const x of Array.isArray(e.bats) ? e.bats : []) {
+			if (!x?.n) continue;
+			const k = 'bat:' + x.n, z = () => ({ cin: 0, cout: 0, ain: 0, aout: 0 });
+			const bd = ((d.bx ??= {})[x.n] ??= { ...z(), smin: null, smax: null });
+			const xw = Number.isFinite(x.v) && Number.isFinite(x.a) ? x.v * x.a : null;
+			for (const o of [bd, (st.trip[k] ??= { since: now, ...z() }), (y[k] ??= z())]) {
+				if (xw != null) xw > 0 ? (o.cin += xw * h) : (o.cout -= xw * h);
+				if (Number.isFinite(x.a)) x.a > 0 ? (o.ain += x.a * h) : (o.aout -= x.a * h);
+			}
+			if (Number.isFinite(x.soc)) (bd.smin = bd.smin == null ? x.soc : Math.min(bd.smin, x.soc)), (bd.smax = bd.smax == null ? x.soc : Math.max(bd.smax, x.soc));
+		}
 	}
 	// ── Solar: Zuwachs der Cerbo-Tageszähler (gesamt und je MPPT, kWh) auf den Bord-Tag buchen; Spitzenleistung ──
 	// Zuwachs statt Tageswert: der Cerbo setzt zu seiner eigenen Mitternacht zurück (kann von der Bordzeit abweichen)
@@ -107,10 +119,11 @@ function closeEvent(st, k, x, cap) {
 	if (ep.l >= Math.max(USAGE.minEventL, ((cap ?? 0) * USAGE.minEventPct) / 100)) st.ev = [...st.ev, { k, ...ep }].slice(-USAGE.keepEvents);
 }
 
-/** Tageszähler zurücksetzen (Trip) für einen Tank-Namen oder 'battery' */
+/** Tageszähler zurücksetzen (Trip) für einen Tank-Namen, 'battery', 'solar' oder 'bat:<Name>' */
 export function usageReset(st, key, now = Date.now()) {
 	if (key === 'battery') st.trip.battery = { since: now, cin: 0, cout: 0, ain: 0, aout: 0, pv: 0 };
 	else if (key === 'solar') st.trip.solar = { since: now, y: 0 };
+	else if (typeof key === 'string' && key.startsWith('bat:') && st.trip[key]) st.trip[key] = { since: now, cin: 0, cout: 0, ain: 0, aout: 0 };
 	else if (typeof key === 'string' && st.tk[key]) st.trip[key] = { since: now, u: 0, a: 0 };
 	else return false;
 	return true;

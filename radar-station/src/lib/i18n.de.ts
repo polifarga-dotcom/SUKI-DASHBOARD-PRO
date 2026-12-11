@@ -1966,4 +1966,5 @@ export const DE: Record<string, string> = {
 	'One hour less': 'Eine Stunde weniger',
 	'One hour more': 'Eine Stunde mehr',
 	'Could not save – Node-RED not reachable.': 'Speichern fehlgeschlagen – Node-RED nicht erreichbar.',
+	'Go to this point': 'Hierhin navigieren',
 };

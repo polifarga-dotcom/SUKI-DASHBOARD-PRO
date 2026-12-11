@@ -18,6 +18,8 @@ describe('usage', () => {
 		const u: Usage = { tz: 'UTC', years: {}, trip: {}, ev: [], days: { '2026-12-07': { t: { WATER: { u: 40, a: 0 } }, b: { cin: 500, cout: 900, ain: 40, aout: 70, pv: 600, smin: 61, smax: 95 } }, '2026-12-08': { t: { WATER: { u: 20, a: 150 } } } } };
 		expect(sumTank(u, 'WATER', periodDays('Last 7 days', '2026-12-08'))).toEqual({ used: 60, added: 150, n: 2 });
 		expect(sumBat(u, ['2026-12-07', '2026-12-08'])).toMatchObject({ cout: 900, smin: 61, n: 1 });
+		u.days['2026-12-08'].bx = { 'Batt. Engine': { cin: 30, cout: 10, ain: 2, aout: 1, pv: 0, smin: 97, smax: 100 } };
+		expect(sumBat(u, ['2026-12-07', '2026-12-08'], 'Batt. Engine')).toMatchObject({ cin: 30, cout: 10, smin: 97, n: 1 });
 		u.days['2026-12-07'].s = { y: 2, peak: 800, m: { '#1': 1.2, '#2': 0.8 } };
 		u.days['2026-12-08'].s = { y: 1, peak: 500, m: { '#1': 0.6, '#2': 0.4 } };
 		const so = sumSolar(u, ['2026-12-07', '2026-12-08']);
