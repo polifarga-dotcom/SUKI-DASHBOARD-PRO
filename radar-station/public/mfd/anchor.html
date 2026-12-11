@@ -30,12 +30,10 @@
   Node-RED's SignalK cache — no port 3000, no extra SignalK load. Two header
   badges (GPS / pi) keep the two failure modes visually distinct.
 
-  The map does NOT rotate to heading-up (unlike the old Cerbo dashboard) —
-  north-up, with the boat icon itself rotated by heading. This keeps the
-  wind/anchor overlays as plain geographic Leaflet markers instead of
-  screen-space math against a CSS-rotated container, which is simpler and
-  less prone to the "everything looks shifted" class of bug on an unfamiliar
-  embedded browser.
+  North-up by default (boat icon rotated by heading). Heading-up (map button) rotates the
+  whole Leaflet container by CSS like the old Cerbo dashboard: the container is enlarged to the
+  diagonal of the box so no corners stay empty, texts and the anchor pin are rotated back, and
+  dragging is off (Leaflet drag deltas are screen-space) – the map follows the boat.
 
   Served by nginx with the radar app at http://192.168.0.100:8090/mfd/anchor.html (header, day/night: mfd.js/mfd.css);
   the old Node-RED address :1880/mfd-anchor/ redirects here. Never deployed to the Cerbo GX.
@@ -74,8 +72,21 @@
     overflow: hidden; background: #111;
   }
   #map-box.alarming { border-color: var(--al); }
+  #map.hu { -webkit-transition: -webkit-transform .5s linear; transition: transform .5s linear; }
+  #hu-btn { font-size: 13px; font-weight: 800; line-height: 1.05; }
   #map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #c9dbe6; }
   .night #map { background: #000; }
+  /* Satellit nachts nicht umkehren, nur abdunkeln und rot färben */
+  .night #map.sat .leaflet-tile-pane { -webkit-filter: grayscale(1) brightness(.2) sepia(1) hue-rotate(-50deg) saturate(6); filter: grayscale(1) brightness(.2) sepia(1) hue-rotate(-50deg) saturate(6); }
+
+  /* Kartenwahl wie in OpenCPN: Knopf oben links, Liste der Karten mit Daten im Ausschnitt */
+  #chart-btn { position: absolute; left: 8px; top: 8px; z-index: 600; min-height: 48px; padding: 6px 14px; font-size: 17px; background: var(--card); border: 2px solid var(--line); border-radius: 8px; color: var(--tx); max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #chart-list { position: absolute; left: 8px; top: 62px; bottom: 36px; z-index: 650; width: 300px; overflow-y: auto; background: var(--card); border: 2px solid var(--line); border-radius: 10px; display: none; }
+  #chart-list.open { display: block; }
+  #chart-list .hd { font-size: 13px; font-weight: 700; letter-spacing: 1px; color: var(--mut); padding: 10px 12px 4px; }
+  #chart-list button { display: block; width: 100%; min-height: 48px; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; font-size: 17px; font-weight: 600; padding: 8px 12px; }
+  #chart-list button.on { color: var(--acc); background: var(--card2); }
+  #chart-list button small { display: block; font-size: 13px; font-weight: 400; color: var(--mut); }
 
   .map-btns {
     position: absolute; right: 8px; top: 8px; z-index: 600;
@@ -154,6 +165,14 @@
   .gps-field:focus { border-color: var(--acc); }
 
   /* ── Sliders ────────────────────────────────────────────────────────── */
+  /* Windprognose 24 h (ECMWF über Node-RED): Richtungspfeile, Wind- und Böenkurve, alle 3 h beschriftet */
+  #wfc { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 10px; flex: 0 0 auto; }
+  #wfc .hd { display: flex; align-items: baseline; font-size: 14px; font-weight: 700; letter-spacing: 1px; color: var(--mut); }
+  #wfc .hd span { margin-left: auto; letter-spacing: 0; font-weight: 600; color: var(--tx); font-size: 16px; }
+  #wfc svg { display: block; width: 100%; height: auto; margin-top: 4px; }
+  #wfc text { font-size: 12px; fill: var(--mut); text-anchor: middle; font-family: inherit; }
+  #wfc text.b { fill: var(--tx); font-weight: 700; font-size: 13px; }
+  #wfc .src { font-size: 12px; color: var(--mut); }
   #sliders {
     background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
     padding: 8px; display: flex; flex-direction: column; flex: 0 0 auto;
@@ -233,11 +252,14 @@
     <div class="map-btns">
       <button class="map-btn" id="zoom-in">+</button>
       <button class="map-btn" id="zoom-out">−</button>
+      <button class="map-btn" id="hu-btn" title="North-up / heading-up">N<br>UP</button>
       <button class="map-btn" id="follow-btn" title="Center on boat">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="2" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="22" y2="12"/></svg>
       </button>
     </div>
     <div class="pos-age" id="pos-age" style="display:none;"></div>
+    <button id="chart-btn" title="Choose chart">Chart: CM93</button>
+    <div id="chart-list"></div>
   </div>
 
   <div id="panel">
@@ -320,6 +342,12 @@
       </div>
     </div>
   </div>
+
+  <div id="wfc">
+    <div class="hd">WIND NEXT 24 H<span id="wfc-sum"></span></div>
+    <svg id="wfc-svg" viewBox="0 0 420 144"></svg>
+    <div class="src" id="wfc-src">loading forecast…</div>
+  </div>
   </div>
 
 </div>
@@ -397,7 +425,7 @@
   // ── DOM shortcuts ────────────────────────────────────────────────────
   function $(id) { return document.getElementById(id); }
   MFD.init('anchor');
-  $('mfd-status').innerHTML = '<span id="cloud-badge" class="pill" title="Anchor watch on the Pi">pi: connecting…</span><span id="conn-badge" class="pill" title="Boat position from SignalK">GPS: connecting…</span>';
+  $('mfd-status').innerHTML = '<span id="cloud-badge" class="pill" title="Anchor watch on the Pi">Anchor watch: connecting…</span><span id="conn-badge" class="pill" title="Boat position from SignalK">GPS: connecting…</span>';
 
   var els = {
     connBadge: $('conn-badge'), cloudBadge: $('cloud-badge'),
@@ -433,10 +461,60 @@
   // Basiskarte offline vom Pi: weltweite CM93-Vektorkarten, im chart-proxy gerendert (Land, Tiefen, Küste, Tonnen) – kein Internet nötig
   L.tileLayer('/tiles/t/cm93/{z}/{x}/{y}', { maxZoom: 19, maxNativeZoom: 18 }).addTo(map);
 
+  // ── Kartenwahl: CM93 liegt immer unten (füllt Lücken), gewählte Karte darüber.
+  // Offline-Karten vom Pi nur mit Daten im Ausschnitt (/tiles/api/charts/inview), dazu Satellit Esri (live) und Sentinel-2 (zwischengespeichert)
+  var SAT = { esri: 'Satellite Esri (online, sharp)', eox: 'Satellite Sentinel-2 (offline, 10 m)' };
+  var chartSel = 'cm93', chartLayer = null, provs = {}, inview = [];
+  try { chartSel = localStorage.getItem('mfd-anchor-chart') || 'cm93'; } catch (e) {}
+  function chartName(id) { return id === 'cm93' ? 'CM93' : SAT[id] ? SAT[id].split(' (')[0] : provs[id] ? provs[id].name : id; }
+  function applyChart() {
+    if (chartLayer) { map.removeLayer(chartLayer); chartLayer = null; }
+    if (chartSel !== 'cm93') {
+      var p = provs[chartSel];
+      chartLayer = L.tileLayer('/tiles/t/' + chartSel + '/{z}/{x}/{y}', { maxZoom: 19, maxNativeZoom: (p && p.maxNativeZoom) || 18 }).addTo(map);
+    }
+    (SAT[chartSel] ? L.DomUtil.addClass : L.DomUtil.removeClass)($('map'), 'sat'); // Leaflet hat eigene Klassen am Kartenelement
+    $('chart-btn').textContent = 'Chart: ' + chartName(chartSel);
+  }
+  function renderChartList() {
+    var h = '<div class="hd">CHARTS HERE</div>', ids = ['cm93'].concat(inview.filter(function (id) { return id !== 'cm93'; }));
+    if (chartSel !== 'cm93' && !SAT[chartSel] && ids.indexOf(chartSel) < 0) ids.push(chartSel);
+    ids.forEach(function (id) {
+      h += '<button data-id="' + id + '"' + (id === chartSel ? ' class="on"' : '') + '>' + chartName(id) +
+        (id === 'cm93' ? '<small>vector charts, worldwide, offline</small>' : inview.indexOf(id) < 0 ? '<small>no data here – CM93 shown</small>' : '<small>offline chart on the Pi</small>') + '</button>';
+    });
+    h += '<div class="hd">SATELLITE</div>';
+    for (var id in SAT) h += '<button data-id="' + id + '"' + (id === chartSel ? ' class="on"' : '') + '>' + SAT[id].split(' (')[0] + '<small>' + SAT[id].split(' (')[1].replace(')', '') + '</small></button>';
+    if ($('chart-list').innerHTML !== h) $('chart-list').innerHTML = h; // nur bei Änderung, sonst gehen Tipps beim Mitführen der Karte verloren
+  }
+  function loadInview() {
+    var b = map.getBounds(), x = new XMLHttpRequest();
+    x.open('GET', '/tiles/api/charts/inview?bbox=' + [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(4); }).join(',') + '&z=' + map.getZoom(), true);
+    x.onload = function () { try { inview = JSON.parse(x.responseText).ids || []; } catch (e) {} renderChartList(); };
+    x.send();
+  }
+  (function () {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/tiles/api/providers', true);
+    x.onload = function () { try { JSON.parse(x.responseText).forEach(function (p) { provs[p.id] = p; }); } catch (e) {} applyChart(); renderChartList(); };
+    x.send();
+  })();
+  $('chart-btn').onclick = function () { var l = $('chart-list'); l.className = l.className ? '' : 'open'; if (l.className) loadInview(); };
+  $('chart-list').onclick = function (e) {
+    var t = e.target; while (t && t !== this && !t.getAttribute('data-id')) t = t.parentNode;
+    if (!t || t === this) return;
+    chartSel = t.getAttribute('data-id');
+    try { localStorage.setItem('mfd-anchor-chart', chartSel); } catch (e2) {}
+    applyChart(); renderChartList();
+    $('chart-list').className = '';
+  };
+  var inviewT = null;
+  map.on('moveend', function () { clearTimeout(inviewT); inviewT = setTimeout(loadInview, 800); });
+
   // Leaflet needs a correct container size at init time; embedded webviews
   // often report a stale/zero size on first paint, which is what makes
   // everything look "shifted" until a resize forces a relayout.
-  function fixMapSize() { if (map) map.invalidateSize(); }
+  function fixMapSize() { if (!map) return; if (headingUp) layoutHeadingUp(); else map.invalidateSize(); }
   setTimeout(fixMapSize, 150);
   setTimeout(fixMapSize, 600);
   window.addEventListener('resize', fixMapSize);
@@ -459,6 +537,65 @@
   }
 
   $('zoom-in').addEventListener('click', function () { map.zoomIn(); });
+  $('hu-btn').addEventListener('click', function () {
+    headingUp = !headingUp;
+    try { localStorage.setItem('mfd-anchor-hu', headingUp ? '1' : '0'); } catch (e) {}
+    layoutHeadingUp(); updateMap();
+  });
+  if (headingUp) setTimeout(layoutHeadingUp, 300);
+
+  // ── Windprognose 24 h (ECMWF IFS 9 km, vom Pi zwischengespeichert) ──
+  var CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  function card(d) { return CARD[Math.round(((d % 360) + 360) % 360 / 22.5) % 16]; }
+  function renderWfc(j) {
+    var hs = (j && j.hours) || [], svg = $('wfc-svg');
+    if (hs.length < 2) { svg.innerHTML = ''; $('wfc-src').textContent = 'No forecast on the Pi yet (needs internet on board).'; $('wfc-sum').textContent = ''; return; }
+    hs = hs.slice(0, 25);
+    var X0 = 20, XW = 384, n = hs.length - 1, top = 30, bot = 96;
+    function x(i) { return X0 + i * XW / n; }
+    var mx = 10; hs.forEach(function (h) { mx = Math.max(mx, h.gust || 0, h.kn || 0); }); mx = Math.ceil(mx / 5) * 5;
+    function y(v) { return bot - (v / mx) * (bot - top); }
+    function hh(t) { try { return new Date(t).toLocaleTimeString('en-GB', j.tz ? { hour: '2-digit', timeZone: j.tz } : { hour: '2-digit' }).slice(0, 2); } catch (e) { return String(new Date(t).getHours()); } }
+    var g = '', ln = '', gl = '', area = '';
+    // Gitter 0 / halbe / volle Skala
+    [0, mx / 2, mx].forEach(function (v) { g += '<line x1="' + X0 + '" x2="' + (X0 + XW) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)" stroke-width="1"/><text x="9" y="' + (y(v) + 4) + '" style="font-size:10px">' + v + '</text>'; });
+    hs.forEach(function (h, i) {
+      ln += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(h.kn).toFixed(1);
+      gl += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(h.gust).toFixed(1);
+    });
+    area = ln + 'L' + x(n).toFixed(1) + ' ' + bot + 'L' + X0 + ' ' + bot + 'Z';
+    g += '<path d="' + area + '" fill="var(--acc)" opacity=".18"/>';
+    g += '<path d="' + gl + '" fill="none" stroke="var(--warn)" stroke-width="2" stroke-dasharray="5 4"/>';
+    g += '<path d="' + ln + '" fill="none" stroke="var(--acc)" stroke-width="3"/>';
+    // Pfeile jede 2. Stunde: zeigen, wohin der Wind weht; Farbe nach Böe
+    for (var i = 0; i <= n; i += 2) {
+      var h = hs[i], c = h.gust >= 30 ? 'var(--al)' : h.gust >= 20 ? 'var(--warn)' : 'var(--tx)';
+      g += '<g transform="translate(' + x(i).toFixed(1) + ' 13) rotate(' + ((h.dir + 180) % 360) + ')"><path d="M0 -9 L5 6 L0 3 L-5 6 Z" fill="' + c + '"/></g>';
+    }
+    // alle 3 h: Richtung, Wind/Böe, Uhrzeit
+    for (i = 0; i <= n; i += 3) {
+      var k = hs[i];
+      g += '<text class="b" x="' + x(i).toFixed(1) + '" y="110">' + card(k.dir) + '</text>' +
+        '<text x="' + x(i).toFixed(1) + '" y="125"><tspan style="fill:var(--tx);font-weight:700">' + Math.round(k.kn) + '</tspan>/<tspan style="fill:var(--warn)">' + Math.round(k.gust) + '</tspan></text>' +
+        '<text x="' + x(i).toFixed(1) + '" y="140">' + hh(k.t) + 'h</text>';
+    }
+    svg.innerHTML = g;
+    // Zusammenfassung: Drehung von jetzt bis +24 h (kürzester Weg), stärkste Böe
+    var d0 = hs[0].dir, d1 = hs[n].dir, turn = ((d1 - d0) % 360 + 540) % 360 - 180, gmax = 0;
+    hs.forEach(function (h) { gmax = Math.max(gmax, h.gust); });
+    $('wfc-sum').textContent = card(d0) + ' → ' + card(d1) + (Math.abs(turn) >= 20 ? (turn > 0 ? ' veers ' : ' backs ') + Math.abs(Math.round(turn)) + '°' : ' steady') + ' · gusts ' + Math.round(gmax) + ' kn';
+    var age = j.t ? Math.round((Date.now() - j.t) / 60000) : null;
+    $('wfc-src').textContent = j.model + ' · kn / gust kn · updated ' + (age == null ? '–' : age < 60 ? age + ' min ago' : Math.round(age / 60) + ' h ago');
+  }
+  function loadWfc() {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/esp-dash/api/windfc', true);
+    x.timeout = 8000;
+    x.onload = function () { try { renderWfc(JSON.parse(x.responseText)); } catch (e) {} };
+    x.send();
+  }
+  loadWfc();
+  setInterval(loadWfc, 900000);
   $('zoom-out').addEventListener('click', function () { map.zoomOut(); });
   els.followBtn.addEventListener('click', function () {
     state.followMode = true;
@@ -481,11 +618,43 @@
     '<circle cx="0" cy="-7" r="2.2"/><line x1="0" y1="-5" x2="0" y2="9"/><line x1="-4" y1="-1" x2="4" y2="-1"/><path d="M-6 5 a6 6 0 0 0 12 0"/></g></svg>';
 
   var boatMarker = null, ancMarker = null, radiusCircle = null, chainLine = null;
+
+  // ── North-up / heading-up ──
+  var headingUp = false, huRot = 0;
+  try { headingUp = localStorage.getItem('mfd-anchor-hu') === '1'; } catch (e) {}
+  function cr(html, deg) { return deg ? '<div style="transform:rotate(' + deg + 'deg);-webkit-transform:rotate(' + deg + 'deg)">' + html + '</div>' : html; }
+  function layoutHeadingUp() {
+    var m = $('map'), box = $('map-box'), st = m.style;
+    if (headingUp) {
+      var w = box.clientWidth, h = box.clientHeight, d = Math.ceil(Math.sqrt(w * w + h * h));
+      st.left = ((w - d) / 2) + 'px'; st.top = ((h - d) / 2) + 'px'; st.right = st.bottom = 'auto'; st.width = st.height = d + 'px';
+      L.DomUtil.addClass(m, 'hu');
+      map.dragging.disable();
+      state.followMode = true; els.followBtn.className = 'map-btn active';
+    } else {
+      st.left = st.top = st.right = st.bottom = st.width = st.height = st.transform = st.webkitTransform = '';
+      L.DomUtil.removeClass(m, 'hu');
+      huRot = 0;
+      map.dragging.enable();
+    }
+    $('hu-btn').innerHTML = headingUp ? 'HDG<br>UP' : 'N<br>UP';
+    $('hu-btn').className = 'map-btn' + (headingUp ? ' active' : '');
+    map.invalidateSize();
+    if (state.position && state.position.lat != null) map.setView([state.position.lat, state.position.lon], map.getZoom(), { animate: false });
+  }
+  function rotateHeadingUp(hdg) {
+    if (!headingUp) return;
+    var t = -hdg, d = ((t - huRot) % 360 + 540) % 360 - 180; // kürzester Weg, kein Rundumdreher bei 359°→1°
+    huRot += d;
+    $('map').style.transform = $('map').style.webkitTransform = 'rotate(' + huRot.toFixed(1) + 'deg)';
+  }
   var windArrowMarker = null, northPillMarker = null;
 
   function updateMap() {
     var pos = state.position, anc = state.anchor;
     var hdg = (pos && pos.hdg_deg != null) ? pos.hdg_deg : 0;
+    var back = headingUp ? hdg : 0; // Texte/Pin gegen die Kartendrehung zurückdrehen
+    rotateHeadingUp(hdg);
 
     if (pos && pos.lat != null && pos.lon != null) {
       var bIcon = divIcon(boatIconHtml(hdg), [26, 26]);
@@ -502,9 +671,9 @@
     var haveAnchor = anc && anc.active && anc.lat != null && anc.lon != null;
 
     if (haveAnchor) {
-      var aIcon = divIcon(ancIconHtml, [24, 30], [12, 30]);
+      var aIcon = divIcon(back ? '<div style="transform-origin:50% 100%;transform:rotate(' + back + 'deg);-webkit-transform-origin:50% 100%;-webkit-transform:rotate(' + back + 'deg)">' + ancIconHtml + '</div>' : ancIconHtml, [24, 30], [12, 30]);
       if (!ancMarker) { ancMarker = L.marker([anc.lat, anc.lon], { icon: aIcon }).addTo(map); }
-      else { ancMarker.setLatLng([anc.lat, anc.lon]); }
+      else { ancMarker.setLatLng([anc.lat, anc.lon]); ancMarker.setIcon(aIcon); }
 
       var ringColor = anc.alarming ? '#ef4444' : '#00c8ff';
       if (!radiusCircle) {
@@ -544,7 +713,7 @@
         var arrowHtml =
           '<div style="display:flex;flex-direction:column;align-items:center;">' +
           '<svg width="24" height="24" viewBox="0 0 24 24" fill="#f59e0b" stroke="#0a1929" stroke-width="1.4" stroke-linejoin="round" style="transform:rotate(' + arrowRot + 'deg);display:block;margin-bottom:2px;"><path d="M12 3 L19 19 L12 16 L5 19 Z"/></svg>' +
-          '<span class="awa-label">' + pos.aws_kn.toFixed(1) + ' kn</span></div>';
+          cr('<span class="awa-label">' + pos.aws_kn.toFixed(1) + ' kn</span>', back) + '</div>';
         var windIcon = divIcon(arrowHtml, [50, 46], [25, 12]);
         if (!windArrowMarker) { windArrowMarker = L.marker(windPos, { icon: windIcon, interactive: false }).addTo(map); }
         else { windArrowMarker.setLatLng(windPos); windArrowMarker.setIcon(windIcon); }
@@ -553,7 +722,7 @@
       }
 
       var northPos = destinationPoint(centerLat, centerLon, 0, ringRadius);
-      var northHtml = '<div class="north-pill">N</div>';
+      var northHtml = cr('<div class="north-pill">N</div>', back);
       var northIcon = divIcon(northHtml, [26, 20]);
       if (!northPillMarker) { northPillMarker = L.marker(northPos, { icon: northIcon, interactive: false }).addTo(map); }
       else { northPillMarker.setLatLng(northPos); northPillMarker.setIcon(northIcon); }
@@ -581,7 +750,7 @@
     }
     els.gpsWarn.style.display = (pos && pos.lat != null) ? 'none' : 'flex';
 
-    els.cloudBadge.textContent = state.cloudOk ? 'pi: synced' : 'pi: offline';
+    els.cloudBadge.textContent = state.cloudOk ? 'Anchor watch: online' : 'Anchor watch: offline';
     els.cloudBadge.className = 'pill ' + (state.cloudOk ? 'ok' : 'bad');
 
     els.mapBox.className = (state.anchor && state.anchor.alarming) ? 'alarming' : '';

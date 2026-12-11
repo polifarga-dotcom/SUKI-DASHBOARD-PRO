@@ -396,6 +396,41 @@ Object.keys(moon).sort().slice(0, -8).forEach((k) => delete moon[k]);
 flow.set('moon', moon);
 return null;""", 1160, 1080)
 
+# ── 1c2) Windprognose 24 h für die B&G-Anker-App: ECMWF IFS 9 km (weltweit, stündlich) über Open-Meteo, alle 30 min,
+#         auf dem Pi zwischengespeichert (Zeus braucht kein Internet). GET /esp-dash/api/windfc → nächste 24 h ab jetzt.
+inject('Windprognose 30 min', 140, 1110, 'Windprognose URL', 1800, [], once_delay=25)
+fn('Windprognose URL', """\
+const nav = flow.get('sk_nav');
+let lat = null, lon = null;
+if (nav && nav.data && nav.data.position && nav.data.position.value) {
+    lat = nav.data.position.value.latitude; lon = nav.data.position.value.longitude;
+} else {
+    const a = flow.get('anchor');
+    const p = a && a.data && a.data.position;
+    if (p) { lat = p.lat; lon = p.lon; }
+}
+if (typeof lat !== 'number' || typeof lon !== 'number') { node.status({ fill: 'yellow', text: 'keine Position' }); return null; }
+msg.url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3) +
+    '&hourly=wind_direction_10m,wind_speed_10m,wind_gusts_10m&models=ecmwf_ifs&wind_speed_unit=kn&timeformat=unixtime&forecast_hours=48';
+msg.requestTimeout = 15000;
+return msg;""", 360, 1110, [['ECMWF GET']])
+add('ECMWF GET', 'http request', 560, 1110, [['Windprognose speichern']], method='GET', ret='obj',
+    paytoqs='ignore', url='', tls='', persist=False, proxy='', insecureHTTPParser=False,
+    authType='', senderr=False, headers=[])
+fn('Windprognose speichern', """\
+const h = msg.statusCode === 200 && msg.payload && msg.payload.hourly;
+if (!h || !h.time) { node.status({ fill: 'red', text: 'Fehler ' + msg.statusCode }); return null; }
+flow.set('wfc', { t: Date.now(), hours: h.time.map((t, i) => ({ t: t * 1000, dir: h.wind_direction_10m[i], kn: h.wind_speed_10m[i], gust: h.wind_gusts_10m[i] })) });
+node.status({ fill: 'green', text: 'ok ' + new Date().toLocaleTimeString() });
+return null;""", 760, 1110)
+http_in('GET windfc', '/esp-dash/api/windfc', 'get', 980, 1110, 'Windprognose Antwort')
+fn('Windprognose Antwort', """\
+const w = flow.get('wfc');
+const now = Date.now() - 3600e3, tz = flow.get('tz_auto') || null;
+msg.payload = w ? { model: 'ECMWF IFS 9 km', tz, t: w.t, hours: w.hours.filter((x) => x.t >= now && x.dir != null).slice(0, 25) } : { model: 'ECMWF IFS 9 km', tz, t: null, hours: [] };
+return msg;""", 1180, 1110, [['windfc antwort']])
+http_out('windfc antwort', 1380, 1110)
+
 # ── 1d) Motor: letzte Motorstunden/Temperatur auf dem Pi sichern (Motor aus → keine SignalK-Daten) ──
 ENG_FILE = '/home/admin/esp-dash/engine.json'
 inject('Motor laden (Start)', 160, 1160, 'Motor lesen', '', [], once_delay=0.5)

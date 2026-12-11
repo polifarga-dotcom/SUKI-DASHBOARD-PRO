@@ -896,6 +896,135 @@
       "libs": []
     },
     {
+      "id": "2c1c00ee575594cd",
+      "type": "inject",
+      "z": "057ae48bc2fee831",
+      "name": "Windprognose 30 min",
+      "x": 140,
+      "y": 1110,
+      "wires": [
+        [
+          "c8cbb71111107f25"
+        ]
+      ],
+      "props": [],
+      "repeat": "1800",
+      "crontab": "",
+      "once": true,
+      "onceDelay": "25",
+      "topic": "",
+      "payload": "",
+      "payloadType": "date"
+    },
+    {
+      "id": "c8cbb71111107f25",
+      "type": "function",
+      "z": "057ae48bc2fee831",
+      "name": "Windprognose URL",
+      "x": 360,
+      "y": 1110,
+      "wires": [
+        [
+          "a28d8904629e24cc"
+        ]
+      ],
+      "func": "const nav = flow.get('sk_nav');\nlet lat = null, lon = null;\nif (nav && nav.data && nav.data.position && nav.data.position.value) {\n    lat = nav.data.position.value.latitude; lon = nav.data.position.value.longitude;\n} else {\n    const a = flow.get('anchor');\n    const p = a && a.data && a.data.position;\n    if (p) { lat = p.lat; lon = p.lon; }\n}\nif (typeof lat !== 'number' || typeof lon !== 'number') { node.status({ fill: 'yellow', text: 'keine Position' }); return null; }\nmsg.url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3) +\n    '&hourly=wind_direction_10m,wind_speed_10m,wind_gusts_10m&models=ecmwf_ifs&wind_speed_unit=kn&timeformat=unixtime&forecast_hours=48';\nmsg.requestTimeout = 15000;\nreturn msg;",
+      "outputs": 1,
+      "timeout": 0,
+      "noerr": 0,
+      "initialize": "",
+      "finalize": "",
+      "libs": []
+    },
+    {
+      "id": "a28d8904629e24cc",
+      "type": "http request",
+      "z": "057ae48bc2fee831",
+      "name": "ECMWF GET",
+      "x": 560,
+      "y": 1110,
+      "wires": [
+        [
+          "dff1770f6fa6249f"
+        ]
+      ],
+      "method": "GET",
+      "ret": "obj",
+      "paytoqs": "ignore",
+      "url": "",
+      "tls": "",
+      "persist": false,
+      "proxy": "",
+      "insecureHTTPParser": false,
+      "authType": "",
+      "senderr": false,
+      "headers": []
+    },
+    {
+      "id": "dff1770f6fa6249f",
+      "type": "function",
+      "z": "057ae48bc2fee831",
+      "name": "Windprognose speichern",
+      "x": 760,
+      "y": 1110,
+      "wires": [],
+      "func": "const h = msg.statusCode === 200 && msg.payload && msg.payload.hourly;\nif (!h || !h.time) { node.status({ fill: 'red', text: 'Fehler ' + msg.statusCode }); return null; }\nflow.set('wfc', { t: Date.now(), hours: h.time.map((t, i) => ({ t: t * 1000, dir: h.wind_direction_10m[i], kn: h.wind_speed_10m[i], gust: h.wind_gusts_10m[i] })) });\nnode.status({ fill: 'green', text: 'ok ' + new Date().toLocaleTimeString() });\nreturn null;",
+      "outputs": 1,
+      "timeout": 0,
+      "noerr": 0,
+      "initialize": "",
+      "finalize": "",
+      "libs": []
+    },
+    {
+      "id": "1e60caac35ae3073",
+      "type": "http in",
+      "z": "057ae48bc2fee831",
+      "name": "GET windfc",
+      "x": 980,
+      "y": 1110,
+      "wires": [
+        [
+          "2afc64bceecc3876"
+        ]
+      ],
+      "url": "/esp-dash/api/windfc",
+      "method": "get",
+      "upload": false,
+      "swaggerDoc": ""
+    },
+    {
+      "id": "2afc64bceecc3876",
+      "type": "function",
+      "z": "057ae48bc2fee831",
+      "name": "Windprognose Antwort",
+      "x": 1180,
+      "y": 1110,
+      "wires": [
+        [
+          "a94861daacd4dd00"
+        ]
+      ],
+      "func": "const w = flow.get('wfc');\nconst now = Date.now() - 3600e3, tz = flow.get('tz_auto') || null;\nmsg.payload = w ? { model: 'ECMWF IFS 9 km', tz, t: w.t, hours: w.hours.filter((x) => x.t >= now && x.dir != null).slice(0, 25) } : { model: 'ECMWF IFS 9 km', tz, t: null, hours: [] };\nreturn msg;",
+      "outputs": 1,
+      "timeout": 0,
+      "noerr": 0,
+      "initialize": "",
+      "finalize": "",
+      "libs": []
+    },
+    {
+      "id": "a94861daacd4dd00",
+      "type": "http response",
+      "z": "057ae48bc2fee831",
+      "name": "windfc antwort",
+      "x": 1380,
+      "y": 1110,
+      "wires": [],
+      "statusCode": "",
+      "headers": {}
+    },
+    {
       "id": "3863bcc86926881b",
       "type": "inject",
       "z": "057ae48bc2fee831",
