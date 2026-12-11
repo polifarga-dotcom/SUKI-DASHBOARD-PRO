@@ -84,6 +84,11 @@ export interface Settings {
 	tackTwa: number;
 	gybeTwa: number;
 	sailsteer: boolean;
+	/** Steuer-Fadenkreuz im Instrumente-Tab */
+	steerCross: boolean;
+	/** Steuer-Fadenkreuz als Ebene über dem Hauptbild, mit Deckkraft */
+	steerCrossLayer: boolean;
+	steerCrossOpacity: number;
 	/** SailSteer-Darstellung: klassisch oder Nemesis-Stil */
 	sailsteerStyle: 'classic' | 'nemesis' | 'garmin' | 'zeus' | 'raymarine';
 	/** Nemesis: Box-IDs oben links, oben rechts, unten links, unten rechts, Mitte */
@@ -245,6 +250,9 @@ export const DEFAULTS: Settings = {
 	tackTwa: 45,
 	gybeTwa: 150,
 	sailsteer: true,
+	steerCross: false,
+	steerCrossLayer: false,
+	steerCrossOpacity: 0.8,
 	sailsteerStyle: 'classic',
 	nemesisCorners: ['stw', 'dpt', 'sog', 'twa', 'tws'],
 	classicCorners: ['stw', 'twa', 'twd', 'tws', 'sog'],

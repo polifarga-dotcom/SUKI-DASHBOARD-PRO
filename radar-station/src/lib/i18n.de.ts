@@ -1935,4 +1935,11 @@ export const DE: Record<string, string> = {
 	'Hub': 'Mitte klein',
 	'Deviation from target TWA': 'Abweichung vom Ziel-TWA',
 	'to target TWA': 'zum Ziel-TWA',
+	'Steering crosshair': 'Steuer-Fadenkreuz',
+	'Downwind': 'Vor dem Wind',
+	'Reaching': 'Raumschots',
+	'No STW – speed from SOG': 'Keine STW – Fahrt aus SOG',
+	'No polar – no target speed': 'Keine Polare – keine Sollfahrt',
+	'No heading or wind data': 'Keine Kurs- oder Winddaten',
+	'Keep the red dot in the crosshair: best upwind/downwind angle from the polar, or the bearing to the active waypoint. The blue line rises from the bottom to the horizon as the boat reaches the polar target speed.': 'Den roten Punkt im Fadenkreuz halten: bester Am-Wind- bzw. Vorwindwinkel aus der Polare oder Peilung zum aktiven Wegpunkt. Die blaue Linie steigt vom unteren Rand bis zum Horizont, wenn das Boot die Sollfahrt der Polare erreicht.',
 };

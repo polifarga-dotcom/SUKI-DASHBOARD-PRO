@@ -18,6 +18,7 @@
 	import { startVitals } from './data/vitals.svelte';
 	import { loadMapBoxes } from './data/devprefs.svelte';
 	import MapBoxes from './ui/MapBoxes.svelte';
+	import SteerCross from './ui/SteerCross.svelte';
 	import { loadBoat, boat, boatName } from './data/boat.svelte';
 	import { startSim } from './sim/simulator';
 	import { tools, addMarker } from './radar/tools.svelte';
@@ -429,6 +430,7 @@
 					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} />{/key}{/if}
 				{/key}
 			</div>
+			{#if settings.steerCrossLayer && !setupOpen && !systemOpen && !invOpen}<SteerCross big />{/if}
 			{#if !setupOpen && !systemOpen && !invOpen}<MapBoxes />{/if}
 		</div>
 		{#if settings.sidePanel}

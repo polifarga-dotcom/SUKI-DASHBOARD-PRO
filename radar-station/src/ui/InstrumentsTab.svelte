@@ -13,6 +13,7 @@
 	import SailSteerGarmin from './SailSteerGarmin.svelte';
 	import SailSteerZeus from './SailSteerZeus.svelte';
 	import SailSteerRaymarine from './SailSteerRaymarine.svelte';
+	import SteerCross from './SteerCross.svelte';
 	import TideCard from './TideCard.svelte';
 	import SeaWarnCard from './SeaWarnCard.svelte';
 	import { startTide } from '../data/tide.svelte';
@@ -218,6 +219,7 @@
 					{/each}
 				</div>
 			{/if}
+			<label class="chk"><input type="checkbox" bind:checked={settings.steerCross} /> {t('Steering crosshair')}</label>
 			<label class="chk"><input type="checkbox" bind:checked={settings.tideCard} /> {t('Tides')}</label>
 			<label class="ctl"><span>{t('Tacking angle (TWA)')} <b class="num">{settings.tackTwa}°</b></span><input type="range" min="30" max="70" step="1" bind:value={settings.tackTwa} /></label>
 			<label class="ctl"><span>{t('Gybing angle (TWA)')} <b class="num">{settings.gybeTwa}°</b></span><input type="range" min="120" max="175" step="1" bind:value={settings.gybeTwa} /></label>
@@ -273,6 +275,7 @@
 				{/if}
 			</div>
 		{/if}
+		{#if settings.steerCross}<SteerCross />{/if}
 		<div class="grid">
 			{#each shown as id (id)}
 				<div class:wide={id === 'pos'}><InstBox {id} {w} /></div>

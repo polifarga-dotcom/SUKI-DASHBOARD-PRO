@@ -430,6 +430,15 @@
 	</section>
 
 	<section>
+		<div class="title">
+			<b>{t('Steering crosshair')}</b>
+			<label class="chk"><input type="checkbox" bind:checked={settings.steerCrossLayer} /> {t('Show')}</label>
+		</div>
+		{#if settings.steerCrossLayer}<label class="ctl"><span>{t('Opacity')} <b class="num">{pct(settings.steerCrossOpacity)}</b></span><input type="range" min="0.2" max="1" step="0.05" bind:value={settings.steerCrossOpacity} /></label>{/if}
+		<div class="muted small">{t('Keep the red dot in the crosshair: best upwind/downwind angle from the polar, or the bearing to the active waypoint. The blue line rises from the bottom to the horizon as the boat reaches the polar target speed.')}</div>
+	</section>
+
+	<section>
 		<b>{t('Layers')}</b>
 		<div class="seg srcs">
 			<button class:on={settings.layerShow === 'local'} onclick={() => (settings.layerShow = 'local')}><Icon name="save" size={14} /> {t('Offline ({n})', { n: nLocal })}</button>
