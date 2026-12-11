@@ -127,11 +127,11 @@
 	.row.big b { font-size: 22px; white-space: nowrap; }
 	.row.sw { align-items: center; min-height: 44px; }
 	.row.sw > span:first-child { flex: 1; }
-	.bar { position: relative; height: 18px; border-radius: 5px; background: var(--btn); overflow: hidden; border: 1px solid transparent; }
+	.bar { position: relative; display: flex; align-items: center; height: 18px; border-radius: 5px; background: var(--btn); overflow: hidden; border: 1px solid transparent; }
 	.bar.warn { border-color: var(--warn); } .bar.alarm { border-color: var(--alarm); }
 	.bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
 	.bar i.ok { background: var(--ok); } .bar i.warn { background: var(--warn); } .bar i.alarm { background: var(--alarm); }
-	.bar span { position: relative; padding-left: 6px; font-size: 12px; line-height: 18px; font-weight: 600; text-shadow: 0 0 3px rgb(0 0 0 / 70%); color: #fff; }
+	.bar span { position: relative; padding-left: 6px; font-size: 12px; line-height: 1; font-weight: 600; text-shadow: 0 0 3px rgb(0 0 0 / 70%); color: #fff; }
 	.spark { width: 100%; height: 40px; }
 	.spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 	.spark.sun path { stroke: #ffc400; }
