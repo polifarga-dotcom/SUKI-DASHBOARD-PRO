@@ -461,30 +461,46 @@
   // Basiskarte offline vom Pi: weltweite CM93-Vektorkarten, im chart-proxy gerendert (Land, Tiefen, Küste, Tonnen) – kein Internet nötig
   L.tileLayer('/tiles/t/cm93/{z}/{x}/{y}', { maxZoom: 19, maxNativeZoom: 18 }).addTo(map);
 
-  // ── Kartenwahl: CM93 liegt immer unten (füllt Lücken), gewählte Karte darüber.
-  // Offline-Karten vom Pi nur mit Daten im Ausschnitt (/tiles/api/charts/inview), dazu Satellit Esri (live) und Sentinel-2 (zwischengespeichert)
-  var SAT = { esri: 'Satellite Esri (online, sharp)', eox: 'Satellite Sentinel-2 (offline, 10 m)' };
-  var chartSel = 'cm93', chartLayer = null, provs = {}, inview = [];
+  // ── Kartenwahl: CM93 liegt immer unten (füllt Lücken, falls nichts lädt), gewählte Karte darüber.
+  // Menü = alle Karten des chart-proxy, die im aktuellen Zoom Kacheln liefern; Pi-Karten (u_…) nur mit Daten im Ausschnitt (/tiles/api/charts/inview)
+  var GROUPS = [['chart', 'CHARTS HERE'], ['base', 'MAPS'], ['satellite', 'SATELLITE'], ['depth', 'DEPTH']];
+  var chartSel = 'cm93', chartLayer = null, provs = {}, provList = [], inview = [];
   try { chartSel = localStorage.getItem('mfd-anchor-chart') || 'cm93'; } catch (e) {}
-  function chartName(id) { return id === 'cm93' ? 'CM93' : SAT[id] ? SAT[id].split(' (')[0] : provs[id] ? provs[id].name : id; }
+  function chartName(id) { return id === 'cm93' ? 'CM93' : provs[id] ? provs[id].name : id; }
+  function chartGroup(p) { return p.id === 'cm93' || p.id.indexOf('u_') === 0 ? 'chart' : p.kind; } // seamark/Küste sind durchsichtige Overlays, keine Karte
+  function chartUsable(p, z) {
+    if (p.needsKey && !p.keySet) return false;
+    if (z < (p.minNativeZoom || 0) || z > p.maxNativeZoom) return false;
+    return p.id.indexOf('u_') !== 0 || inview.indexOf(p.id) >= 0;
+  }
+  function chartInfo(p) {
+    if (p.id === 'cm93') return 'vector charts, worldwide, offline';
+    var m = p.mode === 'local' ? 'offline on the Pi' : p.mode === 'cache' ? 'online, cached on the Pi' : 'online only';
+    return m + ' · up to zoom ' + p.maxNativeZoom;
+  }
   function applyChart() {
     if (chartLayer) { map.removeLayer(chartLayer); chartLayer = null; }
+    var p = provs[chartSel];
     if (chartSel !== 'cm93') {
-      var p = provs[chartSel];
-      chartLayer = L.tileLayer('/tiles/t/' + chartSel + '/{z}/{x}/{y}', { maxZoom: 19, maxNativeZoom: (p && p.maxNativeZoom) || 18 }).addTo(map);
+      // "direct"-Karten holt der Browser selbst (Proxy liefert sie nicht)
+      chartLayer = L.tileLayer(p && p.mode === 'direct' && p.directUrl ? p.directUrl : '/tiles/t/' + chartSel + '/{z}/{x}/{y}', { maxZoom: 19, maxNativeZoom: (p && p.maxNativeZoom) || 18 }).addTo(map);
     }
-    (SAT[chartSel] ? L.DomUtil.addClass : L.DomUtil.removeClass)($('map'), 'sat'); // Leaflet hat eigene Klassen am Kartenelement
+    (p && p.kind === 'satellite' ? L.DomUtil.addClass : L.DomUtil.removeClass)($('map'), 'sat'); // Leaflet hat eigene Klassen am Kartenelement
     $('chart-btn').textContent = 'Chart: ' + chartName(chartSel);
   }
   function renderChartList() {
-    var h = '<div class="hd">CHARTS HERE</div>', ids = ['cm93'].concat(inview.filter(function (id) { return id !== 'cm93'; }));
-    if (chartSel !== 'cm93' && !SAT[chartSel] && ids.indexOf(chartSel) < 0) ids.push(chartSel);
-    ids.forEach(function (id) {
-      h += '<button data-id="' + id + '"' + (id === chartSel ? ' class="on"' : '') + '>' + chartName(id) +
-        (id === 'cm93' ? '<small>vector charts, worldwide, offline</small>' : inview.indexOf(id) < 0 ? '<small>no data here – CM93 shown</small>' : '<small>offline chart on the Pi</small>') + '</button>';
+    var z = map.getZoom(), h = '';
+    GROUPS.forEach(function (g) {
+      var rows = '';
+      provList.forEach(function (p) {
+        if (chartGroup(p) !== g[0]) return;
+        var ok = chartUsable(p, z);
+        if (!ok && p.id !== chartSel) return;
+        rows += '<button data-id="' + p.id + '"' + (p.id === chartSel ? ' class="on"' : '') + '>' + p.name.replace(/</g, '&lt;') +
+          '<small>' + (ok ? chartInfo(p) : 'no data at this zoom – CM93 shown') + '</small></button>';
+      });
+      if (rows) h += '<div class="hd">' + g[1] + '</div>' + rows;
     });
-    h += '<div class="hd">SATELLITE</div>';
-    for (var id in SAT) h += '<button data-id="' + id + '"' + (id === chartSel ? ' class="on"' : '') + '>' + SAT[id].split(' (')[0] + '<small>' + SAT[id].split(' (')[1].replace(')', '') + '</small></button>';
     if ($('chart-list').innerHTML !== h) $('chart-list').innerHTML = h; // nur bei Änderung, sonst gehen Tipps beim Mitführen der Karte verloren
   }
   function loadInview() {
@@ -496,7 +512,7 @@
   (function () {
     var x = new XMLHttpRequest();
     x.open('GET', '/tiles/api/providers', true);
-    x.onload = function () { try { JSON.parse(x.responseText).forEach(function (p) { provs[p.id] = p; }); } catch (e) {} applyChart(); renderChartList(); };
+    x.onload = function () { try { provList = JSON.parse(x.responseText); provList.forEach(function (p) { provs[p.id] = p; }); } catch (e) {} applyChart(); renderChartList(); };
     x.send();
   })();
   $('chart-btn').onclick = function () { var l = $('chart-list'); l.className = l.className ? '' : 'open'; if (l.className) loadInview(); };
