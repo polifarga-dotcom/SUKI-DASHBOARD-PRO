@@ -29,7 +29,9 @@ D="$HOME/Downloads"
 STATE="$HOME/Library/Application Support/SUKI/pw-sync.state"
 HOSTN="$(scutil --get ComputerName 2>/dev/null || hostname)"
 HJ="$(printf '%s' "$HOSTN" | sed 's/[\\"]//g')"
-report() { curl -s -m 10 -X POST -H 'Content-Type: application/json' -d "{\"host\":\"$HJ\"$1}" "$PI/tiles/api/pw/report" >/dev/null 2>&1; }
+report() { curl -s -m 10 -X POST -H 'Content-Type: application/json' -d "{\"host\":\"$HJ\"$1}" "$PI/tiles/api/pw/report" >/dev/null 2>&1 || true; }
+# Pi nicht erreichbar (nicht an Bord, Tailscale aus): still beenden – ein Fehlercode erscheint sonst alle 5 min als macOS-Meldung
+curl -s -m 5 -o /dev/null "$PI/" || exit 0
 # macOS schützt „Downloads“: ohne Festplattenvollzugriff schlägt schon das Auflisten fehl
 if ! ls "$D" >/dev/null 2>&1; then report ',"error":"no-access"'; exit 0; fi
 touch "$STATE"
@@ -45,6 +47,7 @@ while IFS= read -r -d '' f; do
 done < <(find "$D/PredictWind" -type f -name '*.grb' -mtime -3 -print0 2>/dev/null; find "$D" -maxdepth 1 -type f \( -name 'PredictWind_Route_*.gpx' -o -name 'Offshore_Route_*.gpx' \) -mtime -14 -print0 2>/dev/null)
 tail -n 2000 "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 report ''
+exit 0
 EOS
 sed -i '' "s|__PI__|$PI|" "$DIR/pw-sync.sh"
 chmod +x "$DIR/pw-sync.sh"

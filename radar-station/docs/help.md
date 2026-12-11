@@ -86,7 +86,7 @@ Wichtigkeit: **A** = blockiert eine Installation auf einem anderen Boot, **B** =
 
 ### Radar-App (Rest)
 - **C** localStorage-Schlüssel `suki-…`: intern und unsichtbar. Umbenennen nur mit Übernahme der alten Werte, sonst verliert jedes Gerät seine Einstellungen.
-- **C** macOS-Helfer „SUKI PredictWind Sync“ (`public/pw-sync/install.sh`): App-Name und Pi-Adresse. Der Installer sollte die Pi-Adresse beim Download einsetzen.
+- **C** macOS-Helfer „SUKI PredictWind Sync“ (`public/pw-sync/install.sh`): App-Name und Pi-Adresse. Der Installer sollte die Pi-Adresse beim Download einsetzen. Ist der Pi nicht erreichbar (Mac nicht an Bord, Tailscale aus), beendet sich der Helfer still nach 5 s, damit macOS keine Fehlermeldung zeigt. Ein geänderter Helfer wirkt auf einem Mac erst, wenn der Installer dort erneut läuft.
 - **C** `public/mfd/` (B&G-Seite): Name „SUKI“ in der Oberfläche.
 
 ## 3. Supabase
