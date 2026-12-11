@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUKI Steer</title>
+<!-- Steuer-Fadenkreuz für den B&G Zeus (≈ Chrome 69): nur ES5/XHR/WebSocket, keine Module.
+     Roter Punkt = Zielkurs (bester TWA aus der Polare, sonst 45°/150°; mit aktivem Wegpunkt dessen Peilung),
+     blaue Linie = Fahrt/Sollfahrt vom unteren Rand (0) bis zum Horizont (Soll erreicht).
+     Daten: SignalK-Stream (nur lesen), Polare /tiles/api/boat/polar, aktive Navigation /tiles/api/nav + /tiles/api/routes,
+     Kopfleiste und Tag/Nacht aus mfd.js/mfd.css. Ausgeliefert von nginx :8090/mfd/steer.html. -->
+<link rel="stylesheet" href="mfd.css">
+<style>
+  #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .sky { fill: #121c28; }
+  .sea { fill: #17405c; }
+  .hz { stroke: #ffffff; stroke-opacity: .6; stroke-width: 1.5; }
+  .spd { stroke: #3fb6ff; }
+  .dot { fill: #e5484d; stroke: #000; }
+  .xo { stroke: #000; fill: none; stroke-linecap: round; }
+  .xw { stroke: #fff; fill: none; stroke-linecap: round; }
+  #info { position: absolute; left: 50%; -webkit-transform: translateX(-50%); transform: translateX(-50%); padding: 8px 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); text-align: center; white-space: nowrap; }
+  #main { font-size: 26px; font-weight: 600; }
+  #main span + span { margin-left: 24px; }
+  #note { font-size: 17px; color: var(--mut); margin-top: 2px; }
+  /* Nacht: nur dunkles Rot */
+  .night .sky { fill: #000; }
+  .night .sea { fill: #160000; }
+  .night .hz { stroke: #7a1a1a; }
+  .night .spd { stroke: #b02020; }
+  .night .dot { fill: #8a0000; }
+  .night .xw { stroke: #d23030; }
+</style>
+</head>
+<body>
+<div id="stage">
+<svg id="pic">
+  <rect class="sky" width="100%" height="50%"></rect>
+  <rect class="sea" y="50%" width="100%" height="50%"></rect>
+  <line class="hz" x1="0" x2="100%" y1="50%" y2="50%"></line>
+  <line id="spd" class="spd" x1="0" x2="100%" y1="100%" y2="100%" visibility="hidden"></line>
+  <circle id="dot" class="dot" cy="50%" visibility="hidden"></circle>
+  <svg x="50%" y="50%" overflow="visible">
+    <circle id="c1" class="xo"></circle><path id="p1" class="xo"></path>
+    <circle id="c2" class="xw"></circle><path id="p2" class="xw"></path>
+  </svg>
+</svg>
+<div id="info"><div id="main">—</div><div id="note"></div></div>
+</div>
+<script src="mfd.js"></script>
+<script src="steer-calc.js"></script>
+<script>
+(function () {
+  'use strict';
+  MFD.init('steer');
+  document.getElementById('mfd-status').innerHTML = '<span id="conn" class="pill">…</span>';
+  var C = window.SteerCalc, D2R = C.D2R, KN = C.KN;
+  var $ = function (id) { return document.getElementById(id); };
+  var FRESH = 10000, v = {}, polar = null, nav = null, routes = [], R0 = 40;
+
+  function xhr(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.timeout = 5000;
+    x.onload = function () { cb(x.status >= 200 && x.status < 300 ? x.responseText : null); };
+    x.onerror = x.ontimeout = function () { cb(null); };
+    x.send();
+  }
+  function json(t) { try { return JSON.parse(t); } catch (e) { return null; } }
+  function val(p) { var x = v[p]; return x && Date.now() - x.t < FRESH ? x.v : null; }
+
+  // ── SignalK (nur lesen) ──
+  var PATHS = ['navigation.position', 'navigation.headingTrue', 'navigation.headingMagnetic', 'navigation.magneticVariation', 'navigation.courseOverGroundTrue',
+    'navigation.speedOverGround', 'navigation.speedThroughWater', 'environment.wind.speedApparent', 'environment.wind.angleApparent',
+    'environment.wind.speedTrue', 'environment.wind.angleTrueWater'];
+  var ws = null, lastRx = 0;
+  function connect() {
+    try { if (ws) ws.close(); } catch (e) {}
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/signalk/v1/stream?subscribe=none&sendCachedValues=true');
+    ws.onopen = function () {
+      lastRx = Date.now();
+      ws.send(JSON.stringify({ context: 'vessels.self', subscribe: PATHS.map(function (p) { return { path: p, policy: 'instant', minPeriod: 250 }; }) }));
+    };
+    ws.onmessage = function (e) {
+      lastRx = Date.now();
+      var d = json(e.data);
+      if (!d || !d.updates) return;
+      d.updates.forEach(function (u) { (u.values || []).forEach(function (x) { v[x.path] = { v: x.value, t: Date.now() }; }); });
+    };
+  }
+  setInterval(function () { if (!ws || ws.readyState === 3 || Date.now() - lastRx > 15000) connect(); }, 5000);
+  connect();
+
+  // ── Polare, aktive Navigation, Nachtmodus ──
+  function loadPolar() { xhr('/tiles/api/boat/polar', function (t) { if (t != null) polar = t ? C.parsePolar(t) : null; }); }
+  function loadNav() { xhr('/tiles/api/nav', function (t) { var j = json(t); if (j) nav = j; }); }
+  function loadRoutes() { xhr('/tiles/api/routes', function (t) { var j = json(t); if (j) routes = j; }); }
+  loadPolar(); loadNav(); loadRoutes();
+  setInterval(loadNav, 5000);
+  setInterval(loadRoutes, 60000);
+  setInterval(loadPolar, 600000);
+  function target() {
+    if (!nav) return null;
+    if (nav.goto) return nav.goto;
+    if (!nav.route) return null;
+    for (var i = 0; i < routes.length; i++) if (routes[i].id === nav.route) {
+      var p = routes[i].pts;
+      return p.length >= 2 ? p[Math.max(1, Math.min(p.length - 1, nav.leg))] : null;
+    }
+    return null;
+  }
+
+  // ── Glättung wie in der Radar-App (2,5 s, Winkel als Vektor) ──
+  var sm = {};
+  function smooth(k, x, angle) {
+    if (x == null) { delete sm[k]; return null; }
+    var now = Date.now(), o = sm[k];
+    if (!o || now - o.t > 5000) { sm[k] = { v: x, s: Math.sin(x), c: Math.cos(x), t: now }; return x; }
+    var f = 1 - Math.exp(-(now - o.t) / 2500);
+    o.t = now;
+    if (angle) { o.s += (Math.sin(x) - o.s) * f; o.c += (Math.cos(x) - o.c) * f; o.v = Math.atan2(o.s, o.c); } else o.v += (x - o.v) * f;
+    return o.v;
+  }
+
+  // ── Größen wie im Vorbild: Kreis und Punkt gleich groß, Radius ≈ 10 % der Breite bzw. 15 % der Höhe ──
+  function layout() {
+    var w = $('stage').clientWidth, h = $('stage').clientHeight, sw;
+    R0 = Math.max(16, Math.min(w * 0.1, h * 0.15));
+    sw = Math.max(3, R0 * 0.09);
+    var d = 'M0 ' + -R0 * 1.8 + 'V' + -R0 + 'M0 ' + R0 + 'V' + R0 * 1.8 + 'M' + -R0 * 1.8 + ' 0H' + -R0 + 'M' + R0 + ' 0H' + R0 * 1.8;
+    ['c1', 'c2'].forEach(function (id) { $(id).setAttribute('r', R0); });
+    $('p1').setAttribute('d', d); $('p2').setAttribute('d', d);
+    $('c1').style.strokeWidth = $('p1').style.strokeWidth = sw * 1.8;
+    $('c2').style.strokeWidth = $('p2').style.strokeWidth = sw;
+    $('dot').setAttribute('r', R0);
+    $('dot').style.strokeWidth = sw * 0.5;
+    $('spd').style.strokeWidth = sw * 1.3;
+    $('info').style.top = (h / 2 + 2 * R0) + 'px';
+  }
+  window.addEventListener('resize', layout);
+  layout();
+
+  var MODES = { up: 'Upwind', down: 'Downwind', reach: 'Reaching', wpt: 'Waypoint' };
+  function kn(x) { return x == null ? '—' : x.toFixed(1); }
+  function render() {
+    var live = ws && ws.readyState === 1 && Date.now() - lastRx < 15000;
+    $('conn').textContent = live ? 'SignalK live' : 'SignalK: no connection';
+    $('conn').className = 'pill ' + (live ? 'ok' : 'bad');
+    var hdg = val('navigation.headingTrue');
+    if (hdg == null && val('navigation.headingMagnetic') != null) hdg = val('navigation.headingMagnetic') + (val('navigation.magneticVariation') || 0);
+    if (hdg == null) hdg = val('navigation.courseOverGroundTrue');
+    var stw = val('navigation.speedThroughWater'), sog = val('navigation.speedOverGround');
+    var boat = stw != null ? stw : sog;
+    var tws = val('environment.wind.speedTrue'), twa = val('environment.wind.angleTrueWater');
+    var aws = val('environment.wind.speedApparent'), awa = val('environment.wind.angleApparent');
+    if ((tws == null || twa == null) && aws != null && awa != null && boat != null) { var tw = C.trueWind(aws, awa, boat); tws = tw.tws; twa = tw.twa; }
+    tws = smooth('tws', tws); twa = smooth('twa', twa, true);
+    var speed = smooth('spd', boat);
+    var to = target(), p = val('navigation.position'), pos = p && p.latitude != null ? { lat: p.latitude, lon: p.longitude } : null;
+    var brg = to && pos ? C.bearing(pos, to) : null;
+    var r = hdg == null || (twa == null && brg == null) ? null : C.steerTarget({ hdg: hdg, twa: twa, tws: tws, speed: speed, polar: polar, brg: brg, fallback: { up: 45, down: 150 } });
+
+    var dot = $('dot'), spd = $('spd');
+    if (r && r.off != null) {
+      dot.setAttribute('cx', (50 + Math.max(-1, Math.min(1, r.off / D2R / 40)) * 45) + '%');
+      dot.setAttribute('visibility', 'visible');
+    } else dot.setAttribute('visibility', 'hidden');
+    if (r && r.ratio != null) {
+      var y = (100 - r.ratio * 50) + '%';
+      spd.setAttribute('y1', y); spd.setAttribute('y2', y);
+      spd.setAttribute('visibility', 'visible');
+    } else spd.setAttribute('visibility', 'hidden');
+
+    var notes = [];
+    if (r) {
+      $('main').innerHTML = '<span>' + MODES[r.mode] + (r.targetTwa != null ? ' · TWA ' + r.targetTwa + '°' : '') +
+        (r.off != null && r.mode !== 'reach' ? ' · ' + Math.round(r.off / D2R) + '°' : '') + '</span><span>' +
+        (stw != null ? 'STW ' : 'SOG ') + kn(speed == null ? null : speed / KN) + ' / ' + kn(r.targetBsp) + ' kn</span>';
+      if (stw == null && sog != null) notes.push('No STW – speed from SOG');
+      if (!polar) notes.push('No polar – no target speed');
+    } else {
+      $('main').textContent = '—';
+      notes.push('No heading or wind data');
+    }
+    $('note').textContent = notes.join(' · ');
+  }
+  setInterval(render, 500);
+  render();
+})();
+</script>
+</body>
+</html>

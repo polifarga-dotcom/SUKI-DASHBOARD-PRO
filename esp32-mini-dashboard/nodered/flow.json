@@ -2443,7 +2443,7 @@
           "830729153c0ff6c8"
         ]
       ],
-      "func": "const c = flow.get('anchor') || {};\nconst st = (flow.get('state') || {}).anchor || {};\nconst a = c.data && c.data.anchor;\nmsg.payload = { anchor: a ? Object.assign({}, a, { alarming: st.st === 'alarm' }) : null, dist_m: st.dist, local: !!st.local };\nreturn msg;",
+      "func": "const c = flow.get('anchor') || {};\nconst st = (flow.get('state') || {}).anchor || {};\nconst a = c.data && c.data.anchor;\n// Bootsdaten aus dem SignalK-Cache (Baumform wie die SignalK-REST-API) – die Seite braucht so keinen Port 3000\nconst d = (k) => { const o = flow.get('sk_' + k); return (o && o.data) || {}; };\nconst nv = d('nav'), wd = d('wind'), dp = d('depth');\nconst sk = { navigation: { position: nv.position, headingTrue: nv.headingTrue, headingMagnetic: nv.headingMagnetic },\n    environment: { wind: { angleApparent: wd.angleApparent, speedApparent: wd.speedApparent }, depth: { belowKeel: dp.belowKeel, belowTransducer: dp.belowTransducer } } };\nmsg.payload = { anchor: a ? Object.assign({}, a, { alarming: st.st === 'alarm' }) : null, dist_m: st.dist, local: !!st.local, sk };\nreturn msg;",
       "outputs": 1,
       "timeout": 0,
       "noerr": 0,

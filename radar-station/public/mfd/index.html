@@ -3,25 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SUKI Alarms</title>
+<title>SUKI Alarms &amp; Watch</title>
 <!-- Alarm- & Wache-Seite für den B&G Zeus (eingebauter Browser ≈ Chrome 69): nur ES5/XHR, keine Module.
      Daten: Node-RED (/esp-dash/api, gemeinsamer Alarm mit Piezo, Mini Dash, Cabin Watch, Radar-App)
      und chart-proxy (/tiles/api/shared = Wachalarm aller Geräte). Ausgeliefert von nginx :8090/mfd/. -->
+<link rel="stylesheet" href="mfd.css">
 <style>
-  :root { --bg: #0b1220; --card: #141e30; --line: #24324d; --tx: #e6edf7; --mut: #8a99b4; --ok: #2fbf71; --warn: #f2a13b; --al: #e5484d; --acc: #3d8bfd; }
-  .night { --bg: #000; --card: #0a0000; --line: #2a0000; --tx: #d23030; --mut: #7a1a1a; --ok: #8a1a1a; --warn: #b02020; --al: #ff2a2a; --acc: #9a2020; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; -webkit-user-select: none; user-select: none; }
-  body { display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  header > * + * { margin-left: 14px; }
-  header h1 { margin: 0; font-size: 22px; letter-spacing: 1px; flex: 1; }
-  .pill { padding: 4px 10px; border-radius: 999px; font-size: 14px; border: 1px solid var(--line); color: var(--mut); }
-  .pill.ok { color: var(--ok); border-color: var(--ok); }
-  .pill.bad { color: var(--al); border-color: var(--al); }
-  #clock { font-size: 22px; font-variant-numeric: tabular-nums; }
-  a.btn, button { font: inherit; color: var(--tx); background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 12px 16px; font-size: 19px; text-decoration: none; text-align: center; cursor: pointer; }
-  button:active, a.btn:active { filter: brightness(1.4); }
   /* passt ohne Scrollen auf den kleinsten Zeus³S (9" = 1280×720); größere Schirme bekommen mehr Kalender */
   main { flex: 1; display: flex; align-items: stretch; padding: 6px; overflow: hidden; min-height: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; }
@@ -59,8 +46,6 @@
   .night #wSum.soon, .night .kv.soon, .night .kv.soon b { color: var(--al); }
   .night li { background: rgba(255, 0, 0, .07); }
   .night li.warn { background: transparent; }
-  .night .pill.ok { color: var(--mut); border-color: var(--mut); }
-  .night a.btn, .night button { border-color: #2a0000; }
   #wSum { font-size: 20px; text-align: right; white-space: nowrap; }
   #wSum b { font-weight: 800; }
   #wSum.soon { color: #f2b705; }
@@ -93,13 +78,6 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>SUKI · ALARMS</h1>
-  <span id="conn" class="pill">…</span>
-  <span id="clock">--:--</span>
-  <a id="anchorLink" class="btn" href="#">Anchor</a>
-  <button id="nightBtn">Night</button>
-</header>
 <main>
   <div class="col">
   <section class="card alarms">
@@ -150,12 +128,13 @@
     </section>
   </div>
 </main>
+<script src="mfd.js"></script>
 <script>
 (function () {
   'use strict';
   var NR = '/esp-dash/api', SHARED = '/tiles/api/shared';
   var $ = function (id) { return document.getElementById(id); };
-  var st = null, sh = null, shAt = 0, nrOk = false, nightManual = null;
+  var st = null, sh = null, shAt = 0, nrOk = false;
 
   function xhr(method, url, body, cb) {
     var x = new XMLHttpRequest();
@@ -184,11 +163,8 @@
   function render() {
     $('conn').textContent = nrOk ? 'live' : 'no connection';
     $('conn').className = 'pill ' + (nrOk ? 'ok' : 'bad');
-    var night = nightManual != null ? nightManual : !!(st && st.night);
-    document.documentElement.className = night ? 'night' : '';
-    $('nightBtn').textContent = night ? 'Day' : 'Night';
     if (!st) return;
-    $('clock').textContent = st.time || '--:--';
+    MFD.state(st);
     var keys = st.alarmKeys || [], acked = st.ackedKeys || [];
     var texts = st.msg ? String(st.msg).split('  |  ') : [];
     var html = '';
@@ -267,13 +243,8 @@
     xhr('GET', '/tiles/api/track/dist?since=' + (Date.now() - 86400000), null, function (ok, j) { $('run24').textContent = ok && j ? nm(j.dist) : '—'; });
   }
 
-  // Anker-App (Zeus-Kachel) läuft auf Node-RED :1880
-  $('anchorLink').href = 'http://' + location.hostname + ':1880/mfd-anchor/';
-  $('nightBtn').onclick = function () {
-    var cur = document.documentElement.className === 'night';
-    nightManual = !cur;
-    render();
-  };
+  MFD.init('alarms');
+  $('mfd-status').innerHTML = '<span id="conn" class="pill">…</span>';
 
   pollState(); pollShared(); pollRun();
   setInterval(pollState, 1500);

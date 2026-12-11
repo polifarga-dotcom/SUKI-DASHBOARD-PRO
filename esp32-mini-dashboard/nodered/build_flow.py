@@ -853,7 +853,12 @@ fn('MFD Zustand', """\
 const c = flow.get('anchor') || {};
 const st = (flow.get('state') || {}).anchor || {};
 const a = c.data && c.data.anchor;
-msg.payload = { anchor: a ? Object.assign({}, a, { alarming: st.st === 'alarm' }) : null, dist_m: st.dist, local: !!st.local };
+// Bootsdaten aus dem SignalK-Cache (Baumform wie die SignalK-REST-API) – die Seite braucht so keinen Port 3000
+const d = (k) => { const o = flow.get('sk_' + k); return (o && o.data) || {}; };
+const nv = d('nav'), wd = d('wind'), dp = d('depth');
+const sk = { navigation: { position: nv.position, headingTrue: nv.headingTrue, headingMagnetic: nv.headingMagnetic },
+    environment: { wind: { angleApparent: wd.angleApparent, speedApparent: wd.speedApparent }, depth: { belowKeel: dp.belowKeel, belowTransducer: dp.belowTransducer } } };
+msg.payload = { anchor: a ? Object.assign({}, a, { alarming: st.st === 'alarm' }) : null, dist_m: st.dist, local: !!st.local, sk };
 return msg;""", 340, 1880, [['mfd antwort']])
 http_out('mfd antwort', 540, 1900)
 http_in('POST mfd', '/esp-dash/api/mfd', 'post', 150, 1920, 'MFD Aktion')

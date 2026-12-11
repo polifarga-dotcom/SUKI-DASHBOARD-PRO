@@ -37,3 +37,25 @@ describe('steerTarget', () => {
 		expect(r.ratio).toBeNull();
 	});
 });
+
+// B&G-Zeus-Seite (public/mfd/steer-calc.js, ES5) muss genauso rechnen wie die App
+describe('steer-calc.js (Zeus)', () => {
+	const mod = { exports: {} as any };
+	new Function('module', readFileSync(new URL('../../public/mfd/steer-calc.js', import.meta.url), 'utf8'))(mod);
+	const Z = mod.exports;
+	const zp = Z.parsePolar(readFileSync(new URL('./fixtures/polar-neel47.txt', import.meta.url), 'utf8'));
+	it('liest die Polare gleich', () => expect(zp).toEqual(polar));
+	it('gleiche Ziele und Fahrtverhältnisse', () => {
+		for (const s of [
+			{ ...base, twa: 60 * D2R, speed: 4 * KN },
+			{ ...base, twa: -170 * D2R, speed: 30 * KN },
+			{ ...base, twa: 100 * D2R, speed: 6 * KN },
+			{ ...base, hdg: 10 * D2R, twa: 80 * D2R, brg: 30 * D2R, speed: 5 * KN },
+			{ ...base, polar: null, twa: 50 * D2R, speed: 5 * KN },
+		])
+		{
+			const z = Z.steerTarget({ ...s, polar: s.polar ? zp : null }), a = steerTarget(s);
+			expect({ ...z, off: z.off?.toFixed(9) }).toEqual({ ...a, off: a.off?.toFixed(9) });
+		}
+	});
+});
