@@ -30,7 +30,12 @@ export const nr = $state({
 	/** aktive Rigg-Alarme aus Node-RED (Schlüssel rig_port / rig_sb) */
 	rigAlarms: [] as NrRigAlarm[],
 	/** Motor aus Node-RED: Drehzahl nur frisch (≤ 30 s), Temperatur mit Live-Kennung und Status ok/warn/alarm */
-	engine: null as null | { on: boolean; rpm: number | null; temp: number | null; tempLive: boolean; hrs: number | null; tst: string; twarn?: number; talarm?: number },
+	engine: null as null | {
+		on: boolean; rpm: number | null; temp: number | null; tempLive: boolean; hrs: number | null; tst: string; twarn?: number; talarm?: number;
+		max?: number; red?: number; g0?: number; g1?: number; svcInt?: number; svcLeft?: number | null; lph?: number | null; est?: boolean;
+		fuelPct?: number | null; fuelL?: number | null; day?: boolean; dayPct?: number | null; dayL?: number | null; daySt?: string; totalL?: number | null;
+		rangeH?: number | null; rangeNm?: number | null; rangePlan?: boolean; planLph?: number; planSog?: number; sog?: number | null;
+	},
 	/** Rigg-Alarm-Einstellung in Node-RED (gilt für Mini Dash, Cabin Watch, Piezo und diese App) */
 	rigCfg: null as null | { on: boolean; warn: number; alarm: number },
 	aisAlarms: [] as NrAisAlarm[],
@@ -141,6 +146,13 @@ export function setAisSource(src: 'suki' | 'cortex') {
 	return fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aisSource: src }) })
 		.then(poll)
 		.catch(() => {});
+}
+
+/** Service-Zähler zurücksetzen wie am Mini Dash: Service erledigt bei Motorstunde h */
+export function setServiceAt(h: number) {
+	return fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ svcAt: h }) })
+		.then((r) => (r.ok ? poll().then(() => true) : false))
+		.catch(() => false);
 }
 
 /** quittiert in Node-RED alle gerade aktiven Alarme (wie die Taste am Mini Dash) */

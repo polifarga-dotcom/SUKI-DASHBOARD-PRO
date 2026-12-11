@@ -521,10 +521,12 @@ const rateM3s = E.fuel ? lv(E.fuel.rate) : null;
 // Letzte bekannte Werte merken (werden in engine.json auf dem Pi gesichert)
 const last = flow.get('eng_last') || {};
 if (runS != null) last.hours = runS / 3600;
-if (tempK != null) last.tempC = tempK - 273.15;
+if (tempK != null) { last.tempC = tempK - 273.15; last.tempT = now; }
 if (runS != null || tempK != null) last.t = now;
 flow.set('eng_last', last);
 const running = rpm != null && rpm > 50;
+// letzte Motortemperatur nur 15 min nach dem letzten Messwert zeigen, danach nichts (kein Altwert für immer)
+const tempShow = tempK != null || (last.tempT != null && now - last.tempT < 900000);
 
 // Verbrauch: Sensor (fuel.rate) bevorzugt, sonst Kurve l/h über Drehzahl, linear interpoliert
 function curveLph(r) {
@@ -590,7 +592,7 @@ const rangeSog = rangePlan ? cfg.planSog : sog;
 const engine = {
     on: running, rpm: rpm != null ? rpm : (eId ? 0 : null), max: cfg.engMaxRpm, red: cfg.engRedRpm,
     g0: cfg.engGreenFrom, g1: cfg.engGreenTo,
-    temp: last.tempC != null ? Math.round(last.tempC) : null, tempLive: tempK != null,
+    temp: tempShow && last.tempC != null ? Math.round(last.tempC) : null, tempLive: tempK != null,
     hrs: last.hours != null ? Math.round(last.hours * 10) / 10 : null,
     svcInt: cfg.svcInt, svcAt: cfg.svcAt > 0 ? cfg.svcAt : null,
     svcLeft: cfg.svcAt > 0 && last.hours != null ? Math.round((cfg.svcAt + cfg.svcInt - last.hours) * 10) / 10 : null,

@@ -1,7 +1,7 @@
 <script lang="ts">
 	// System: Energiefluss (Cerbo über Node-RED, wie Mini Dash Screen 2), Batterien, Solar, Tanks und Shelly-Schalter
 	import { onMount } from 'svelte';
-	import { nr } from '../data/nodered.svelte';
+	import { nr, setServiceAt } from '../data/nodered.svelte';
 	import { shelly, loadShelly, switchShelly, scanShelly } from '../data/shelly.svelte';
 	import { t } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
@@ -35,6 +35,32 @@
 		return d;
 	}
 	const TANK_COL: Record<string, string> = { water: 'var(--accent)', fuel: '#d9a441', black: '#8d7a68' };
+
+	// Motor & Reichweite wie Mini Dash Screen „Engine“: Drehzahlmesser 240°, rechts Kacheln
+	const eg = $derived(nr.ok ? nr.engine : null);
+	const max = $derived(eg?.max || 3000);
+	const red = $derived(eg?.red || 2700);
+	const rpm = $derived(eg?.on ? eg.rpm : null);
+	const ticks = $derived(Array.from({ length: Math.floor(max / 100) + 1 }, (_, i) => i * 100));
+	const ang = (v: number) => -120 + (Math.max(0, Math.min(max, v)) / max) * 240;
+	const pol = (r: number, a: number) => [100 + r * Math.sin((a * Math.PI) / 180), 100 - r * Math.cos((a * Math.PI) / 180)];
+	function arc(r: number, a0: number, a1: number) {
+		const [x0, y0] = pol(r, a0), [x1, y1] = pol(r, a1);
+		return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
+	}
+	const needle = $derived.by(() => {
+		const a = ang(rpm ?? 0);
+		return [pol(74, a), pol(5, a - 90), pol(16, a + 180), pol(5, a + 90)].map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
+	});
+	/** Service-Reset-Dialog: gewählte Motorstunde, null = zu */
+	let svc = $state<number | null>(null);
+	let svcErr = $state(false);
+	async function svcSave() {
+		svcErr = !(await setServiceAt(svc!));
+		if (!svcErr) svc = null;
+	}
+	const svcOk = $derived(eg?.svcLeft != null && (eg.svcInt ?? 0) > 0);
+	const onBoard = $derived(eg?.totalL != null ? ` · ${t('{l} l on board', { l: eg.totalL })}` : '');
 </script>
 
 {#snippet statBtn(k: string, kind: 'water' | 'fuel' | 'battery' | 'solar', title: string)}
@@ -103,6 +129,79 @@
 			{#if shelly.err}<p class="err small">{t(shelly.err)}</p>{/if}
 			<button class="mini" onclick={scanShelly} disabled={shelly.scanning}>{shelly.scanning ? t('searching…') : t('Search again')}</button>
 		</section>
+
+		<section class="card span2">
+			<h3>{t('Engine & range')}</h3>
+			{#if eg}
+				<div class="eng">
+					<svg class="tacho" viewBox="0 0 200 172" role="img" aria-label="{t('Engine speed')}: {rpm ?? '—'} rpm">
+						<path class="trk" d={arc(80, -120, 120)} />
+						<path class="grn" d={arc(91, ang(eg.g0 ?? 1800), ang(eg.g1 ?? 2200))} />
+						<path class="redz" d={arc(91, ang(red), 120)} />
+						{#if rpm}<path class="val" class:hi={rpm >= red} d={arc(80, -120, ang(rpm))} />{/if}
+						{#each ticks as k}
+							{@const maj = k % 500 === 0}
+							{@const [x0, y0] = pol(maj ? 66 : 70, ang(k))}{@const [x1, y1] = pol(76, ang(k))}{@const [lx, ly] = pol(54, ang(k))}
+							<line class="tick" class:maj x1={x0} y1={y0} x2={x1} y2={y1} />
+							{#if maj}<text class="tl" x={lx} y={ly + 4.5}>{k / 100}</text>{/if}
+						{/each}
+						<!-- Nadel immer sichtbar, bei Motor aus auf 0 (wie Mini Dash) -->
+						<polygon class="needle" points={needle} /><circle class="hub" cx="100" cy="100" r="7" />
+						<text class="rpm num" x="100" y="148">{rpm ?? '—'}</text>
+						<text class="unit" x="100" y="164">{rpm == null ? t('engine off') : 'RPM'}</text>
+					</svg>
+					<div class="etiles">
+						<div class="et {eg.tst}">
+							<span class="lbl">{t('Temperature')}{#if eg.talarm != null}<span class="thr num">max {eg.talarm} °C</span>{/if}</span>
+							<b class="num">{eg.temp != null ? `${eg.temp} °C` : '—'}</b><span class="sub">{eg.tempLive ? t('coolant') : eg.temp != null ? t('last known') : ''}</span>
+						</div>
+						<div class="et">
+							<span class="lbl">{t('Engine hours')}{#if eg.hrs != null && svc == null}<button class="stat" onclick={() => (svc = Math.round(eg.hrs!))} title={t('Reset service counter')} aria-label={t('Reset service counter')}><Icon name="edit" size={15} /></button>{/if}</span>
+							<b class="num">{eg.hrs != null ? `${f(eg.hrs, 1)} h` : '—'}</b>
+							{#if svc != null}
+								<span class="sub">{t('Service done at engine hours')}</span>
+								<div class="svrow">
+									<button disabled={svc <= 0} onclick={() => (svc = Math.max(0, svc! - 1))} aria-label={t('One hour less')}><Icon name="minus" size={16} /></button>
+									<b class="num">{svc} h</b>
+									<button disabled={svc >= Math.ceil(eg.hrs ?? 0)} onclick={() => (svc = Math.min(Math.ceil(eg.hrs ?? 0), svc! + 1))} aria-label={t('One hour more')}><Icon name="plus" size={16} /></button>
+								</div>
+								<div class="svrow act">
+									<button onclick={() => ((svc = null), (svcErr = false))}>{t('Cancel')}</button>
+									<button class="pri" onclick={svcSave}><Icon name="check" size={16} /> {t('Reset')}</button>
+								</div>
+								{#if svcErr}<span class="sub over">{t('Could not save – Node-RED not reachable.')}</span>{/if}
+							{:else if svcOk}
+								<span class="sub" class:over={eg.svcLeft! < 0}>{eg.svcLeft! >= 0 ? t('service in {h} h', { h: Math.round(eg.svcLeft!) }) : t('service overdue +{h} h', { h: Math.round(-eg.svcLeft!) })}</span>
+								<div class="bar thin"><i class={eg.svcLeft! < 0 ? 'alarm' : 'ok'} style="width:{Math.max(0, Math.min(100, ((eg.svcInt! - eg.svcLeft!) / eg.svcInt!) * 100))}%"></i></div>
+							{/if}
+						</div>
+						<div class="et">
+							<span class="lbl">{t('Fuel rate')}</span>
+							<b class="num">{eg.lph != null ? `${f(eg.lph, 1)} l/h` : '—'}</b>
+							<span class="sub">{eg.lph != null ? (eg.est ? t('estimated from rpm') : t('sensor')) : eg.on ? '' : t('engine off')}</span>
+						</div>
+						<div class="et">
+							<span class="lbl">{t('Diesel')}{#if eg.totalL != null}<span class="thr num">{eg.totalL} l</span>{/if}</span>
+							<div class="row"><span>{t('Main')}</span><span class="num">{f(eg.fuelPct)} % <span class="muted">{eg.fuelL != null ? `${eg.fuelL} l` : ''}</span></span></div>
+							<div class="bar thin"><i style="width:{Math.max(0, Math.min(100, eg.fuelPct ?? 0))}%; background:{TANK_COL.fuel}"></i></div>
+							{#if eg.day}
+								<div class="row"><span>{t('Day tank')}</span><span class="num" class:warn={eg.daySt === 'warn'} class:err={eg.daySt === 'high'}>{f(eg.dayPct)} % <span class="muted">{eg.dayL != null ? `${eg.dayL} l` : ''}</span></span></div>
+								<div class="bar thin"><i style="width:{Math.max(0, Math.min(100, eg.dayPct ?? 0))}%; background:#f5c76b"></i></div>
+							{/if}
+						</div>
+						<div class="et range">
+							<span class="lbl">{eg.rangePlan ? t('Range (planning)') : t('Range at current rpm')}</span>
+							<div class="rv"><b class="num">{eg.rangeH != null ? `${f(eg.rangeH, 1)} h` : '—'}</b>{#if eg.rangeNm != null}<b class="num">{eg.rangeNm} nm</b>{/if}</div>
+							<span class="sub">{eg.rangePlan
+								? t('engine off – planning {l} l/h at {k} kn', { l: f(eg.planLph, 1), k: eg.planSog ?? '—' })
+								: eg.rangeH == null ? t('engine off')
+								: eg.rangeNm != null ? t('at {l} l/h and {k} kn SOG', { l: f(eg.lph, 1), k: eg.sog ?? '—' })
+								: t('at {l} l/h (no SOG)', { l: f(eg.lph, 1) })}{onBoard}</span>
+						</div>
+					</div>
+				</div>
+			{:else}<p class="muted">{t('No engine data.')}</p>{/if}
+		</section>
 	</div>
 	{#if stats}<UsageStats {...stats} onclose={() => (stats = null)} />{/if}
 </div>
@@ -145,7 +244,42 @@
 	.small { font-size: 12px; }
 	.err { color: var(--alarm); }
 	.warn { color: var(--warn); }
+	.span2 { grid-column: span 2; }
+	.eng { display: grid; grid-template-columns: minmax(180px, 230px) 1fr; gap: 12px; align-items: center; }
+	.tacho { width: 100%; }
+	.tacho path { fill: none; }
+	.tacho .trk { stroke: color-mix(in srgb, var(--text, #fff) 14%, transparent); stroke-width: 10; }
+	.tacho .val { stroke: var(--accent); stroke-width: 10; } .tacho .val.hi { stroke: var(--alarm); }
+	.tacho .grn { stroke: var(--ok); stroke-width: 5; } .tacho .redz { stroke: var(--alarm); stroke-width: 5; }
+	.tacho .tick { stroke: color-mix(in srgb, var(--text, #fff) 55%, transparent); stroke-width: 1.2; }
+	.tacho .tick.maj { stroke: var(--text, #fff); stroke-width: 2.5; }
+	.tacho .tl { fill: var(--text, #fff); font-size: 13px; font-weight: 700; text-anchor: middle; }
+	.tacho .needle { fill: var(--alarm); }
+	.tacho .hub { fill: var(--panel-2); stroke: var(--alarm); stroke-width: 2.5; }
+	.tacho .rpm { fill: var(--text, #fff); font-size: 26px; font-weight: 700; text-anchor: middle; }
+	.tacho .unit { fill: var(--muted, #8aa); font-size: 10px; text-anchor: middle; letter-spacing: 0.06em; }
+	.etiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
+	.et { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+	.et.warn { border-color: var(--warn); } .et.alarm { border-color: var(--alarm); }
+	.et b { font-size: 20px; }
+	.et .row { font-size: 13px; }
+	.thr { margin-left: auto; font-size: 11px; }
+	.sub.over { color: var(--alarm); }
+	.bar.thin { height: 6px; }
+	.range { grid-column: 1 / -1; }
+	.svrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+	.svrow button { min-height: 36px; flex: 1; gap: 4px; min-width: 0; padding: 4px 6px; }
+	.svrow.act { flex-wrap: wrap; }
+	.svrow.act button { flex: 1 1 100px; }
+	.svrow b { flex: 1; text-align: center; font-size: 18px; }
+	.svrow .pri { border-color: var(--accent); color: var(--accent); }
+	.rv { display: flex; gap: 24px; }
+	@container screens (max-width: 820px) {
+		.eng { grid-template-columns: 1fr; }
+		.tacho { max-width: 240px; justify-self: center; }
+	}
 	@container screens (max-width: 520px) {
+		.span2 { grid-column: auto; }
 		.flow { grid-template-columns: repeat(2, 1fr); }
 		.grid { grid-template-columns: 1fr; padding: 8px; }
 	}
