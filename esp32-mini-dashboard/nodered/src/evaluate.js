@@ -320,6 +320,13 @@ function fmtTTG(s) {
     const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600);
     return d > 0 ? `${d}d ${h}h` : `${h}h ${Math.floor((s % 3600) / 60)}m`;
 }
+// Zeit bis voll beim aktuellen Ladestrom: entnommene Ah des Shunts / Ladestrom, „1:45“ (über 48 h oder < 0,5 A leer)
+function fmtTTF(primB, a) {
+    const c = primB ? vic['battery/' + primB + '/ConsumedAmphours'] : null;
+    if (!isNum(c) || c >= 0 || !isNum(a) || a < 0.5) return '';
+    const m = Math.round(-c / a * 60);
+    return m > 2880 ? '' : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+}
 const SYS_STATE = { 0: 'Off', 1: 'Low power', 2: 'Fault', 3: 'Bulk', 4: 'Absorption', 5: 'Float', 6: 'Storage',
     7: 'Equalize', 8: 'Passthru', 9: 'Inverting', 10: 'Assisting', 11: 'Power supply', 244: 'Sustain',
     252: 'Ext. control', 256: 'Discharging', 257: 'Sustain', 258: 'Recharge', 259: 'Scheduled' };
@@ -355,7 +362,7 @@ if (vic._t && now - vic._t < 60000) {
             yest: pvYest.length ? Math.round(pvYest.reduce((a, b) => a + b, 0) * 100) / 100 : null, mppts: mppts.slice(0, 6) },
         bat: { soc: r0(V('Dc/Battery/Soc')), v: V('Dc/Battery/Voltage') != null ? Math.round(V('Dc/Battery/Voltage') * 100) / 100 : null,
             a: r1(V('Dc/Battery/Current')), w: r0(V('Dc/Battery/Power')),
-            st: ['Idle', 'Charging', 'Discharging'][bState] || '--', ttg: fmtTTG(V('Dc/Battery/TimeToGo')),
+            st: ['Idle', 'Charging', 'Discharging'][bState] || '--', ttg: fmtTTG(V('Dc/Battery/TimeToGo')), ttf: fmtTTF(primB, V('Dc/Battery/Current')),
             n: primB && vic['battery/' + primB + '/CustomName'] ? String(vic['battery/' + primB + '/CustomName']).slice(0, 16) : '' },
         bats: bats.slice(0, 3),
         dc: { w: r0(V('Dc/System/Power')) },

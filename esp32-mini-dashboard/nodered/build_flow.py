@@ -217,7 +217,7 @@ configs = [{'id': CERBO_BROKER, 'type': 'mqtt-broker', 'name': 'Cerbo GX (ESP-Da
 # zusätzlich: weitere Batterien (z. B. Starterbatterie) und einzelne MPPTs mit Namen — wie die Victron-Box der Pro App
 CERBO_TOPICS = ['N/+/system/0/#', 'N/+/solarcharger/+/History/Daily/0/Yield', 'N/+/vebus/+/Ac/ActiveIn/L1/V',
                 'N/+/solarcharger/+/History/Daily/1/Yield', 'N/+/solarcharger/+/Yield/Power', 'N/+/solarcharger/+/CustomName',
-                'N/+/battery/+/Soc', 'N/+/battery/+/Dc/0/Voltage', 'N/+/battery/+/Dc/0/Current', 'N/+/battery/+/CustomName']
+                'N/+/battery/+/Soc', 'N/+/battery/+/Dc/0/Voltage', 'N/+/battery/+/Dc/0/Current', 'N/+/battery/+/CustomName', 'N/+/battery/+/ConsumedAmphours']
 for i, t in enumerate(CERBO_TOPICS):
     add(f'Cerbo {i}', 'mqtt in', 150, 880 + i * 40, [['Victron speichern']], topic=t, qos='0',
         datatype='json', broker=CERBO_BROKER, nl=False, rap=True, rh=0, inputs=0)

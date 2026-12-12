@@ -84,7 +84,7 @@
 				<div class="box" class:on={!!e && e.inv.st !== 'Off'}><span class="lbl"><Icon name="power" size={15} /> {t('Inverter / charger')}</span><b>{e?.inv.st ?? '—'}</b><span class="sub num">{e && e.inv.w ? `${f(e.inv.w)} W` : ''}</span></div>
 				<div class="box" class:on={(e?.ac.w ?? 0) > 5}><span class="lbl">{t('AC loads')}</span><b class="num">{f(e?.ac.w)} W</b></div>
 				<div class="box" class:on={(e?.pv.w ?? 0) > 5}><span class="lbl"><Icon name="sun" size={15} /> {t('Solar')}{@render statBtn('solar', 'solar', t('Solar'))}</span><b class="num">{f(e?.pv.w)} W</b><span class="sub num">{e?.pv.a ? `${f(e.pv.a, 1)} A` : ''}</span></div>
-				<div class="box bat {socCls(e?.bat.soc)}"><span class="lbl"><Icon name="battery" size={15} /> {e?.bat.n || t('Battery')}{@render statBtn('battery', 'battery', e?.bat.n || t('Battery'))}</span><b class="num">{f(e?.bat.soc)} %</b><span class="sub num">{f(e?.bat.v, 2)} V · {f(e?.bat.a, 1)} A · {f(e?.bat.w)} W</span><span class="sub">{e ? t(e.bat.st) : ''}{e?.bat.ttg ? ` · ${e.bat.ttg}` : ''}</span></div>
+				<div class="box bat {socCls(e?.bat.soc)}"><span class="lbl"><Icon name="battery" size={15} /> {e?.bat.n || t('Battery')}{@render statBtn('battery', 'battery', e?.bat.n || t('Battery'))}</span><b class="num">{f(e?.bat.soc)} %</b><span class="sub num">{f(e?.bat.v, 2)} V · {f(e?.bat.a, 1)} A · {f(e?.bat.w)} W</span><span class="sub">{e ? (e.bat.st === 'Charging' && e.bat.ttf ? t('Full in {t} h', { t: e.bat.ttf }) : t(e.bat.st)) : ''}{e?.bat.ttg ? ` · ${e.bat.ttg}` : ''}</span></div>
 				<div class="box" class:on={(e?.dc.w ?? 0) > 5}><span class="lbl">{t('DC loads')}</span><b class="num">{f(e?.dc.w)} W</b></div>
 			</div>
 		</section>

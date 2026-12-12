@@ -69,7 +69,7 @@ export interface Energy {
 	ac: { w: number | null; hist?: (number | null)[] };
 	dc: { w: number | null; hist?: (number | null)[] };
 	pv: { w: number | null; a: number | null; today: number | null; yest: number | null; mppts: { n: string; w: number | null; kwh: number | null }[]; hist?: (number | null)[] };
-	bat: { soc: number | null; v: number | null; a: number | null; w: number | null; st: string; ttg: string; n: string; hist?: (number | null)[] };
+	bat: { soc: number | null; v: number | null; a: number | null; w: number | null; st: string; ttg: string; ttf?: string; n: string; hist?: (number | null)[] };
 	bats: { n: string; soc: number | null; v: number | null; a: number | null }[];
 }
 export interface Tank {
