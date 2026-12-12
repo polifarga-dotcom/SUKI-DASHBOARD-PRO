@@ -77,18 +77,21 @@ export function tick(db, cur, anchs, now) {
 	db.profiles ??= {};
 	db.seen ??= {};
 	db.notices ??= [];
-	// Freunde im AIS-Bereich (unabhängig vom Anker)
+	let open = db.visits.find((v) => v.to == null);
+	// quittierte Freund-Meldungen ohne Platz (vor 2026-12-12) dem Ankerplatz zuordnen, an dem sie kamen
+	for (const n of db.notices) if (n.acked && n.anch === undefined) ackAnch(db, n, db.visits.find((v) => v.from <= n.t && (v.to ?? Infinity) >= n.t)?.anch ?? '');
+	// Freunde im AIS-Bereich (unabhängig vom Anker); vor Anker je Platz und Boot nur bis zur ersten Quittung
 	for (const t of cur.ais?.targets ?? []) {
 		if (!t?.m || t.stale || !db.profiles[t.m]?.fav) continue;
-		if (now - (db.seen[t.m] ?? 0) > FRIEND_GAP_MS) {
-			const n = { id: `f${now}_${t.m}`, kind: 'friend', m: t.m, nm: t.nm || '', t: now, d: t.d ?? null };
+		const anch = a.act ? open?.anch : undefined;
+		if (now - (db.seen[t.m] ?? 0) > FRIEND_GAP_MS && !(anch && db.profiles[t.m].ackAnch?.includes(anch))) {
+			const n = { id: `f${now}_${t.m}`, kind: 'friend', m: t.m, nm: t.nm || '', t: now, d: t.d ?? null, ...(anch ? { anch } : {}) };
 			db.notices.push(n);
 			out.friends.push(n);
 		}
 		db.seen[t.m] = now;
 	}
 	if (db.notices.length > 50) db.notices = db.notices.slice(-50);
-	let open = db.visits.find((v) => v.to == null);
 	if (!a.act) {
 		if (open) open.to = now;
 		db.cand = {};
@@ -135,7 +138,8 @@ export function tick(db, cur, anchs, now) {
 			if (i < 0) open.boats.push(boat);
 			else open.boats[i] = { ...open.boats[i], ...boat, from: Math.min(open.boats[i].from, c.first), note: open.boats[i].note };
 		}
-		if (now - c.first >= MEET_MS && !open.met.some((x) => x.m === mmsi)) {
+		// Wiedersehen je Ankerplatz und Boot nur bis zur ersten Quittung (nicht bei jedem neuen Besuch)
+		if (now - c.first >= MEET_MS && !open.met.some((x) => x.m === mmsi) && !db.visits.some((v) => v.anch === open.anch && v.met?.some((x) => x.m === mmsi && x.acked))) {
 			const prev = db.visits.filter((v) => v !== open && v.boats.some((b) => b.m === mmsi)).map((v) => ({ visit: v.id, anch: v.anch, name: anchs.find((x) => x.id === v.anch)?.name ?? '', from: v.from, to: v.to }));
 			if (prev.length) {
 				const meet = { m: mmsi, nm: c.nm, t: now, prev };
@@ -179,8 +183,14 @@ export function editProfile(db, mmsi, patch) {
 
 export function ackNotice(db, id) {
 	const n = (db.notices ?? []).find((x) => x.id === id);
-	if (n) n.acked = true;
+	if (n) (n.acked = true), ackAnch(db, n, n.anch ?? '');
 	return n ?? null;
+}
+/** Quittung merken: am Platz anch meldet sich dieser Freund nicht mehr */
+function ackAnch(db, n, anch) {
+	n.anch = anch;
+	const p = db.profiles?.[n.m];
+	if (anch && p && !(p.ackAnch ??= []).includes(anch)) p.ackAnch.push(anch);
 }
 
 export const emptyLog = fresh;

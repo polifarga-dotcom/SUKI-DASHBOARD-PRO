@@ -38,6 +38,32 @@ describe('anchorlog', () => {
 		expect(tick(db, st(true, [boat('7')], ...far), anchs, 103 * H).met).toEqual([]);
 		editVisit(db, db.visits[1].id, { ackMet: '7' });
 		expect(db.visits[1].met[0].acked).toBe(true);
+		// gleicher Platz, neuer Besuch → nach Quittung keine neue Meldung
+		tick(db, st(false), anchs, 104 * H);
+		tick(db, st(true, [boat('7')], ...far), anchs, 110 * H);
+		expect(tick(db, st(true, [boat('7')], ...far), anchs, 112 * H).met).toEqual([]);
+	});
+	it('Freund vor Anker: nach Quittung an diesem Platz nicht mehr, an anderem Platz wieder', () => {
+		const db = emptyLog(), anchs = [];
+		const fr = { m: '123456789', nm: 'F', e: 3000, n: 0, sog: 0, d: 1.6 };
+		editProfile(db, '123456789', { fav: true });
+		db.seen['123456789'] = 0;
+		anchs.push(tick(db, st(true), anchs, 0).newAnch);
+		const f1 = tick(db, st(true, [fr]), anchs, 7 * H).friends;
+		expect(f1[0].anch).toBe(anchs[0].id);
+		ackNotice(db, f1[0].id);
+		expect(db.profiles['123456789'].ackAnch).toEqual([anchs[0].id]);
+		expect(tick(db, st(true, [fr]), anchs, 20 * H).friends).toEqual([]); // 13 h weg, gleicher Platz
+		tick(db, st(false), anchs, 21 * H);
+		anchs.push(tick(db, st(true, [], 40, 10), anchs, 30 * H).newAnch);
+		expect(tick(db, st(true, [fr], 40, 10), anchs, 31 * H).friends.length).toBe(1); // anderer Platz
+		// alte Quittung ohne Platz wird nachträglich zugeordnet
+		const db2 = emptyLog();
+		editProfile(db2, '123456789', { fav: true });
+		db2.visits.push({ id: 'v1', anch: 'A', from: 0, to: null, boats: [], met: [] });
+		db2.notices.push({ id: 'n', kind: 'friend', m: '123456789', nm: 'F', t: 5, acked: true });
+		tick(db2, st(true), [], 10);
+		expect(db2.profiles['123456789'].ackAnch).toEqual(['A']);
 	});
 	it('ohne Node-RED nichts ändern; Notizen', () => {
 		const db = emptyLog();
