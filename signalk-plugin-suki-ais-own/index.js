@@ -52,7 +52,7 @@ module.exports = (app) => {
 		const pos = app.getSelfPath('navigation.position');
 		if (!pos || !pos.value || Date.now() - Date.parse(pos.timestamp) > 30000) return []; // keine alte Position melden
 		const sog = val('navigation.speedOverGround');
-		const msgs = [{ aistype: 18, repeat: 0, mmsi, sog: sog == null ? undefined : sog * 1.9438444924574, accuracy: 1, lon: pos.value.longitude, lat: pos.value.latitude, cog: deg(val('navigation.courseOverGroundTrue')), hdg: deg(val('navigation.headingTrue')) }];
+		const msgs = [{ aistype: 18, repeat: 0, mmsi, sog: sog == null ? undefined : sog * 1.9438444924574, accuracy: 1, lon: pos.value.longitude, lat: pos.value.latitude, cog: deg(val('navigation.courseOverGroundTrue')), hdg: deg(val('navigation.headingTrue') ?? (val('navigation.headingMagnetic') != null ? val('navigation.headingMagnetic') + (val('navigation.magneticVariation') ?? 0) : null)) }];
 		if (withStatic) {
 			const len = val('design.length')?.overall;
 			const beam = val('design.beam');

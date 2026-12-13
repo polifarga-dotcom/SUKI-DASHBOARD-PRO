@@ -107,6 +107,15 @@
 				<label class="ctl"><span>{t('Warning below satellites')} <b class="num">{g.minSats}</b></span><input type="range" min="0" max="12" step="1" value={g.minSats} oninput={(e) => setGpsConfig({ minSats: Number(e.currentTarget.value) })} /></label>
 			</div>
 			<div class="small">{t('Runs on the Pi for all displays. A jump only counts if the boat cannot have sailed that far; poor accuracy is reported after 30 s.')}</div>
+			{#if nr.gps?.srcN}<div class="small num">{t('{n} GPS receivers', { n: nr.gps.srcN })}{nr.gps.srcM != null ? ` · ${t('max. {m} m apart', { m: nr.gps.srcM })}` : ''}</div>{/if}
+			<label class="chk"><input type="checkbox" checked={g.spoof} onchange={(e) => setGpsConfig({ spoof: e.currentTarget.checked })} /> {t('Alarm on suspected GPS spoofing')}</label>
+			<div class="two">
+				<label class="ctl"><span>{t('GPS receivers apart from')} <b class="num">{g.srcM} m</b></span><input type="range" min="50" max="2000" step="50" value={g.srcM} oninput={(e) => setGpsConfig({ srcM: Number(e.currentTarget.value) })} /></label>
+				<label class="ctl"><span>{t('GPS time off from')} <b class="num">{g.timeS} s</b></span><input type="range" min="2" max="600" step="1" value={g.timeS} oninput={(e) => setGpsConfig({ timeS: Number(e.currentTarget.value) })} /></label>
+				<label class="ctl"><span>{t('COG off compass from')} <b class="num">{g.cogDeg}°</b></span><input type="range" min="20" max="180" step="5" value={g.cogDeg} oninput={(e) => setGpsConfig({ cogDeg: Number(e.currentTarget.value) })} /></label>
+				<label class="ctl"><span>{t('Track speed off SOG from')} <b class="num">{g.spdKn} kn</b></span><input type="range" min="1" max="20" step="1" value={g.spdKn} oninput={(e) => setGpsConfig({ spdKn: Number(e.currentTarget.value) })} /></label>
+			</div>
+			<div class="small">{t('Each check must hold for 60 s: the GPS receivers (ZG100, Cortex, Orca Core) disagree, GPS time differs from the Pi clock, course over ground differs from the compass (from 4 kn), or the speed along the track differs from SOG (also at least half of SOG).')}</div>
 		</section>
 	{/if}
 

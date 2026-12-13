@@ -745,8 +745,14 @@ function connectSignalK() {
 			/* ignore */
 		}
 	};
-	ws.onclose = () => setTimeout(connectSignalK, 5000);
-	ws.onerror = () => ws.close();
+	// Node 22: fehlgeschlagener Aufbau meldet nur error (kein close); close() im error-Handler ruft error erneut auf → Stack-Überlauf.
+	// Deshalb bei error oder close genau einmal neu verbinden, ohne close().
+	let retry = false;
+	ws.onclose = ws.onerror = () => {
+		if (retry) return;
+		retry = true;
+		setTimeout(connectSignalK, 5000);
+	};
 }
 connectSignalK();
 

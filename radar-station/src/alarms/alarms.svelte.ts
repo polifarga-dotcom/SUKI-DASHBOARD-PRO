@@ -264,8 +264,18 @@ export function evaluateAlarms(now = Date.now()) {
 		});
 
 	// GPS-Überwachung aus Node-RED: Position verloren bzw. Positionssprung (Störung/Spoofing)
+	const SPOOF: Record<string, (v: any) => string> = {
+		src: (v) => t('GPS receivers {m} m apart', { m: v }),
+		time: (v) => t('GPS time off by {s} s', { s: v }),
+		cog: (v) => t('course over ground {d}° off the compass', { d: v }),
+		spd: (v) => t('track speed {a} kn, SOG {b} kn', { a: v[0], b: v[1] })
+	};
 	for (const k of nr.gpsAlarms) {
 		const id = 'nr:' + k;
+		if (k === 'gps_spoof') {
+			want.set(id, { id, level: 'alarm', category: 'gps', title: t('GPS spoofing suspected'), detail: (nr.gps?.spoof ?? []).map((x) => SPOOF[x.k]?.(x.v) ?? x.k).join(' · '), advice: t('Do not trust the chart position: cross-check with radar, depth and bearings.') });
+			continue;
+		}
 		want.set(id, {
 			id,
 			level: 'alarm',

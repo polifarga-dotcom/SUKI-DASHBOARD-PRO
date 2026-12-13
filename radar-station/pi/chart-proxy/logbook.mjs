@@ -28,7 +28,7 @@ export function snapshot(sk, nr) {
 		lon: num(pos?.longitude, 1, 5),
 		cog: deg(val(nav.courseOverGroundTrue)),
 		sog: num(val(nav.speedOverGround), MS2KN),
-		hdg: deg(val(nav.headingTrue) ?? val(nav.headingMagnetic)),
+		hdg: deg(val(nav.headingTrue) ?? (val(nav.headingMagnetic) != null ? val(nav.headingMagnetic) + (val(nav.magneticVariation) ?? 0) : null)),
 		tws: num(tws, MS2KN),
 		twd: deg(val(env.wind?.directionTrue)),
 		aws: num(val(env.wind?.speedApparent), MS2KN) ?? num(nr?.wind?.kn),

@@ -40,7 +40,7 @@ export const nr = $state({
 	rigCfg: null as null | { on: boolean; warn: number; alarm: number },
 	aisAlarms: [] as NrAisAlarm[],
 	/** GPS-Überwachung (Node-RED): Status, Alter der Position, HDOP, Satelliten, Sprungweite */
-	gps: null as null | { st: 'ok' | 'warn' | 'alarm'; age: number | null; hdop: number | null; sats: number | null; jumpM: number | null },
+	gps: null as null | { st: 'ok' | 'warn' | 'alarm'; age: number | null; hdop: number | null; sats: number | null; jumpM: number | null; spoof?: { k: 'src' | 'time' | 'cog' | 'spd'; v: number | number[] }[]; srcN?: number; srcM?: number | null },
 	/** aktive GPS-Alarme (gps_lost / gps_jump) */
 	gpsAlarms: [] as string[],
 	/** GPS-Überwachung in Node-RED: Alarm ein, Position verloren nach s, Sprung ab m; Warnung ab HDOP / unter Satelliten */
@@ -188,7 +188,7 @@ export function setRigConfig(c: Partial<{ on: boolean; warn: number; alarm: numb
 		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rigAlarmOn: on, rigWarnT: warn, rigAlarmT: alarm }) }).catch(() => {});
 	}, 400);
 }
-export interface GpsCfg { on: boolean; lostSec: number; jumpM: number; hdop: number; minSats: number }
+export interface GpsCfg { on: boolean; lostSec: number; jumpM: number; hdop: number; minSats: number; spoof: boolean; srcM: number; cogDeg: number; spdKn: number; timeS: number }
 let gpsTimer: ReturnType<typeof setTimeout> | undefined;
 /** GPS-Überwachung in Node-RED ändern (entprellt, gilt für alle Geräte) */
 export function setGpsConfig(c: Partial<GpsCfg>) {
@@ -197,7 +197,7 @@ export function setGpsConfig(c: Partial<GpsCfg>) {
 	clearTimeout(gpsTimer);
 	const g = nr.gpsCfg;
 	gpsTimer = setTimeout(() => {
-		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gpsAlarmOn: g.on, gpsLostSec: g.lostSec, gpsJumpM: g.jumpM, gpsHdopMax: g.hdop, gpsMinSats: g.minSats }) }).catch(() => {});
+		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gpsAlarmOn: g.on, gpsLostSec: g.lostSec, gpsJumpM: g.jumpM, gpsHdopMax: g.hdop, gpsMinSats: g.minSats, gpsSpoofOn: g.spoof, gpsSrcDiffM: g.srcM, gpsCogDiffDeg: g.cogDeg, gpsSpdDiffKn: g.spdKn, gpsTimeDiffS: g.timeS }) }).catch(() => {});
 	}, 400);
 }
 export interface Xpdr { mmsiOk: boolean; silentOff: boolean; startup: boolean; gpsFix: boolean; reportSent: boolean; integrity: boolean; vswrOk: boolean; vswr: number | null; txAge: number | null; trend?: { learn: number; base: number | null; now: number | null; pct: number | null }; ch: { f: number; rssi: number; rx: number; tx: number }[] }
@@ -232,7 +232,7 @@ async function loadRigConfig() {
 		if (c && Number.isFinite(c.rigAlarmT)) nr.rigCfg = { on: c.rigAlarmOn !== false, warn: c.rigWarnT, alarm: c.rigAlarmT };
 		if (c) nr.piCfg = { on: c.piWarnOn !== false, tempC: c.piTempC ?? 75, memPct: c.piMemPct ?? 90, diskPct: c.piDiskPct ?? 90, loadPerCpu: c.piLoadPerCpu ?? 1.5 };
 		if (c) nr.aisTxCfg = { on: c.aisTxWarnOn !== false, silent: c.aisTxSilentWarn !== false, vswr: c.aisTxVswrWarn !== false, staleMin: c.aisTxStaleMin ?? 10, trend: c.aisTxTrendOn !== false, trendPct: c.aisTxTrendPct ?? 50 };
-		if (c) nr.gpsCfg = { on: c.gpsAlarmOn !== false, lostSec: c.gpsLostSec ?? 60, jumpM: c.gpsJumpM ?? 300, hdop: c.gpsHdopMax ?? 5, minSats: c.gpsMinSats ?? 4 };
+		if (c) nr.gpsCfg = { on: c.gpsAlarmOn !== false, lostSec: c.gpsLostSec ?? 60, jumpM: c.gpsJumpM ?? 300, hdop: c.gpsHdopMax ?? 5, minSats: c.gpsMinSats ?? 4, spoof: c.gpsSpoofOn !== false, srcM: c.gpsSrcDiffM ?? 200, cogDeg: c.gpsCogDiffDeg ?? 70, spdKn: c.gpsSpdDiffKn ?? 3, timeS: c.gpsTimeDiffS ?? 30 };
 	} catch {
 		/* Node-RED nicht erreichbar: Einstellung bleibt ausgeblendet */
 	}
@@ -266,7 +266,7 @@ async function poll() {
 		nr.rigAlarms = parseRig(s);
 		nr.gps = s?.gps ?? null;
 		nr.aistx = s?.aistx ?? null;
-		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump');
+		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump' || k === 'gps_spoof');
 		nr.acked = s?.ackedKeys ?? [];
 		nr.energy = s?.energy ?? null;
 		nr.tanks = Array.isArray(s?.tanks) ? s.tanks : [];

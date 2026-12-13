@@ -14,6 +14,7 @@ const DEF = {
     bwSwap: false, bwWarnPct: 75, bwHighPct: 90, fuelWarnPct: 20, fuelLowPct: 10,
     dayInstance: 'auto', dayAlarmOn: true, dayWarnPct: 30, dayLowPct: 15, dayHystPct: 3,
     gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5, gpsJumpM: 300, gpsMinSats: 4,
+    gpsSpoofOn: true, gpsSrcDiffM: 200, gpsCogDiffDeg: 70, gpsSpdDiffKn: 3, gpsTimeDiffS: 30,
     piWarnOn: true, piTempC: 75, piMemPct: 90, piDiskPct: 90, piLoadPerCpu: 1.5, aisTxWarnOn: true, aisTxSilentWarn: true, aisTxVswrWarn: true, aisTxStaleMin: 10, aisTxTrendOn: true, aisTxTrendPct: 50,
     rigAlarmOn: true, rigWarnT: 3.2, rigAlarmT: 4.2, rigHystT: 0.1, rigScaleT: 5,
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
@@ -223,7 +224,7 @@ const posOk = pos && pos.value && ageS(pos.timestamp) < cfg.staleSec;
 
 // ── GPS-Überwachung: Position verloren, Positionssprung (Störung/Spoofing), schlechte Genauigkeit ──
 const gnss = (skN && skN.data && skN.data.gnss) || {};
-const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop: null, sats: null, jumpM: null };
+const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop: null, sats: null, jumpM: null, spoof: [], srcN: 0, srcM: null };
 {
     const hd = leaf(gnss.horizontalDilution), sa = leaf(gnss.satellites);
     if (hd && isNum(hd.value) && ageS(hd.timestamp) < 60) gps.hdop = Math.round(hd.value * 10) / 10;
@@ -252,6 +253,55 @@ const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop:
     const poorSince = poor ? (context.get('gpsPoorSince') || now) : 0;
     context.set('gpsPoorSince', poorSince);
     const poorFor = poor ? now - poorSince : 0;
+    // ── Spoofing-Verdacht: unabhängige Prüfungen, jede muss ununterbrochen anhalten (einzelne Ausreißer zählen nicht) ──
+    const sus = {};
+    // 1) zwei GPS-Empfänger (ZG100, Cortex, …) liegen weit auseinander; beide aktuell (≤ 30 s).
+    //    Abzug: Strecke, die das Boot zwischen beiden Messzeiten mit SOG (+ 1 kn Reserve) gefahren sein kann
+    const ps = Object.values(flow.get('sk_possrc') || {}).filter((p) => now - p.t < 30000);
+    const sogNow = leaf(skN && skN.data && skN.data.speedOverGround);
+    const vMs = (sogNow && isNum(sogNow.value) ? sogNow.value : 0) + 0.514;
+    let srcD = 0;
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
+        srcD = Math.max(srcD, haversine(ps[i].lat, ps[i].lon, ps[j].lat, ps[j].lon) - vMs * Math.abs(ps[i].t - ps[j].t) / 1000);
+    gps.srcN = ps.length; gps.srcM = ps.length > 1 ? Math.round(srcD) : null;
+    if (srcD > cfg.gpsSrcDiffM) sus.src = Math.round(srcD);
+    // 2) GPS-Zeit weicht von der Pi-Uhr (NTP) ab
+    const dt = leaf(skN && skN.data && skN.data.datetime);
+    if (dt && typeof dt.value === 'string' && ageS(dt.timestamp) < 60) {
+        const off = (Date.parse(dt.value) - Date.parse(dt.timestamp)) / 1000;
+        if (isNum(off) && Math.abs(off) > cfg.gpsTimeDiffS) sus.time = Math.round(off);
+    }
+    // 3) Spur passt nicht zum Kompass: COG gegen magnetischen Kurs (eigener Sensor, ohne GPS) bei Fahrt ≥ 4 kn
+    const sogL2 = leaf(skN && skN.data && skN.data.speedOverGround), cogL = leaf(skN && skN.data && skN.data.courseOverGroundTrue);
+    const hdL = leaf(skN && skN.data && skN.data.headingMagnetic);
+    const sogKn2 = sogL2 && isNum(sogL2.value) && ageS(sogL2.timestamp) < 30 ? sogL2.value * 1.943844 : null;
+    if (sogKn2 != null && sogKn2 >= 4 && cogL && isNum(cogL.value) && hdL && isNum(hdL.value) && ageS(cogL.timestamp) < 30 && ageS(hdL.timestamp) < 30) {
+        // shortcut: Missweisung nicht berücksichtigt (Mittelmeer < 5°), bei Revieren mit großer Missweisung Schwelle erhöhen
+        const dd = Math.abs((((cogL.value - hdL.value) * 180 / Math.PI) % 360 + 540) % 360 - 180);
+        if (dd > cfg.gpsCogDiffDeg) sus.cog = Math.round(dd);
+    }
+    // 4) Spur passt nicht zur gemeldeten Fahrt: Geschwindigkeit aus der Positionsspur (60–180 s) je Quelle gegen SOG
+    {
+        const trkAll = context.get('gpsTrk') || {};
+        for (const [src, cur] of Object.entries(flow.get('sk_possrc') || {})) {
+            const hist = (trkAll[src] || []).filter((h) => now - h.t < 180000);
+            if (now - cur.t < 30000 && (!hist.length || cur.t - hist[hist.length - 1].t >= 10000)) hist.push({ t: cur.t, lat: cur.lat, lon: cur.lon });
+            if (hist.length) trkAll[src] = hist; else delete trkAll[src];
+            const a1 = hist[hist.length - 1], a0 = hist.find((h) => a1 && a1.t - h.t >= 60000);
+            if (!a0 || sogKn2 == null || now - a1.t > 30000) continue;
+            const trk = haversine(a0.lat, a0.lon, a1.lat, a1.lon) / ((a1.t - a0.t) / 1000) * 1.943844;
+            if (Math.abs(trk - sogKn2) > Math.max(cfg.gpsSpdDiffKn, 0.5 * sogKn2)) sus.spd = [Math.round(trk * 10) / 10, Math.round(sogKn2 * 10) / 10];
+        }
+        context.set('gpsTrk', trkAll);
+    }
+    // je Prüfung: erst nach 60 s ununterbrochen melden
+    const since = context.get('gpsSusSince') || {};
+    for (const k of ['src', 'time', 'cog', 'spd']) {
+        if (sus[k] == null) { delete since[k]; continue; }
+        since[k] = since[k] || now;
+        if (now - since[k] >= 60000) gps.spoof.push({ k: k, v: sus[k] });
+    }
+    context.set('gpsSusSince', since);
     const jump = context.get('gpsJump');
     const lost = !posOk && seen && now - seen > cfg.gpsLostSec * 1000 && now - seen < 24 * 3600e3;
     if (lost) {
@@ -260,6 +310,10 @@ const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop:
     } else if (jump && now - jump.at < 10 * 60000) {           // 10 min anzeigen, dann von selbst weg
         gps.st = 'alarm'; gps.jumpM = jump.m;
         if (cfg.gpsAlarmOn) alarms.push({ key: 'gps_jump', text: `GPS POSITION JUMP ${jump.m} m - check position (jamming/spoofing?)` });
+    } else if (gps.spoof.length && cfg.gpsSpoofOn) {
+        gps.st = 'alarm';
+        const TXT = { src: (v) => `GPS sources ${v} m apart`, time: (v) => `GPS time off ${v} s`, cog: (v) => `COG ${v} deg off compass`, spd: (v) => `track ${v[0]} kn vs SOG ${v[1]} kn` };
+        alarms.push({ key: 'gps_spoof', text: `GPS SPOOFING SUSPECTED - ${gps.spoof.map((x) => TXT[x.k](x.v)).join(', ')}` });
     } else if (poorFor >= 30000) {
         gps.st = 'warn';
         warns.push(`GPS accuracy poor (HDOP ${gps.hdop != null ? gps.hdop : '?'}, ${gps.sats != null ? gps.sats : '?'} sats)`);
@@ -621,8 +675,10 @@ const dLeaf = skD && skD.data && (leaf(skD.data.belowSurface) || leaf(skD.data.b
 const depthM = dLeaf && isNum(dLeaf.value) && ageS(dLeaf.timestamp) < cfg.staleSec ? dLeaf.value : null;
 // Kurs: rechtweisend bevorzugt, aber nur wenn frisch — sonst missweisend (SignalK liefert headingTrue teils selten)
 const hdgFresh = (k) => { const l = skN && skN.data && leaf(skN.data[k]); return l && isNum(l.value) && ageS(l.timestamp) < cfg.staleSec ? l : null; };
-const hdgLeaf = hdgFresh('headingTrue') || hdgFresh('headingMagnetic');
-const hdgDeg = hdgLeaf && isNum(hdgLeaf.value) && ageS(hdgLeaf.timestamp) < cfg.staleSec ? ((hdgLeaf.value * 180 / Math.PI) % 360 + 360) % 360 : null;
+const hdgT = hdgFresh('headingTrue'), hdgLeaf = hdgT || hdgFresh('headingMagnetic');
+const magVar = !hdgT && skN && skN.data && leaf(skN.data.magneticVariation);   // Ersatz magnetisch: Missweisung dazu
+const hdgRad = hdgLeaf ? hdgLeaf.value + (magVar && isNum(magVar.value) ? magVar.value : 0) : null;
+const hdgDeg = hdgLeaf && isNum(hdgRad) && ageS(hdgLeaf.timestamp) < cfg.staleSec ? ((hdgRad * 180 / Math.PI) % 360 + 360) % 360 : null;
 const toR = Math.PI / 180;
 function bearingTo(la1, lo1, la2, lo2) {
     const y = Math.sin((lo2 - lo1) * toR) * Math.cos(la2 * toR);

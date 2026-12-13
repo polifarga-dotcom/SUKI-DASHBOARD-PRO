@@ -1,0 +1,8 @@
+{
+  "name": "signalk-plugin-suki-nav-filter",
+  "version": "1.0.0",
+  "description": "Drops own-vessel data from sources that only echo it via AIS (PredictWind DataHub, PGN 129039) – AIS targets of other vessels stay",
+  "main": "index.js",
+  "keywords": ["signalk-node-server-plugin"],
+  "license": "Apache-2.0"
+}

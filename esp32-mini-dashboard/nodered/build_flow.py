@@ -187,13 +187,13 @@ fn('SK Abo', """\
 // (Neu-)Abonnieren, wenn seit 10 s kein Delta kam — z. B. nach Start oder Verbindungsabbruch.
 // Erst alles abbestellen, damit keine doppelten Abos entstehen.
 const last = flow.get('sk_ws_last') || 0;
-const VER = 6;   // bei Änderung der Abo-Liste hochzählen → wird sofort neu abonniert
+const VER = 8;   // bei Änderung der Abo-Liste hochzählen → wird sofort neu abonniert
 if (Date.now() - last < 10000 && flow.get('sk_ws_ver') === VER) return null;
 flow.set('sk_ws_ver', VER);
 const PATHS = ['electrical.batteries.*', 'environment.wind.*', 'navigation.position', 'navigation.headingTrue',
     'navigation.headingMagnetic', 'navigation.speedOverGround', 'navigation.speedThroughWater', 'tanks.*',
     'environment.outside.pressure', 'propulsion.*', 'environment.depth.*', 'rigging.*', 'environment.water.temperature',
-    'navigation.courseOverGroundTrue', 'navigation.gnss.horizontalDilution', 'navigation.gnss.satellites'];
+    'navigation.courseOverGroundTrue', 'navigation.gnss.horizontalDilution', 'navigation.gnss.satellites', 'navigation.datetime', 'navigation.magneticVariation'];
 const AIS = ['navigation.position', 'navigation.courseOverGroundTrue', 'navigation.speedOverGround', 'navigation.headingTrue',
     'navigation.state', 'navigation.destination.commonName', 'design.length', 'design.beam', 'design.aisShipType',
     'communication.callsignVhf', 'name', 'mmsi', ''];
@@ -205,6 +205,61 @@ return [[
     { payload: JSON.stringify({ context: 'vessels.*', subscribe: AIS.map((p) => ({ path: p, policy: 'instant', minPeriod: 5000 })) }) },
 ]];""", 360, 0, [['SignalK Abo senden']])
 add('SignalK Abo senden', 'websocket out', 580, 0, server='', client=SK_WS)
+
+# ── 1a') Zweite SignalK-Verbindung nur für die Positionen ALLER GPS-Quellen (Spoofing-Prüfung) ──
+# Die Hauptverbindung liefert nur die bevorzugte Quelle (SignalK-Prioritäten, priorities.json);
+# sourcePolicy=all umgeht die Auswahl nur für diese Verbindung, Prioritäten bleiben unverändert.
+SK_WS_ALL = nid('SignalK WS client alle Quellen')
+ws_all_cfg = dict(ws_cfg, id=SK_WS_ALL, path='ws://192.168.0.100:3000/signalk/v1/stream?subscribe=none&sourcePolicy=all')
+add('SignalK Positionen alle Quellen', 'websocket in', 150, 80, [['SK Pos Quellen']], server='', client=SK_WS_ALL)
+fn('SK Pos Quellen', """\
+let m;
+try { m = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload; } catch (e) { return null; }
+if (!m || !Array.isArray(m.updates)) return null;
+const now = Date.now();
+const ps = flow.get('sk_possrc') || {};
+for (const u of m.updates) for (const v of (u.values || [])) {
+    if (v.path !== 'navigation.position' || !v.value || typeof v.value.latitude !== 'number' || !u.$source) continue;
+    // nur GNSS-Positionen (N2K 129025/129029, NMEA 0183); die AIS-Meldung des eigenen Schiffs (Datahub, PGN 129039, ~alle 40 s, 5–35 m daneben) nicht
+    const pgn = u.source && u.source.pgn;
+    if (pgn && pgn !== 129025 && pgn !== 129029) continue;
+    const tt = Date.parse(u.timestamp);
+    ps[u.$source] = { lat: v.value.latitude, lon: v.value.longitude, t: isNaN(tt) ? now : Math.min(tt, now) };
+}
+flow.set('sk_possrc', ps);
+flow.set('sk_possrc_last', now);
+return null;""", 360, 80)
+inject('SK Abo Quellen prüfen 10 s', 150, 120, 'SK Abo Quellen', 10, [], once_delay=4)
+fn('SK Abo Quellen', """\
+// (Neu-)Abonnieren, wenn seit 15 s keine Position kam (Start, Verbindungsabbruch)
+if (Date.now() - (flow.get('sk_possrc_last') || 0) < 15000) return null;
+return [[
+    { payload: JSON.stringify({ context: '*', unsubscribe: [{ path: '*' }] }) },
+    { payload: JSON.stringify({ context: 'vessels.self', subscribe: [{ path: 'navigation.position', policy: 'instant', minPeriod: 1000 }] }) },
+]];""", 360, 120, [['SignalK Abo Quellen senden']])
+add('SignalK Abo Quellen senden', 'websocket out', 580, 120, server='', client=SK_WS_ALL)
+
+# ── 1a'') Orca Core: eigene GPS-Antenne (Quelle 254) über die inoffizielle lokale API (nur lesen) ──
+# Die Orca sendet ihre GPS-Position nicht auf NMEA 2000; ihr WebSocket-Stream /v1/sensors/delta (Port 8089, mDNS _extractor-ws._tcp)
+# liefert alle Busquellen plus die eigenen Sensoren unter Quelle 254. Format nach github.com/matztam/signalk-beluga-core.
+# shortcut: feste IP der Orca Core (DHCP-Reservierung im Router nötig), bei Wechsel hier ändern
+ORCA_WS = nid('Orca Core WS client')
+orca_cfg = dict(ws_cfg, id=ORCA_WS, path='ws://192.168.0.119:8089/v1/sensors/delta?interval=1000')
+add('Orca Core Sensoren', 'websocket in', 150, 160, [['Orca Pos']], server='', client=ORCA_WS)
+fn('Orca Pos', """\
+let d;
+try { d = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload; } catch (e) { return null; }
+const v = d && d.values, a = (d && d.values_age) || {};
+if (!v) return null;
+const lat = v['navigation.position.254.latitude'], lon = v['navigation.position.254.longitude'];
+if (typeof lat !== 'number' || typeof lon !== 'number' || !isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return null;
+const ts = Date.parse(d.timestamp), age = a['navigation.position.254.latitude'];   // Alter in ms
+const now = Date.now();
+const t = Math.min(now, (isNaN(ts) ? now : ts) - (typeof age === 'number' ? age : 0));
+const ps = flow.get('sk_possrc') || {};
+ps['orca-core.254'] = { lat: lat, lon: lon, t: t };
+flow.set('sk_possrc', ps);
+return null;""", 360, 160)
 
 # ── 1b) Victron: lokaler MQTT-Broker des Cerbo (gleiche Werte wie VRM) ────────
 CERBO_BROKER = nid('Cerbo MQTT broker')
@@ -513,6 +568,7 @@ const DEF = { windAlarmOn: true, windAlarmKn: 25, windHystKn: 2, windSource: 'au
     bwSwap: false, bwWarnPct: 75, bwHighPct: 90, fuelWarnPct: 20, fuelLowPct: 10,
     dayInstance: 'auto', dayAlarmOn: true, dayWarnPct: 30, dayLowPct: 15, dayHystPct: 3,
     gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5, gpsJumpM: 300, gpsMinSats: 4,
+    gpsSpoofOn: true, gpsSrcDiffM: 200, gpsCogDiffDeg: 70, gpsSpdDiffKn: 3, gpsTimeDiffS: 30,
     piWarnOn: true, piTempC: 75, piMemPct: 90, piDiskPct: 90, piLoadPerCpu: 1.5, aisTxWarnOn: true, aisTxSilentWarn: true, aisTxVswrWarn: true, aisTxStaleMin: 10, aisTxTrendOn: true, aisTxTrendPct: 50,
     rigAlarmOn: true, rigWarnT: 3.2, rigAlarmT: 4.2, rigHystT: 0.1, rigScaleT: 5,
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
@@ -521,8 +577,8 @@ const DEF = { windAlarmOn: true, windAlarmKn: 25, windHystKn: 2, windSource: 'au
     anchorAlarmOn: true, stormAlarmOn: true, ackMinutes: 5, staleSec: 30, testUntil: 0, mode: 'dusk', modeAuto: false,
     soundOn: true, soundNight: 'short', radarSel: 'A' };
 const RANGE = { windWinMin: [1, 360], windAlarmKn: [5, 80], windHystKn: [0, 10], windAvgSec: [2, 120], battLowSoc: [5, 95],
-    battHystSoc: [0, 20], battLowVolt: [0, 60], waterLowPct: [0, 95], waterHystPct: [0, 20], baroLowHpa: [900, 1050], baroHystHpa: [0, 10], baroWinMin: [1, 360], sosPob: [1, 30], aisCruiseNm: [0.05, 5], aisOffshoreNm: [0.2, 10], aisTcpaMin: [1, 120], aisRangeNm: [0.25, 24], sailCloseFrom: [0, 90], sailCloseTo: [0, 120], bwWarnPct: [10, 100], bwHighPct: [10, 100], fuelWarnPct: [0, 90], fuelLowPct: [0, 90], dayWarnPct: [0, 95], dayLowPct: [0, 95], dayHystPct: [0, 20], rigWarnT: [0.5, 20], rigAlarmT: [0.5, 25], rigHystT: [0, 2], rigScaleT: [1, 30], gpsLostSec: [10, 600], gpsHdopMax: [1, 20], gpsJumpM: [50, 5000], gpsMinSats: [0, 12], piTempC: [50, 85], piMemPct: [50, 99], piDiskPct: [50, 99], piLoadPerCpu: [0.5, 4], aisTxStaleMin: [3, 60], aisTxTrendPct: [20, 300], engTempWarnC: [40, 130], engTempAlarmC: [40, 130], engTempHystC: [0, 10], engMaxRpm: [1000, 6000], engRedRpm: [500, 6000], engGreenFrom: [0, 6000], engGreenTo: [0, 6000], ackMinutes: [1, 120], staleSec: [5, 300], planLph: [0.5, 50], planSog: [1, 20], svcInt: [10, 2000], svcAt: [0, 100000] };
-const BOOL = ['modeAuto', 'soundOn', 'baroAlarmOn', 'rigAlarmOn', 'gpsAlarmOn', 'bwSwap', 'engTempAlarmOn', 'fuelUseSensor', 'windAlarmOn', 'battAlarmOn', 'waterAlarmOn', 'anchorAlarmOn', 'stormAlarmOn', 'dayAlarmOn', 'piWarnOn', 'aisTxWarnOn', 'aisTxSilentWarn', 'aisTxVswrWarn', 'aisTxTrendOn'];
+    battHystSoc: [0, 20], battLowVolt: [0, 60], waterLowPct: [0, 95], waterHystPct: [0, 20], baroLowHpa: [900, 1050], baroHystHpa: [0, 10], baroWinMin: [1, 360], sosPob: [1, 30], aisCruiseNm: [0.05, 5], aisOffshoreNm: [0.2, 10], aisTcpaMin: [1, 120], aisRangeNm: [0.25, 24], sailCloseFrom: [0, 90], sailCloseTo: [0, 120], bwWarnPct: [10, 100], bwHighPct: [10, 100], fuelWarnPct: [0, 90], fuelLowPct: [0, 90], dayWarnPct: [0, 95], dayLowPct: [0, 95], dayHystPct: [0, 20], rigWarnT: [0.5, 20], rigAlarmT: [0.5, 25], rigHystT: [0, 2], rigScaleT: [1, 30], gpsLostSec: [10, 600], gpsHdopMax: [1, 20], gpsJumpM: [50, 5000], gpsMinSats: [0, 12], gpsSrcDiffM: [50, 5000], gpsCogDiffDeg: [20, 180], gpsSpdDiffKn: [1, 20], gpsTimeDiffS: [2, 3600], piTempC: [50, 85], piMemPct: [50, 99], piDiskPct: [50, 99], piLoadPerCpu: [0.5, 4], aisTxStaleMin: [3, 60], aisTxTrendPct: [20, 300], engTempWarnC: [40, 130], engTempAlarmC: [40, 130], engTempHystC: [0, 10], engMaxRpm: [1000, 6000], engRedRpm: [500, 6000], engGreenFrom: [0, 6000], engGreenTo: [0, 6000], ackMinutes: [1, 120], staleSec: [5, 300], planLph: [0.5, 50], planSog: [1, 20], svcInt: [10, 2000], svcAt: [0, 100000] };
+const BOOL = ['modeAuto', 'soundOn', 'baroAlarmOn', 'rigAlarmOn', 'gpsAlarmOn', 'gpsSpoofOn', 'bwSwap', 'engTempAlarmOn', 'fuelUseSensor', 'windAlarmOn', 'battAlarmOn', 'waterAlarmOn', 'anchorAlarmOn', 'stormAlarmOn', 'dayAlarmOn', 'piWarnOn', 'aisTxWarnOn', 'aisTxSilentWarn', 'aisTxVswrWarn', 'aisTxTrendOn'];
 const cfg = Object.assign({}, DEF, flow.get('cfg') || {});
 
 if (msg.req.method === 'POST') {
@@ -891,7 +947,11 @@ const a = c.data && c.data.anchor;
 // Bootsdaten aus dem SignalK-Cache (Baumform wie die SignalK-REST-API) – die Seite braucht so keinen Port 3000
 const d = (k) => { const o = flow.get('sk_' + k); return (o && o.data) || {}; };
 const nv = d('nav'), wd = d('wind'), dp = d('depth');
-const sk = { navigation: { position: nv.position, headingTrue: nv.headingTrue, headingMagnetic: nv.headingMagnetic },
+// wahrer Kurs nur frisch (sonst bliebe der letzte Wert im Speicher stehen); Ersatz: magnetisch + Missweisung
+const fr = (l) => l && typeof l.value === 'number' && Date.now() - Date.parse(l.timestamp) < 30000 ? l : null;
+const hT = fr(nv.headingTrue), hM = fr(nv.headingMagnetic), mv = nv.magneticVariation;
+const hdgT = hT || (hM ? { value: hM.value + (mv && typeof mv.value === 'number' ? mv.value : 0), timestamp: hM.timestamp } : undefined);
+const sk = { navigation: { position: nv.position, headingTrue: hdgT, headingMagnetic: hM || undefined },
     environment: { wind: { angleApparent: wd.angleApparent, speedApparent: wd.speedApparent }, depth: { belowKeel: dp.belowKeel, belowTransducer: dp.belowTransducer } } };
 msg.payload = { anchor: a ? Object.assign({}, a, { alarming: st.st === 'alarm' }) : null, dist_m: st.dist, local: !!st.local, sk };
 return msg;""", 340, 1880, [['mfd antwort']])
@@ -1111,7 +1171,7 @@ flow = {'id': TAB, 'label': LABEL, 'disabled': False,
         'info': 'Backend für das Waveshare ESP32-S3 7" Mini-Dashboard. Quelle: '
                 'SUKI DASHBOARD PRO/esp32-mini-dashboard/nodered (build_flow.py). '
                 'Nicht im Editor ändern — wird beim nächsten Deploy überschrieben.',
-        'nodes': nodes, 'configs': configs + [ws_cfg]}
+        'nodes': nodes, 'configs': configs + [ws_cfg, ws_all_cfg, orca_cfg]}
 (HERE / 'flow.json').write_text(json.dumps(flow, indent=2, ensure_ascii=False))
 print(f'flow.json geschrieben ({len(nodes)} Nodes, Tab {TAB})')
 
