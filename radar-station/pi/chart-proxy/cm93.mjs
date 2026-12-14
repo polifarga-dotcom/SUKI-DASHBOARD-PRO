@@ -107,7 +107,7 @@ export function parseCell(raw, dict) {
 			for (let k = 0; k < n; k++) {
 				const v = u16();
 				if ((v & 0x1fff) >= nVec) throw new Error('bad edge index');
-				ob.segs.push({ e: vec[v & 0x1fff], rev: !!((v >> 13) & 4) });
+				ob.segs.push({ e: vec[v & 0x1fff], rev: !!((v >> 13) & 4), edge: !!((v >> 13) & 1) }); // edge: Kante liegt auf dem Zellrand
 			}
 		} else if (g === 1) {
 			const v = u16();
@@ -176,6 +176,15 @@ export function parseCell(raw, dict) {
 				if (ring.length > 2 && ex === sx && ey === sy) f.r.push(ring), (ring = []);
 			}
 			if (ring.length > 4) f.r.push(ring);
+			// Umriss ohne Zellrand-Kanten (sonst gerade Linien an jeder Zellgrenze)
+			f.o = ob.segs.filter((s) => !s.edge).map((s) => {
+				const n = s.e.length / 2, line = [];
+				for (let k = 0; k < n; k++) {
+					const j = s.rev ? n - 1 - k : k;
+					line.push(s.e[j * 2], s.e[j * 2 + 1]);
+				}
+				return line;
+			});
 		} else if (g === 2) {
 			f.g = 'L';
 			for (const s of ob.segs) {
@@ -213,6 +222,12 @@ export function parseCell(raw, dict) {
 	for (const f of feats) {
 		const [ox, oy] = offOf(f);
 		let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+		const tr = (ring) => {
+			const out = new Float64Array(ring.length);
+			for (let k = 0; k < ring.length; k += 2) (out[k] = X(ring[k], ox)), (out[k + 1] = Y(ring[k + 1], oy));
+			return out;
+		};
+		if (f.o) f.o = f.o.map(tr);
 		f.r = f.r.map((ring) => {
 			const out = new Float64Array(ring.length);
 			for (let k = 0; k < ring.length; k += 2) {
@@ -226,6 +241,12 @@ export function parseCell(raw, dict) {
 			}
 			return out;
 		});
+		// über die Datumsgrenze: Westteil (x≈0) hinter den Ostteil (x≈1) legen, sonst wird ein Streifen um die ganze Welt gezogen
+		if (x1 - x0 > 0.5) {
+			for (const r of [...f.r, ...(f.o ?? [])]) for (let k = 0; k < r.length; k += 2) if (r[k] < 0.5) r[k] += 1;
+			[x0, x1] = [Infinity, -Infinity];
+			for (const r of f.r) for (let k = 0; k < r.length; k += 2) (x0 = Math.min(x0, r[k])), (x1 = Math.max(x1, r[k]));
+		}
 		f.bb = [x0, y0, x1, y1];
 	}
 	return { feats };
@@ -275,7 +296,8 @@ const LAND = [208, 192, 140], BUILT = [190, 170, 120], COAST = [50, 50, 50], CON
 // 3×5-Ziffern für Tiefenzahlen
 const FONT = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111', '.': '000000000000010' };
 
-export function renderTile(cells, z, x, y, size = 256) {
+/** base: Zellen eines gröberen Maßstabs, nur als Flächen unter den Detailzellen (füllt deren Lücken, ohne grobe Küstenlinien darüber) */
+export function renderTile(cells, z, x, y, size = 256, base = []) {
 	const rgba = new Uint8Array(size * size * 4);
 	const N = 2 ** z * size;
 	const PX = (v) => v * N - x * size, PY = (v) => v * N - y * size;
@@ -330,15 +352,27 @@ export function renderTile(cells, z, x, y, size = 256) {
 	const tb = [x / 2 ** z, y / 2 ** z, (x + 1) / 2 ** z, (y + 1) / 2 ** z];
 	const pad = 8 / N;
 	const vis = (f) => f.bb[2] >= tb[0] - pad && f.bb[0] <= tb[2] + pad && f.bb[3] >= tb[1] - pad && f.bb[1] <= tb[3] + pad;
-	const all = cells.flatMap((c) => c.feats).filter(vis);
-	const by = (re) => all.filter((f) => re.test(f.c));
+	// Objekte über die Datumsgrenze (x > 1) zusätzlich um eine Weltbreite nach Westen verschoben, für Kacheln westlich von 180°
+	const w1 = (r) => r.map((v, k) => (k % 2 ? v : v - 1));
+	const west = (f) => ({ ...f, r: f.r.map(w1), o: f.o?.map(w1), bb: [f.bb[0] - 1, f.bb[1], f.bb[2] - 1, f.bb[3]] });
+	const visible = (cs) => {
+		const feats = cs.flatMap((c) => c.feats);
+		return [...feats, ...feats.filter((f) => f.bb[2] > 1).map(west)].filter(vis);
+	};
 	// Flächen (Tiefe, Baggergebiet, Land, Ortschaft)
-	for (const f of by(/^(DEPARE|DRGARE|ITDARE)$/)) if (f.g === 'A') fill(f.r, depthCol(f.a.DRVAL1));
-	for (const f of by(/^LNDARE$/)) if (f.g === 'A') fill(f.r, LAND);
-	for (const f of by(/^BUAARE$/)) if (f.g === 'A') fill(f.r, BUILT);
+	const areas = (list) => {
+		const by = (re) => list.filter((f) => re.test(f.c) && f.g === 'A');
+		for (const f of by(/^(DEPARE|DRGARE|ITDARE)$/)) fill(f.r, depthCol(f.a.DRVAL1));
+		for (const f of by(/^LNDARE$/)) fill(f.r, LAND);
+		for (const f of by(/^BUAARE$/)) fill(f.r, BUILT);
+	};
+	areas(visible(base));
+	const all = visible(cells);
+	const by = (re) => all.filter((f) => re.test(f.c));
+	areas(all);
 	// Linien
 	for (const f of by(/^DEPCNT$/)) for (const r of f.r) line(r, CONTOUR);
-	for (const f of by(/^(COALNE|SLCONS|LNDARE)$/)) if (f.g !== 'P') for (const r of f.r) line(r, COAST);
+	for (const f of by(/^(COALNE|SLCONS|LNDARE)$/)) if (f.g !== 'P') for (const r of f.o ?? f.r) line(r, COAST);
 	// Punkte
 	const pt = (f, k = 0) => [Math.round(PX(f.r[0][k])), Math.round(PY(f.r[0][k + 1]))];
 	for (const f of by(/^LNDARE$/)) if (f.g === 'P') disc(...pt(f), 2, LAND, COAST);
@@ -351,7 +385,7 @@ export function renderTile(cells, z, x, y, size = 256) {
 	if (z >= 11) {
 		for (const f of by(/^(OBSTRN|UWTROC|WRECKS)$/)) {
 			if (f.g === 'A') {
-				for (const r of f.r) line(r, COAST);
+				for (const r of f.o ?? f.r) line(r, COAST);
 				continue;
 			}
 			const [X, Y] = pt(f);
@@ -417,7 +451,8 @@ export function cm93Store(root) {
 		const fine = await cellsAt(si, lat0, lat1, lon0, lon1);
 		let base = [];
 		for (let s = si - 1; s >= 0 && !base.some((c) => c.feats.length); s--) base = await cellsAt(s, lat0, lat1, lon0, lon1);
-		const buf = renderTile([...base, ...fine], z, x, y);
+		// grobe Zellen nur als Flächen darunter – ihre Küstenlinien und Landzipfel lägen sonst schräg über der Detailkarte
+		const buf = fine.some((c) => c.feats.length) ? renderTile(fine, z, x, y, 256, base) : renderTile(base, z, x, y);
 		return lru(tiles, k, buf, 600);
 	}
 	/** gibt es im Ausschnitt CM93-Zellen (Maßstab zum Zoom oder gröber)? */

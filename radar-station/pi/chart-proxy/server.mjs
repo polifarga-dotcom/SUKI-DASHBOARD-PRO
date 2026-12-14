@@ -560,7 +560,7 @@ async function rescanCharts() {
 	userProv = [
 		...charts.providers(),
 		...(cm93
-			? [{ id: 'cm93', name: 'CM93 vector charts', kind: 'overlay', type: 'cm93', v: 2, mode: 'local', maxNativeZoom: 18, prefetch: false, resolution: 'Z…G 1:20M–1:7500', attribution: 'CM93 (C-MAP)', info: `Rendered on the Pi from charts/${dir}: depth areas, contours, soundings, coastline, buoys, lights and dangers. Scale follows the zoom like in OpenCPN. Old data (2015) – not for navigation.` }]
+			? [{ id: 'cm93', name: 'CM93 vector charts', kind: 'overlay', type: 'cm93', v: 5, mode: 'local', maxNativeZoom: 18, prefetch: false, resolution: 'Z…G 1:20M–1:7500', attribution: 'CM93 (C-MAP)', info: `Rendered on the Pi from charts/${dir}: depth areas, contours, soundings, coastline, buoys, lights and dangers. Scale follows the zoom like in OpenCPN. Old data (2015) – not for navigation.` }]
 			: [])
 	];
 	return tree;
