@@ -40,7 +40,7 @@ export const nr = $state({
 	rigCfg: null as null | { on: boolean; warn: number; alarm: number },
 	aisAlarms: [] as NrAisAlarm[],
 	/** GPS-Überwachung (Node-RED): Status, Alter der Position, HDOP, Satelliten, Sprungweite */
-	gps: null as null | { st: 'ok' | 'warn' | 'alarm'; age: number | null; hdop: number | null; sats: number | null; jumpM: number | null; spoof?: { k: 'src' | 'time' | 'cog' | 'spd'; v: number | number[] }[]; srcN?: number; srcM?: number | null },
+	gps: null as null | { st: 'ok' | 'warn' | 'alarm'; age: number | null; hdop: number | null; sats: number | null; jumpM: number | null; spoof?: { k: 'src' | 'time' | 'cog' | 'spd'; v: number | number[] }[]; srcN?: number; srcM?: number | null; used?: string | null; srcs?: GpsSrc[] },
 	/** aktive GPS-Alarme (gps_lost / gps_jump) */
 	gpsAlarms: [] as string[],
 	/** GPS-Überwachung in Node-RED: Alarm ein, Position verloren nach s, Sprung ab m; Warnung ab HDOP / unter Satelliten */
@@ -200,6 +200,8 @@ export function setGpsConfig(c: Partial<GpsCfg>) {
 		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gpsAlarmOn: g.on, gpsLostSec: g.lostSec, gpsJumpM: g.jumpM, gpsHdopMax: g.hdop, gpsMinSats: g.minSats, gpsSpoofOn: g.spoof, gpsSrcDiffM: g.srcM, gpsCogDiffDeg: g.cogDeg, gpsSpdDiffKn: g.spdKn, gpsTimeDiffS: g.timeS }) }).catch(() => {});
 	}, 400);
 }
+/** eine GPS-Quelle aus Node-RED: Alter s, Empfangsgüte, Abstand zur genutzten Position, SignalK-Priorität (0 = keine) */
+export interface GpsSrc { id: string; age: number | null; sats: number | null; hdop: number | null; q: string | null; dM: number | null; prio: number; to: number | null; used: boolean }
 export interface Xpdr { mmsiOk: boolean; silentOff: boolean; startup: boolean; gpsFix: boolean; reportSent: boolean; integrity: boolean; vswrOk: boolean; vswr: number | null; txAge: number | null; trend?: { learn: number; base: number | null; now: number | null; pct: number | null }; ch: { f: number; rssi: number; rx: number; tx: number }[] }
 export interface AisTx { on: boolean; iss: string[]; data: Xpdr | null }
 export interface AisTxCfg { on: boolean; silent: boolean; vswr: boolean; staleMin: number; trend: boolean; trendPct: number }

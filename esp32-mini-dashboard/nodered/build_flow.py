@@ -226,16 +226,28 @@ for (const u of m.updates) for (const v of (u.values || [])) {
     const tt = Date.parse(u.timestamp);
     ps[u.$source] = { lat: v.value.latitude, lon: v.value.longitude, t: isNaN(tt) ? now : Math.min(tt, now) };
 }
+// Empfangsgüte je Quelle (Satelliten, HDOP, Fix-Art) für die GPS-Übersicht der Radar-App
+const gs = flow.get('sk_gnsssrc') || {};
+const GK = { 'navigation.gnss.satellites': 'sats', 'navigation.gnss.horizontalDilution': 'hdop', 'navigation.gnss.methodQuality': 'q' };
+for (const u of m.updates) for (const v of (u.values || [])) {
+    if (!GK[v.path] || !u.$source || v.value == null) continue;
+    const g = gs[u.$source] || (gs[u.$source] = {});
+    g[GK[v.path]] = v.value; g.t = now;
+}
+flow.set('sk_gnsssrc', gs);
 flow.set('sk_possrc', ps);
 flow.set('sk_possrc_last', now);
 return null;""", 360, 80)
 inject('SK Abo Quellen prüfen 10 s', 150, 120, 'SK Abo Quellen', 10, [], once_delay=4)
 fn('SK Abo Quellen', """\
 // (Neu-)Abonnieren, wenn seit 15 s keine Position kam (Start, Verbindungsabbruch)
-if (Date.now() - (flow.get('sk_possrc_last') || 0) < 15000) return null;
+// Version 3: Abo geändert (GNSS-Güte, kein minPeriod) → einmal neu abonnieren
+if (Date.now() - (flow.get('sk_possrc_last') || 0) < 15000 && flow.get('sk_possrc_sub') === 3) return null;
+flow.set('sk_possrc_sub', 3);
 return [[
     { payload: JSON.stringify({ context: '*', unsubscribe: [{ path: '*' }] }) },
-    { payload: JSON.stringify({ context: 'vessels.self', subscribe: [{ path: 'navigation.position', policy: 'instant', minPeriod: 1000 }] }) },
+    { payload: JSON.stringify({ context: 'vessels.self', subscribe: [{ path: 'navigation.position', policy: 'instant' },   // ohne minPeriod: der gilt je Pfad, nicht je Quelle, und ließ Quellen tagelang veralten
+        { path: 'navigation.gnss.satellites', policy: 'instant' }, { path: 'navigation.gnss.horizontalDilution', policy: 'instant' }, { path: 'navigation.gnss.methodQuality', policy: 'instant' }] }) },
 ]];""", 360, 120, [['SignalK Abo Quellen senden']])
 add('SignalK Abo Quellen senden', 'websocket out', 580, 120, server='', client=SK_WS_ALL)
 
@@ -259,6 +271,10 @@ const t = Math.min(now, (isNaN(ts) ? now : ts) - (typeof age === 'number' ? age 
 const ps = flow.get('sk_possrc') || {};
 ps['orca-core.254'] = { lat: lat, lon: lon, t: t };
 flow.set('sk_possrc', ps);
+const gs = flow.get('sk_gnsssrc') || {}, M = { 1: 'GNSS Fix', 2: 'DGNSS fix', 4: 'RTK fixed integer', 5: 'RTK float' };
+const meth = v['navigation.gnss.254.method'];
+gs['orca-core.254'] = { sats: v['navigation.gnss.254.satellites'], hdop: v['navigation.gnss.254.HDOP'], q: M[meth] || (meth === 0 ? 'no GNSS' : meth), t: now };
+flow.set('sk_gnsssrc', gs);
 return null;""", 360, 160)
 
 # ── 1b) Victron: lokaler MQTT-Broker des Cerbo (gleiche Werte wie VRM) ────────
@@ -510,6 +526,17 @@ add('Wache Datei', 'file in', 380, 1240, [['Wache übernehmen']], filename='/hom
 fn('Wache übernehmen', """\
 try { const v = JSON.parse(msg.payload); v.t = Date.now(); flow.set('radar_shared', v); } catch (e) {}
 return null;""", 600, 1240)
+
+# ── 1f) SignalK-Prioritäten der Position (welche Quelle SignalK bevorzugt), nur lesen ──
+inject('GPS Prioritäten lesen 60 s', 150, 1280, 'GPS Prioritäten Datei', 60, [], once_delay=3)
+add('GPS Prioritäten Datei', 'file in', 380, 1280, [['GPS Prioritäten übernehmen']], filename='/home/admin/.signalk/priorities.json',
+    filenameType='str', format='utf8', chunk=False, sendError=False, encoding='none', allProps=False)
+fn('GPS Prioritäten übernehmen', """\
+try {
+    const p = (JSON.parse(msg.payload).priorityOverrides || {})['navigation.position'] || [];
+    flow.set('sk_posprio', p.map((e) => ({ ref: e.sourceRef, to: e.timeout || 0 })));
+} catch (e) {}
+return null;""", 620, 1280)
 
 # ── 2) Auswertung ────────────────────────────────────────────────────────────
 inject('Tick 1 s', 130, 280, 'Auswertung', 1, [], once_delay=3)

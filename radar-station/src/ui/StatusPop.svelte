@@ -63,9 +63,21 @@
 			['Satellites', sats != null ? String(sats) : '–'],
 			['HDOP', hdop != null ? dec(Number(hdop), 1) : '–'],
 			['Receiver', typ != null ? String(typ) : '–'],
-			['Source', posSrc || '–']
+			['Source', posSrc ? gpsName(posSrc) : '–']
 		] as [string, string][];
 	});
+	// alle GPS-Quellen (Node-RED): Gesundheit nach den Grenzen der GPS-Überwachung, Priorität aus SignalK
+	// shortcut: Gerätenamen fest nach CAN-Name (SignalK kennt die Produktnamen nicht), neue Geräte erscheinen mit ihrer Kennung
+	const GPS_NAMES: Record<string, string> = { c07891002fb37ac7: 'B&G ZG100', c078c3003f1132ba: 'Vesper Cortex', c078af008ffc7b75: 'Orca Core', 'orca-core.254': 'Orca Core', c078af00b3e004ef: 'PredictWind DataHub', c07891002fb69168: 'Zeus iGPS', 'usb-gps.GP': 'u-blox USB' };
+	const gpsName = (id: string) => GPS_NAMES[id] ?? GPS_NAMES[id.split('.').pop() ?? ''] ?? id;
+	const srcs = $derived.by(() => {
+		const c = nr.gpsCfg;
+		return (nr.gps?.srcs ?? []).map((s) => {
+			const health = s.age == null || s.age > 30 ? ('stale' as const) : (s.hdop != null && c && s.hdop > c.hdop) || (s.sats != null && c && s.sats < c.minSats) || (s.dM != null && c && s.dM > c.srcM) ? ('poor' as const) : ('ok' as const);
+			return { ...s, name: gpsName(s.id), health };
+		});
+	});
+	const HEALTH = { ok: 'good', poor: 'poor', stale: 'no data' };
 	const rdr = $derived.by(() => {
 		now;
 		radar.version;
@@ -112,6 +124,27 @@
 		<button class="act" onclick={() => reconnectSignalK()}>{t('Reconnect')}</button>
 	{:else if kind === 'gps'}
 		<table class="small"><tbody>{#each gpsRows as [k, v] (k)}<tr><td>{t(k)}</td><td>{v}</td></tr>{/each}</tbody></table>
+		{#if srcs.length}
+			<b class="sub">{t('All GPS sources')}</b>
+			<div class="scroll"><table class="small src">
+				<thead><tr><td>{t('Receiver')}</td><td>{t('State')}</td><td>{t('Age')}</td><td>{t('Fix')}</td><td>{t('Sat.')}</td><td>HDOP</td><td>{t('Offset')}</td><td>{t('Priority')}</td></tr></thead>
+				<tbody>
+					{#each srcs as s (s.id)}
+						<tr class:used={s.used} title={s.id}>
+							<td>{s.name}{#if s.used}<span class="tag">{t('in use')}</span>{/if}</td>
+							<td><span class="dot {s.health}"></span>{t(HEALTH[s.health])}</td>
+							<td>{s.age == null ? '–' : s.age < 120 ? `${s.age} s` : s.age < 7200 ? `${Math.round(s.age / 60)} min` : `${Math.round(s.age / 3600)} h`}</td>
+							<td>{s.q ? t(s.q) : '–'}</td>
+							<td>{s.sats ?? '–'}</td>
+							<td>{s.hdop != null ? dec(s.hdop, 1) : '–'}</td>
+							<td>{s.used ? '–' : s.dM != null ? `${s.dM} m` : '–'}</td>
+							<td>{s.prio ? `${s.prio}${s.to ? ` · ${s.to / 1000} s` : ''}` : t('not used')}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table></div>
+			<div class="muted small">{t('SignalK uses the source with the highest priority (1). A lower one takes over only after the higher one has sent no position for the time shown. Sources without priority are only compared (spoofing check). Offset = distance to the position in use.')}</div>
+		{/if}
 	{:else if kind === 'ais'}
 		<table class="small"><tbody>{#each aisRows as [k, v] (k)}<tr><td>{t(k)}</td><td>{v}</td></tr>{/each}</tbody></table>
 	{:else}
@@ -134,4 +167,13 @@
 	td { padding: 3px 12px 3px 0; vertical-align: top; font-variant-numeric: tabular-nums; }
 	td:first-child { color: var(--muted); white-space: nowrap; }
 	.act { align-self: flex-start; }
+	.scroll { overflow-x: auto; }
+	.src td { white-space: nowrap; padding-right: 10px; }
+	.src thead td { color: var(--muted); font-size: 11px; }
+	.src tr.used td { font-weight: 600; }
+	.tag { margin-left: 6px; padding: 0 5px; border-radius: 6px; font-size: 10px; font-weight: 600; background: color-mix(in srgb, var(--ok, #3c9) 25%, transparent); }
+	.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--muted); }
+	.dot.ok { background: var(--ok, #3c9); }
+	.dot.poor { background: var(--warn, #e93); }
+	.muted { color: var(--muted); }
 </style>

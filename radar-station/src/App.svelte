@@ -417,7 +417,7 @@
 			{/if}
 			{#if pop === 'sl'}<div class="slpop"><StarlinkData onclose={() => (pop = null)} /></div>
 			{:else if pop === 'sum'}<div class="slpop sumpop"><b>{t('Status')}</b><div class="sumchips">{@render chips()}</div><span class="muted small">{t('Tap a field for details')}</span></div>
-			{:else if pop}<div class="slpop"><StatusPop kind={pop} onclose={() => (pop = null)} /></div>{/if}
+			{:else if pop}<div class="slpop" class:wide={pop === 'gps'}><StatusPop kind={pop} onclose={() => (pop = null)} /></div>{/if}
 			<button class="sidetoggle" onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')} aria-expanded={settings.sidePanel}>
 				<Icon name={settings.sidePanel ? 'chevronRight' : 'chevronLeft'} size={18} />
 			</button>
@@ -490,6 +490,7 @@
 	.moremenu :global(button) { justify-content: flex-start; gap: 10px; width: 100%; min-height: 44px; }
 	.moremenu :global(.watchgrp) { display: none; }
 	.slpop { position: absolute; top: 96px; right: 30px; z-index: 36; width: min(420px, calc(100% - 46px)); }
+	.slpop.wide { width: min(600px, calc(100% - 46px)); max-height: calc(100% - 110px); overflow: auto; }
 	.pill.sim { background: var(--sim-bg); color: var(--sim-fg); }
 	.clock { margin: 0 6px; color: var(--muted); }
 	.aisoff { background: var(--pill-warn); border-color: var(--pill-warn); color: var(--pill-fg); font-weight: 800; }
@@ -538,6 +539,7 @@
 		.brand b { display: none; }
 		.status { margin-left: auto; }
 		.slpop { top: 6px; right: 8px; width: calc(100% - 16px); z-index: 41; } /* über Alarmleiste und Seitenleiste */
+		.slpop.wide { width: calc(100% - 16px); max-height: calc(100% - 12px); }
 		main.withside { grid-template-columns: 1fr; position: relative; }
 		main.withside .side { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, calc(100% - 48px)); z-index: 30; box-shadow: -6px 0 18px rgb(0 0 0 / 35%); }
 		main.withside .sidetoggle { right: min(340px, calc(100% - 48px)); }

@@ -264,6 +264,21 @@ const gps = { st: 'ok', age: pos ? Math.round(ageS(pos.timestamp)) : null, hdop:
     for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
         srcD = Math.max(srcD, haversine(ps[i].lat, ps[i].lon, ps[j].lat, ps[j].lon) - vMs * Math.abs(ps[i].t - ps[j].t) / 1000);
     gps.srcN = ps.length; gps.srcM = ps.length > 1 ? Math.round(srcD) : null;
+    // Übersicht aller GPS-Quellen: Alter, Empfangsgüte, Abstand zur genutzten Position, SignalK-Priorität
+    {
+        const pr = flow.get('sk_posprio') || [], pss = flow.get('sk_possrc') || {}, gs = flow.get('sk_gnsssrc') || {};
+        const used = pos && pos.$source, ids = new Set([...pr.map((e) => e.ref), ...Object.keys(pss), ...Object.keys(gs)]);
+        const pv = pos && pos.value && isNum(pos.value.latitude) && ageS(pos.timestamp) < 30 ? pos.value : null;
+        gps.used = used || null;
+        gps.srcs = [...ids].map((id) => {
+            const p = pss[id], g = gs[id] || {}, i = pr.findIndex((e) => e.ref === id);
+            const fresh = p && now - p.t < 30000;
+            return { id, age: p ? Math.round((now - p.t) / 1000) : null, sats: isNum(g.sats) ? g.sats : null, hdop: isNum(g.hdop) ? Math.round(g.hdop * 10) / 10 : null,
+                q: g.q != null ? String(g.q) : null, dM: fresh && pv && id !== used ? Math.round(haversine(p.lat, p.lon, pv.latitude, pv.longitude)) : null,
+                prio: i + 1, to: i >= 0 ? pr[i].to : null, used: id === used };
+        }).filter((s) => s.prio || (s.age != null && s.age < 3600))   // Quellen ohne Priorität nach 1 h ohne Daten ausblenden
+          .sort((a, b) => (a.prio || 99) - (b.prio || 99) || (a.age ?? 1e9) - (b.age ?? 1e9));
+    }
     if (srcD > cfg.gpsSrcDiffM) sus.src = Math.round(srcD);
     // 2) GPS-Zeit weicht von der Pi-Uhr (NTP) ab
     const dt = leaf(skN && skN.data && skN.data.datetime);
