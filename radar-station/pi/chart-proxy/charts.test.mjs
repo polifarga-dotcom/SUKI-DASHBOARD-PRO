@@ -56,6 +56,13 @@ describe('charts', () => {
 		const b = t2.find((x) => x.path === 'b.mbtiles').chart;
 		expect(b.id).toBe(a.id);
 		expect(s.providers().find((p) => p.id === b.id).legacy).not.toBe(a.id);
+		// Datei unter gleichem Namen ersetzt (mv über die alte): neue Zoomstufen und Kacheln, nicht die der alten, noch offenen Datei
+		expect(s.tile(b.id, 2, 1, 0)?.ct).toBe('image/png');
+		mk(path.join(root, 'neu.tmp'), { format: 'png' }, [[1, 0, 0, PNG], [2, 1, 3, PNG]]);
+		renameSync(path.join(root, 'neu.tmp'), path.join(root, 'b.mbtiles'));
+		const b2 = (await s.scan()).find((x) => x.path === 'b.mbtiles').chart;
+		expect(b2).toMatchObject({ minzoom: 1, maxzoom: 2 });
+		expect(s.tile(b2.id, 1, 0, 1)?.ct).toBe('image/png');
 		// identische Kopie bekommt eine eigene ID
 		copyFileSync(path.join(root, 'b.mbtiles'), path.join(root, 'c.mbtiles'));
 		const ids = (await s.scan()).filter((x) => x.chart && !x.chart.error).map((x) => x.chart.id);

@@ -87,6 +87,7 @@ export function chartStore(root, onChange = () => {}) {
 	function describe(rel, size, mtime) {
 		const key = `2:${size}:${mtime}`, hit = described.get(rel); // 2: Inhalts-ID
 		if (hit?.key === key) return hit.c;
+		close(rel); // Datei unter gleichem Namen ersetzt: nicht mehr die alte, noch offene lesen
 		const c = describeNow(rel, size);
 		described.set(rel, { key, c });
 		saveT ??= setTimeout(() => {
