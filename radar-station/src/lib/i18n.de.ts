@@ -1380,9 +1380,6 @@ export const DE: Record<string, string> = {
 	'No warning for sea areas near you.': 'Keine Warnung für Seegebiete in deiner Nähe.',
 	'All warnings ({n})': 'Alle Warnungen ({n})',
 	'Source: WMO/GMDSS high-seas bulletins (wwmiws.wmo.int). Areas located roughly – the official bulletin is binding.': 'Quelle: WMO/GMDSS-Hochseewetterberichte (wwmiws.wmo.int). Gebiete nur grob verortet – maßgeblich ist der offizielle Bericht.',
-	'Official warning, Beaufort {b}, {d} away: {t}': 'Offizielle Warnung, Beaufort {b}, {d} entfernt: {t}',
-	'Official warning for your area, Beaufort {b}: {t}': 'Offizielle Warnung für dein Seegebiet, Beaufort {b}: {t}',
-	'Check the full bulletin in the Instruments tab and plan a safe harbour.': 'Vollständigen Bericht im Tab Instrumente prüfen und einen sicheren Hafen einplanen.',
 	'Tomorrow': 'Morgen',
 	'Day after tomorrow': 'Übermorgen',
 	'Passage plan': 'Passage-Plan',
@@ -1993,4 +1990,7 @@ export const DE: Record<string, string> = {
 	'DGNSS fix': 'DGNSS-Fix',
 	'no GNSS': 'kein GNSS',
 	'SignalK uses the source with the highest priority (1). A lower one takes over only after the higher one has sent no position for the time shown. Sources without priority are only compared (spoofing check). Offset = distance to the position in use.': 'SignalK nutzt die Quelle mit der höchsten Priorität (1). Eine niedrigere übernimmt erst, wenn die höhere für die angegebene Zeit keine Position gesendet hat. Quellen ohne Priorität werden nur verglichen (Spoofing-Prüfung). Versatz = Entfernung zur genutzten Position.',
+	'Weather warning for {b}': 'Wetterwarnung für {b}',
+	'Sea area {a}, Beaufort {b}, {d} away:': 'Seegebiet {a}, Beaufort {b}, {d} entfernt:',
+	'Your sea area {a}, Beaufort {b}:': 'Dein Seegebiet {a}, Beaufort {b}:'
 };

@@ -22,7 +22,15 @@ export function startSeaWarn() {
 }
 /** Gebietswarnungen in Bootsnähe (ab der eingestellten Bft), je Gebiet die stärkste */
 export function nearWarnings() {
-	const m = new Map<string, SeaArea>();
-	for (const p of seawarn.d?.parts ?? []) for (const a of p.areas) if (a.near && a.bft >= settings.seaWarnBft && (m.get(a.area)?.bft ?? 0) < a.bft) m.set(a.area, a);
+	const m = new Map<string, SeaArea & { pre: string }>();
+	for (const p of seawarn.d?.parts ?? []) for (const a of p.areas) if (a.near && a.bft >= settings.seaWarnBft && (m.get(a.area)?.bft ?? 0) < a.bft) m.set(a.area, { ...a, pre: preamble(p) });
 	return [...m.values()];
+}
+
+/** Kopf des Bulletins vor dem ersten Gebiet (Herausgeber, Nummer, Wetterlage); sonst die Kopfzeile */
+export function preamble(p: SeaPart) {
+	const names = new Set(p.areas.map((a) => a.area));
+	const lines = p.text.split('\n');
+	const i = lines.findIndex((l) => names.has(l.trim()));
+	return (i > 0 ? lines.slice(0, i).join('\n') : p.head).trim();
 }

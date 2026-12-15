@@ -120,7 +120,7 @@
 	.cat { font-size: 12px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; opacity: 0.9; display: flex; gap: 10px; }
 	.since { font-weight: 500; letter-spacing: 0; text-transform: none; opacity: 0.8; }
 	.title { font-size: 22px; font-weight: 800; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.detail { font-size: 15px; font-weight: 500; }
+	.detail { font-size: 15px; font-weight: 500; white-space: pre-line; max-height: 40vh; overflow-y: auto; } /* Seewetter: ganze Warnung mit Zeilen */
 	.advice { font-size: 15px; font-weight: 700; margin-top: 2px; }
 	.actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: none; }
 	.ackbtn {

@@ -411,9 +411,9 @@ export function evaluateAlarms(now = Date.now()) {
 	// Offizielle Seewetter-Warnungen (WMO/GMDSS) für Seegebiete in Bootsnähe
 	for (const w of nearWarnings())
 		want.set(`seawx:${w.area}`, {
-			id: `seawx:${w.area}`, level: w.bft >= settings.seaAlarmBft ? 'alarm' : 'warning', category: 'seawx', title: w.area,
-			detail: w.nm ? tr('Official warning, Beaufort {b}, {d} away: {t}', { b: w.bft, d: fmtDist(w.nm * NM), t: w.text.replace(/\s+/g, ' ') }) : tr('Official warning for your area, Beaufort {b}: {t}', { b: w.bft, t: w.text.replace(/\s+/g, ' ') }),
-			advice: tr('Check the full bulletin in the Instruments tab and plan a safe harbour.')
+			id: `seawx:${w.area}`, level: w.bft >= settings.seaAlarmBft ? 'alarm' : 'warning', category: 'seawx', title: tr('Weather warning for {b}', { b: boatName() }),
+			// Gebietsname (z. B. „BOOT“ = Seegebiet vor Kalabrien) in den Text, nicht als Überschrift; ganze Warnung samt Wetterlage direkt in der Box
+			detail: (w.nm ? tr('Sea area {a}, Beaufort {b}, {d} away:', { a: w.area, b: w.bft, d: fmtDist(w.nm * NM) }) : tr('Your sea area {a}, Beaufort {b}:', { a: w.area, b: w.bft })) + `\n${w.text.trim()}\n\n${w.pre}`
 		});
 
 	// System
