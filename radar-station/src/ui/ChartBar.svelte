@@ -11,10 +11,13 @@
 	let el: HTMLDivElement | undefined = $state();
 	let h = $state(0);
 	let w = $state(0);
-	const offline = (p: ProviderInfo) => p.id === 'cm93' || p.id.startsWith('u_');
+	// Offline-Karten und Online-Seekarten (LINZ) mit bekannter Abdeckung
+	const offline = (p: ProviderInfo) => p.id === 'cm93' || p.id.startsWith('u_') || !!p.chart;
 	const inView = (p: ProviderInfo) => {
 		const v = bbox, b = p.bounds;
-		return !v || !b || (b[0] <= v[2] && b[2] >= v[0] && b[1] <= v[3] && b[3] >= v[1]);
+		if (!v || !b) return true;
+		const lon = (w: number, e: number) => b[0] <= e && b[2] >= w;
+		return b[1] <= v[3] && b[3] >= v[1] && (b[0] <= b[2] ? lon(v[0], v[2]) : b[0] <= v[2] || b[2] >= v[0]); // W > O: über die Datumsgrenze
 	};
 	// welche Karten im Ausschnitt wirklich Kacheln/Zellen haben, fragt der Pi (bounds sind oft nur ein grobes Rechteck)
 	let avail = $state<string[] | null>(null);
@@ -61,7 +64,7 @@
 
 	function pick(p: ProviderInfo, e: Event) {
 		const on = isOn(p.id);
-		const isOff = (id: string) => id === 'cm93' || id.startsWith('u_');
+		const isOff = (id: string) => id === 'cm93' || id.startsWith('u_') || !!providers.list.find((x) => x.id === id)?.chart;
 		if (set === 1) chartCfg.b.on = [...chartCfg.b.on.filter((id) => !isOff(id)), ...(on ? [] : [p.id])];
 		else for (const l of chartCfg.layers) if (isOff(l.id)) l.on = !on && l.id === p.id;
 		showTip(p, e, 2500); // auf Touch-Geräten gibt es kein Hover: Name nach dem Tippen kurz zeigen

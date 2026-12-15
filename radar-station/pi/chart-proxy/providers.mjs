@@ -205,8 +205,10 @@ export const PROVIDERS = [
 	},
 	{
 		id: 'linz_nz',
+		bounds: [165, -48, 179.99, -33], // [W, S, O, N]
 		name: 'LINZ Charts New Zealand',
-		kind: 'base',
+		kind: 'overlay',
+		chart: true, // in der Seekarten-Liste wie eigene Karten, nicht als Grundkarte
 		type: 'xyz',
 		url: 'https://data.linz.govt.nz/services;key={key}/tiles/v4/set=4758/EPSG:3857/{z}/{x}/{y}.png',
 		ext: 'png',
@@ -222,8 +224,10 @@ export const PROVIDERS = [
 	},
 	{
 		id: 'linz_swpac',
+		bounds: [-177, -23, -168, -8], // [W, S, O, N]
 		name: 'LINZ Charts SW Pacific',
-		kind: 'base',
+		kind: 'overlay',
+		chart: true, // in der Seekarten-Liste wie eigene Karten, nicht als Grundkarte
 		type: 'xyz',
 		url: 'https://data.linz.govt.nz/services;key={key}/tiles/v4/set=4760/EPSG:3857/{z}/{x}/{y}.png',
 		ext: 'png',
@@ -238,8 +242,10 @@ export const PROVIDERS = [
 	},
 	{
 		id: 'linz_pacific',
+		bounds: [160, -50, -155, 0], // [W, S, O, N], über die Datumsgrenze
 		name: 'LINZ Charts Pacific overview',
-		kind: 'base',
+		kind: 'overlay',
+		chart: true, // in der Seekarten-Liste wie eigene Karten, nicht als Grundkarte
 		type: 'xyz',
 		url: 'https://data.linz.govt.nz/services;key={key}/tiles/v4/set=4764/EPSG:3857/{z}/{x}/{y}.png',
 		ext: 'png',

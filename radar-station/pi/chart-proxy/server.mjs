@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import { execFile } from 'node:child_process';
 import { PROVIDERS, byId } from './providers.mjs';
-import { tileBBox3857, countTiles, iterTiles } from './tilemath.mjs';
+import { tileBBox3857, countTiles, iterTiles, overlapsBounds } from './tilemath.mjs';
 import { trackStore, trackDistance } from './track.mjs';
 import { WX_MODELS, wxModel, wxStore } from './wx.mjs';
 import { anchStore, cleanOwn, coastQuery, coastConvert, ENDPOINTS } from './anchorages.mjs';
@@ -900,6 +900,7 @@ function publicProvider(p) {
 		bounds: p.bounds ?? null,
 		center: p.center ?? null,
 		minNativeZoom: p.minNativeZoom ?? null,
+		chart: !!p.chart,
 		v: p.v // Render-Version → &v= in der Kachel-URL, sonst bleiben alte Kacheln im Browser-Cache
 	};
 }
@@ -1603,6 +1604,7 @@ const server = http.createServer(async (req, res) => {
 				if (bb.length !== 4 || !bb.every(Number.isFinite)) return json(res, 400, { error: 'bbox=w,s,e,n' });
 				const ids = userProv.filter((p) => p.type === 'user' && charts.hasTiles(p.id, bb, z)).map((p) => p.id);
 				if (cm93 && (await cm93.store.hasData(bb, z))) ids.push('cm93');
+				for (const p of PROVIDERS) if (p.chart && keyOf(p) && overlapsBounds(p.bounds, bb)) ids.push(p.id); // Online-Seekarten (LINZ) mit Schlüssel
 				return json(res, 200, { ids });
 			}
 			if (req.method === 'GET') {

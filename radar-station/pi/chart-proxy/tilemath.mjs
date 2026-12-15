@@ -42,3 +42,6 @@ export function* iterTiles(bbox, zmin, zmax) {
 		for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) yield [z, x, y];
 	}
 }
+
+/** Rechteck [W, S, O, N] (W > O = über die Datumsgrenze) überschneidet den Ausschnitt [W, S, O, N] */
+export const overlapsBounds = (b, v) => !!b && b[1] <= v[3] && b[3] >= v[1] && (b[0] <= b[2] ? b[0] <= v[2] && b[2] >= v[0] : b[0] <= v[2] || b[2] >= v[0]);

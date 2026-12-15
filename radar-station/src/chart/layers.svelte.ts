@@ -20,6 +20,8 @@ export interface ProviderInfo {
 	kind: Kind;
 	resolution: string | null;
 	maxNativeZoom: number;
+	/** Online-Seekarte (LINZ): Ebene in der Seekarten-Liste */
+	chart?: boolean;
 	/** Renderer-Version (neue Zahl = Kacheln im Browser-Cache veraltet) */
 	v?: number;
 	mode: 'cache' | 'live' | 'direct' | 'local';
@@ -167,7 +169,7 @@ export async function loadProviders() {
 		providers.loaded = true;
 		providers.error = '';
 		for (const p of providers.list)
-			if (p.kind !== 'base' && (p.kind !== 'overlay' || p.mode === 'local') && !chartCfg.layers.some((l) => l.id === p.id))
+			if (p.kind !== 'base' && (p.kind !== 'overlay' || p.mode === 'local' || p.chart) && !chartCfg.layers.some((l) => l.id === p.id))
 				chartCfg.layers.push({ id: p.id, on: false, opacity: p.kind === 'overlay' ? 1 : 0.25, dx: 0, dy: 0 });
 	} catch (e) {
 		providers.error = 'Chart server not reachable';
