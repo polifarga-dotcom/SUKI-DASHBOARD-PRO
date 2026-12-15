@@ -898,7 +898,8 @@ function publicProvider(p) {
 		status: status[p.id] ?? null,
 		bounds: p.bounds ?? null,
 		center: p.center ?? null,
-		minNativeZoom: p.minNativeZoom ?? null
+		minNativeZoom: p.minNativeZoom ?? null,
+		v: p.v // Render-Version → &v= in der Kachel-URL, sonst bleiben alte Kacheln im Browser-Cache
 	};
 }
 
