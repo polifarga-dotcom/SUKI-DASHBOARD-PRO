@@ -33,7 +33,8 @@ import { coastCells, gebco, depthTile, coastTile } from './coastdata.mjs';
 import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
 import { spawn } from 'node:child_process';
 import { tideUrl, tideConvert } from './tides.mjs';
-import { wwmiwsUrl, parseBulletins, forPosition, metareaFor } from './seawarn.mjs';
+import { wwmiwsUrl, parseBulletins, forPosition, metareaFor, AREAS } from './seawarn.mjs';
+import { seaMapSvg } from './seamap.mjs';
 import { chartStore, safeRel, CHART_EXT, CONVERT_EXT } from './charts.mjs';
 import { cleanBoat, validPolar } from './boat.mjs';
 import { sample as anomSample, step as anomStep, list as anomList, learning as anomLearning, describe as anomDescribe, cleanFlow } from './anomaly.mjs';
@@ -1467,6 +1468,14 @@ const server = http.createServer(async (req, res) => {
 			if (!v) return json(res, 502, { error: j?.reason ?? 'no tide data' });
 			tideCache.set(key, { at: Date.now(), v });
 			return json(res, 200, v);
+		}
+
+		// Übersichtskarte eines Seegebiets: /tiles/api/seawarn/map?area=BOOT (SVG, Küste offline, Boot aus lastFix)
+		if (what === 'seawarn' && a1 === 'map' && req.method === 'GET') {
+			const name = u.searchParams.get('area') ?? '', box = AREAS[name];
+			if (!box) return json(res, 404, { error: 'unknown sea area' });
+			res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=300' });
+			return res.end(seaMapSvg(coastSeg, box, lastFix, name));
 		}
 
 		// Offizielle Seewetter-Warnungen (WMO/GMDSS) für die METAREA am Schiffsort (oder ?lat&lon), je METAREA 30 min zwischengespeichert

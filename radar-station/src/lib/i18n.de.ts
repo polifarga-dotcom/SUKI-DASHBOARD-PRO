@@ -1992,5 +1992,6 @@ export const DE: Record<string, string> = {
 	'SignalK uses the source with the highest priority (1). A lower one takes over only after the higher one has sent no position for the time shown. Sources without priority are only compared (spoofing check). Offset = distance to the position in use.': 'SignalK nutzt die Quelle mit der höchsten Priorität (1). Eine niedrigere übernimmt erst, wenn die höhere für die angegebene Zeit keine Position gesendet hat. Quellen ohne Priorität werden nur verglichen (Spoofing-Prüfung). Versatz = Entfernung zur genutzten Position.',
 	'Weather warning for {b}': 'Wetterwarnung für {b}',
 	'Sea area {a}, Beaufort {b}, {d} away:': 'Seegebiet {a}, Beaufort {b}, {d} entfernt:',
-	'Your sea area {a}, Beaufort {b}:': 'Dein Seegebiet {a}, Beaufort {b}:'
+	'Your sea area {a}, Beaufort {b}:': 'Dein Seegebiet {a}, Beaufort {b}:',
+	'Sea area {a} and boat position': 'Seegebiet {a} und Bootsposition'
 };

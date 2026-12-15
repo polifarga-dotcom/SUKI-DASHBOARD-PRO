@@ -51,7 +51,13 @@
 				<span class="since">{ago(top.since)}</span>
 			</div>
 			<div class="title">{top.title}</div>
+			<div class="detailwrap"><!-- Block statt Flex, damit die Karte rechts umflossen wird -->
+			{#if top.category === 'seawx'}
+				<!-- Seegebiet als kleine Karte (vom Pi, offline); unbekanntes Gebiet → Bild ausblenden -->
+				<img class="seamap" src="/tiles/api/seawarn/map?area={encodeURIComponent(top.id.slice(6))}" alt={t('Sea area {a} and boat position', { a: top.id.slice(6) })} onerror={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')} />
+			{/if}
 			<div class="detail">{top.detail}</div>
+			</div>
 			{#if top.advice}<div class="advice">→ {top.advice}</div>{/if}
 			{#if unacked.length > 1}
 				<div class="morerow">
@@ -120,6 +126,8 @@
 	.cat { font-size: 12px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; opacity: 0.9; display: flex; gap: 10px; }
 	.since { font-weight: 500; letter-spacing: 0; text-transform: none; opacity: 0.8; }
 	.title { font-size: 22px; font-weight: 800; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.detailwrap { display: flow-root; }
+	.seamap { float: right; width: 260px; max-width: 40%; height: auto; margin: 2px 0 6px 10px; border-radius: 8px; border: 1px solid #0004; }
 	.detail { font-size: 15px; font-weight: 500; white-space: pre-line; max-height: 40vh; overflow-y: auto; } /* Seewetter: ganze Warnung mit Zeilen */
 	.advice { font-size: 15px; font-weight: 700; margin-top: 2px; }
 	.actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: none; }
