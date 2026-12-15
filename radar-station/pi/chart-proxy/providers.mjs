@@ -204,6 +204,55 @@ export const PROVIDERS = [
 		info: 'Official NOAA nautical chart drawn from the ENCs, updated weekly. Only US waters incl. Puerto Rico, US Virgin Islands, Hawaii, Alaska and Guam – empty elsewhere.'
 	},
 	{
+		id: 'linz_nz',
+		name: 'LINZ Charts New Zealand',
+		kind: 'base',
+		type: 'xyz',
+		url: 'https://data.linz.govt.nz/services;key={key}/tiles/v4/set=4758/EPSG:3857/{z}/{x}/{y}.png',
+		ext: 'png',
+		maxNativeZoom: 17,
+		needsKey: true,
+		keyLabel: 'LINZ Data Service API key',
+		keyUrl: 'https://data.linz.govt.nz/my/api/',
+		mode: 'cache',
+		prefetch: true, // CC BY 4.0
+		ttlDays: 90,
+		attribution: 'Charts © Toitū Te Whenua LINZ, CC BY 4.0',
+		info: 'Official New Zealand nautical charts (Toitū Te Whenua LINZ). Free API key from the LINZ Data Service.'
+	},
+	{
+		id: 'linz_swpac',
+		name: 'LINZ Charts SW Pacific',
+		kind: 'base',
+		type: 'xyz',
+		url: 'https://data.linz.govt.nz/services;key={key}/tiles/v4/set=4760/EPSG:3857/{z}/{x}/{y}.png',
+		ext: 'png',
+		maxNativeZoom: 17,
+		needsKey: true,
+		keyFrom: 'linz_nz',
+		mode: 'cache',
+		prefetch: true, // CC BY 4.0
+		ttlDays: 90,
+		attribution: 'Charts © Toitū Te Whenua LINZ, CC BY 4.0',
+		info: 'LINZ charts of Samoa, Tonga, Niue and Tokelau (small and medium scale). Uses the LINZ key.'
+	},
+	{
+		id: 'linz_pacific',
+		name: 'LINZ Charts Pacific overview',
+		kind: 'base',
+		type: 'xyz',
+		url: 'https://data.linz.govt.nz/services;key={key}/tiles/v4/set=4764/EPSG:3857/{z}/{x}/{y}.png',
+		ext: 'png',
+		maxNativeZoom: 17,
+		needsKey: true,
+		keyFrom: 'linz_nz',
+		mode: 'cache',
+		prefetch: true, // CC BY 4.0
+		ttlDays: 90,
+		attribution: 'Charts © Toitū Te Whenua LINZ, CC BY 4.0',
+		info: 'LINZ small-scale charts of the South-West Pacific incl. Cook Islands – passage planning only. Uses the LINZ key.'
+	},
+	{
 		id: 'seamark',
 		name: 'OpenSeaMap',
 		kind: 'overlay',

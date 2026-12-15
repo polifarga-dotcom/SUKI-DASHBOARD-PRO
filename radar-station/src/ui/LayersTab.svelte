@@ -67,7 +67,7 @@
 	type Group = (typeof GROUPS)[number][0];
 	const groupOf = (id: string): Group => {
 		const k = provider(id)?.kind;
-		if (own(id) || id === 'cm93' || id === 'noaa_ncds') return 'chart';
+		if (own(id) || id === 'cm93' || id === 'noaa_ncds' || id.startsWith('linz_')) return 'chart';
 		if (k === 'satellite') return 'sat';
 		if (k === 'depth') return 'depth';
 		if (k === 'overlay' || ['coral', 'anch', 'ancalarm', 'coast'].includes(id)) return 'aids';

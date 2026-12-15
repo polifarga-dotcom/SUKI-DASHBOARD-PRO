@@ -1993,5 +1993,8 @@ export const DE: Record<string, string> = {
 	'Weather warning for {b}': 'Wetterwarnung für {b}',
 	'Sea area {a}, Beaufort {b}, {d} away:': 'Seegebiet {a}, Beaufort {b}, {d} entfernt:',
 	'Your sea area {a}, Beaufort {b}:': 'Dein Seegebiet {a}, Beaufort {b}:',
-	'Sea area {a} and boat position': 'Seegebiet {a} und Bootsposition'
+	'Sea area {a} and boat position': 'Seegebiet {a} und Bootsposition',
+	'Official New Zealand nautical charts (Toitū Te Whenua LINZ). Free API key from the LINZ Data Service.': 'Amtliche neuseeländische Seekarten (Toitū Te Whenua LINZ). Kostenloser API-Schlüssel vom LINZ Data Service.',
+	'LINZ charts of Samoa, Tonga, Niue and Tokelau (small and medium scale). Uses the LINZ key.': 'LINZ-Seekarten von Samoa, Tonga, Niue und Tokelau (kleiner und mittlerer Maßstab). Nutzt den LINZ-Schlüssel.',
+	'LINZ small-scale charts of the South-West Pacific incl. Cook Islands – passage planning only. Uses the LINZ key.': 'LINZ-Übersichtskarten des Südwestpazifiks inkl. Cookinseln – nur zur Törnplanung. Nutzt den LINZ-Schlüssel.'
 };
