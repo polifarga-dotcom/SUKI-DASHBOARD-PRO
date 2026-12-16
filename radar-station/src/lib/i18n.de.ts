@@ -1848,6 +1848,7 @@ export const DE: Record<string, string> = {
 	'Delete “{n}”?': '„{n}“ löschen?',
 	'Items': 'Artikel',
 	'Rooms': 'Räume',
+	'Rooms and boxes': 'Räume und Boxen',
 	'Categories': 'Kategorien',
 	'Units': 'Einheiten',
 	'Search everything: name, note, category, room, box': 'Alles durchsuchen: Name, Notiz, Kategorie, Raum, Behälter',

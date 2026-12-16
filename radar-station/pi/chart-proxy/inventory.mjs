@@ -86,6 +86,14 @@ export function upsert(doc, kind, e) {
 	return null;
 }
 
+/** Reihenfolge setzen (Räume, Behälter …): ids zuerst in dieser Folge, nicht genannte bleiben dahinter */
+export function reorder(doc, kind, ids) {
+	if (!KINDS.includes(kind) || !Array.isArray(ids)) return 'bad order';
+	const pos = new Map(ids.map((id, i) => [id, i]));
+	doc[kind] = doc[kind].map((x, i) => [pos.get(x.id) ?? ids.length + i, x]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+	return null;
+}
+
 /** löschen; nicht, solange noch etwas darauf verweist (keine verwaisten Artikel) */
 export function remove(doc, kind, id) {
 	const used =

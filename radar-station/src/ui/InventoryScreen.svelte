@@ -10,7 +10,7 @@
 	let { onclose, at = null }: { onclose: () => void; at?: string | null } = $props();
 	loadInventory();
 
-	const TABS = [['items', 'list', 'Items'], ['places', 'folder', 'Rooms'], ['cats', 'layers', 'Categories'], ['units', 'ruler', 'Units']] as const;
+	const TABS = [['items', 'list', 'Items'], ['places', 'folder', 'Rooms and boxes'], ['cats', 'layers', 'Categories'], ['units', 'ruler', 'Units']] as const;
 	let tab = $state<(typeof TABS)[number][0]>('items');
 	let f = $state<Filter>({ q: '', room: '', box: '', cat: '', status: '' });
 	let edit = $state<Item | null>(null);

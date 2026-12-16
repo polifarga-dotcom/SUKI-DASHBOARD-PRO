@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { emptyInv, loadInv, cleanEntry, upsert, remove } from './inventory.mjs';
+import { emptyInv, loadInv, cleanEntry, upsert, remove, reorder } from './inventory.mjs';
 
 describe('inventory', () => {
 	it('übernimmt die alte Artikelliste', () => {
@@ -30,5 +30,13 @@ describe('inventory', () => {
 		expect(remove(d, 'items', 'item1')).toBeNull();
 		expect(remove(d, 'boxes', 'box1')).toBeNull();
 		expect(remove(d, 'rooms', 'room1')).toBeNull();
+	});
+
+	it('sortiert nach übergebener Reihenfolge', () => {
+		const d = emptyInv();
+		d.rooms = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }];
+		expect(reorder(d, 'rooms', ['c', 'a'])).toBeNull();
+		expect(d.rooms.map((r) => r.id)).toEqual(['c', 'a', 'b']);
+		expect(reorder(d, 'rooms', 'x')).toBe('bad order');
 	});
 });

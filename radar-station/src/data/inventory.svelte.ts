@@ -88,6 +88,19 @@ export async function deleteEntry(kind: Kind, id: string) {
 	return finish(r);
 }
 
+/** Eintrag um eine Stelle verschieben (dir -1/+1), nur unter Geschwistern (z. B. Behälter im selben Raum); sofort lokal */
+export async function moveEntry(kind: Kind, id: string, dir: -1 | 1, same: (x: Named) => boolean = () => true) {
+	const list = [...(inv[kind] as Named[])];
+	const i = list.findIndex((x) => x.id === id);
+	const sib = list.map((x, j) => j).filter((j) => same(list[j]));
+	const j = sib[sib.indexOf(i) + dir];
+	if (i < 0 || j == null) return '';
+	[list[i], list[j]] = [list[j], list[i]];
+	inv[kind] = list as never;
+	const r = await fetch(`${API}/${kind}/order`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(list.map((x) => x.id)) }).catch(() => null);
+	return finish(r);
+}
+
 async function finish(r: Response | null) {
 	if (r?.ok) return (inv.err = '');
 	const msg = r ? ((await r.json().catch(() => ({}))).error ?? 'Saving failed') : 'Pi not reachable';

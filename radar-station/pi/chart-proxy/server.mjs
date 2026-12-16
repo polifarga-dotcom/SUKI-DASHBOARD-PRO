@@ -23,7 +23,7 @@ import { tick as anchTick, editVisit, emptyLog, editProfile, ackNotice, osmName,
 import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
 import { cleanPrefs, DEV_ID, MAX_DEVICES } from './devprefs.mjs';
-import { KINDS as INV_KINDS, loadInv, cleanEntry as invClean, upsert as invUpsert, remove as invRemove } from './inventory.mjs';
+import { KINDS as INV_KINDS, loadInv, cleanEntry as invClean, upsert as invUpsert, remove as invRemove, reorder as invReorder } from './inventory.mjs';
 import { FUSION, fusionCmd, fusionState } from './fusion.mjs';
 import { shellyStore } from './shelly.mjs';
 import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropBlack, emptyUsage } from './usage.mjs';
@@ -1332,7 +1332,16 @@ const server = http.createServer(async (req, res) => {
 			const F = 'inventory.json';
 			if (req.method === 'GET') return json(res, 200, loadInv(await readJson(F, null)));
 			if (!INV_KINDS.includes(a1)) return json(res, 404, { error: 'unknown kind' });
-			const e = req.method === 'PUT' ? JSON.parse((await body(req, 1e4)).toString() || '{}') : null;
+			const e = req.method === 'PUT' ? JSON.parse((await body(req, 1e5)).toString() || '{}') : null;
+			if (req.method === 'PUT' && a2 === 'order') {
+				return locked(F, async () => {
+					const doc = loadInv(await readJson(F, null));
+					const err = invReorder(doc, a1, e);
+					if (err) return json(res, 400, { error: err });
+					await writeJson(F, doc);
+					return json(res, 200, { ok: true });
+				});
+			}
 			if (req.method === 'PUT' || (req.method === 'DELETE' && a2)) {
 				return locked(F, async () => {
 					const doc = loadInv(await readJson(F, null));

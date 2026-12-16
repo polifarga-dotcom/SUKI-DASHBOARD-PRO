@@ -42,6 +42,8 @@ export const ICONS: Record<string, string> = {
 	unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2',
 	play: 'M6 4l14 8-14 8z',
 	pause: 'M7 4v16M17 4v16',
+	up: 'M6 15l6-6 6 6',
+	down: 'M6 9l6 6 6-6',
 	prev: 'M6 5v14M19 5l-10 7 10 7z',
 	next: 'M18 5v14M5 5l10 7-10 7z',
 	radio: 'M3 9h18v11H3zM7 9l11-6M14 14.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M6 13h4M6 16h4',

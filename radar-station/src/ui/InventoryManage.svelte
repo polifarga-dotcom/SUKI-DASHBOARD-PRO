@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Lagerhaltung verwalten: Räume mit Behältern (Kiste/Schrank/Regal, NFC-Link), Kategorien mit Unterkategorien, Einheiten
-	import { inv, saveEntry, deleteEntry, newId, nfcLink, type Kind, type Named } from '../data/inventory.svelte';
+	import { inv, saveEntry, deleteEntry, moveEntry, newId, nfcLink, type Kind, type Named } from '../data/inventory.svelte';
 	import { t } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
 
@@ -34,6 +34,10 @@
 	<input type="text" maxlength="80" value={e.name} aria-label={label} onchange={(ev) => rename(kind, e, ev.currentTarget.value)} />
 	<button class="icon del" onclick={() => del(kind, e)} aria-label="{t('Delete')}: {e.name}" title={t('Delete')}><Icon name="trash" size={16} /></button>
 {/snippet}
+{#snippet mover(kind: Kind, e: Named, first: boolean, last: boolean, same?: (x: Named) => boolean)}
+	<button class="icon mv" disabled={first} onclick={() => moveEntry(kind, e.id, -1, same)} aria-label="{t('Move up')}: {e.name}" title={t('Move up')}><Icon name="up" size={16} /></button>
+	<button class="icon mv" disabled={last} onclick={() => moveEntry(kind, e.id, 1, same)} aria-label="{t('Move down')}: {e.name}" title={t('Move down')}><Icon name="down" size={16} /></button>
+{/snippet}
 {#snippet nfcBtn(id: string, name: string)}
 	<button class="icon" class:on={nfc === id} onclick={() => (nfc = nfc === id ? null : id)} aria-label="{t('NFC link')}: {name}" title={t('NFC link')}><Icon name="link" size={16} /></button>
 {/snippet}
@@ -49,19 +53,22 @@
 <div class="mg">
 	{#if tab === 'places'}
 		{@render adder('rooms', t('New room, e.g. workshop'), (name) => ({ name }))}
-		{#each inv.rooms as r (r.id)}
+		{#each inv.rooms as r, ri (r.id)}
+			{@const rb = inv.boxes.filter((b) => b.room === r.id)}
 			<section class="card">
 				<div class="row head">
 					<Icon name="folder" size={16} />
 					{@render nameRow('rooms', r, t('Room'))}
+					{@render mover('rooms', r, ri === 0, ri === inv.rooms.length - 1)}
 					{@render nfcBtn(r.id, r.name)}
 					<button class="mini" onclick={() => onshow(r.id)}>{count(r.id)} {t('items')}</button>
 				</div>
 				{@render nfcRow(r.id)}
-				{#each inv.boxes.filter((b) => b.room === r.id) as b (b.id)}
+				{#each rb as b, bi (b.id)}
 					<div class="row sub">
 						<Icon name="box" size={15} />
 						{@render nameRow('boxes', b, t('Box, cabinet or shelf'))}
+						{@render mover('boxes', b, bi === 0, bi === rb.length - 1, (x) => (x as typeof b).room === r.id)}
 						<select value={b.room} aria-label="{t('Move to room')}: {b.name}" title={t('Move to room')} onchange={(e) => saveEntry('boxes', { ...b, room: e.currentTarget.value })}>
 							{#each inv.rooms as o}<option value={o.id}>{o.name}</option>{/each}
 						</select>
@@ -103,6 +110,8 @@
 	.icon { min-width: 40px; min-height: 40px; padding: 0; }
 	.icon.on { color: var(--accent); border-color: var(--accent); }
 	.del { color: var(--alarm); }
+	.mv { min-width: 32px; }
+	.mv:disabled { opacity: 0.3; }
 	.mini { min-height: 38px; padding: 2px 8px; white-space: nowrap; font-size: 13px; }
 	.add button { min-width: 44px; min-height: 38px; }
 	.nfc { display: flex; flex-direction: column; gap: 4px; padding: 0 0 4px 18px; }

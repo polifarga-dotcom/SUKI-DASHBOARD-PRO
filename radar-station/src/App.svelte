@@ -426,8 +426,8 @@
 			{#if invOpen}<InventoryScreen at={invAt} onclose={() => ((invOpen = false), (invAt = null))} />{/if}
 			<div class="panes" class:dual>
 				{#key settings.radarBase}
-					<RadarPane radarId={settings.radarId} pane={0} label={dual ? 'A' : ''} />
-					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} />{/key}{/if}
+					<RadarPane radarId={settings.radarId} pane={0} label={dual ? 'A' : ''} covered={setupOpen || systemOpen || invOpen} />
+					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} covered={setupOpen || systemOpen || invOpen} />{/key}{/if}
 				{/key}
 			</div>
 			{#if settings.steerCrossLayer && !setupOpen && !systemOpen && !invOpen}<SteerCross big />{/if}

@@ -37,7 +37,8 @@
 	import { countryOf, shipTypeText, navStateText } from '../lib/ais';
 
 	// chartSet 1 = Bild B des Karten-Splits (eigener Ebenen-Satz, ohne Radar)
-	let { radarId, pane = 0, label = '', chartSet = 0 }: { radarId: string; pane?: number; label?: string; chartSet?: number } = $props();
+	/** covered: Vollbild-Seite (Setup, System, Lagerhaltung) liegt darüber → nicht zeichnen, sonst ruckelt in Safari die Eingabe */
+	let { radarId, pane = 0, label = '', chartSet = 0, covered = false }: { radarId: string; pane?: number; label?: string; chartSet?: number; covered?: boolean } = $props();
 
 	let host: HTMLDivElement;
 	let glCanvas: HTMLCanvasElement;
@@ -361,7 +362,7 @@
 		let lastDraw = 0;
 		const frame = (ts: number) => {
 			raf = requestAnimationFrame(frame);
-			if (document.hidden) return;
+			if (document.hidden || covered) return;
 			// Akku: 60 fps nur beim Bedienen, 30 fps bei sendendem Radar, sonst 10 fps (Blinken bleibt sichtbar).
 			// Ohne Begrenzung zeichnet ein iPad Pro (ProMotion) bis zu 120×/s, auch wenn sich nichts ändert.
 			const fps = ptrs.size || ts - lastInput < 800 ? 60 : untrack(() => tx) ? 30 : 10;
