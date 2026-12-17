@@ -99,6 +99,14 @@ const HOLD_MS = 20000;
 /** quittierte Alarme, die in dieser Zeit wiederkommen, bleiben quittiert */
 const ACK_MEMORY_MS = 3 * 60 * 1000;
 const ackedAt = new Map<string, number>();
+/** quittierte Warnungen überleben ein Neuladen der Seite, solange sie aktiv bleiben (echte Alarme melden sich nach Neuladen bewusst neu) */
+const ACK_KEY = 'suki-acked';
+const ACK_KEEP_MS = 12 * 3600e3; // shortcut: endet ein Alarm bei geschlossener App, verfällt seine Quittung erst nach 12 h
+const keptAcks: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(ACK_KEY) ?? '{}'); } catch { return {}; } })();
+function keepAck(id: string, on: boolean) {
+	if (on) keptAcks[id] = Date.now(); else if (id in keptAcks) delete keptAcks[id]; else return;
+	try { localStorage.setItem(ACK_KEY, JSON.stringify(keptAcks)); } catch { /* privater Modus */ }
+}
 const appStart = Date.now();
 /** Anlaufzeit für Systemwarnungen: erst melden, wenn der Zustand so lange anhält */
 const SYS_GRACE = 15000;
@@ -462,16 +470,18 @@ export function evaluateAlarms(now = Date.now()) {
 	for (const a of alarms.active) {
 		const w = want.get(a.id);
 		if (w) {
+			if (a.acked && now - (keptAcks[a.id] ?? now) > 3600e3) keepAck(a.id, true); // Langläufer: Quittung auffrischen
 			next.push({ ...a, ...w, seen: now });
 			want.delete(a.id);
 		} else if (!NO_HOLD.has(a.category) && now - a.seen < HOLD_MS) next.push(a); // Nachlauf: kurz weg ≠ vorbei (System/Wache enden sofort)
 		else {
 			log(a, 'cleared');
+			keepAck(a.id, false);
 			if (a.acked && !NO_HOLD.has(a.category)) ackedAt.set(a.id, now);
 		}
 	}
 	for (const w of want.values()) {
-		const acked = now - (ackedAt.get(w.id) ?? 0) < ACK_MEMORY_MS;
+		const acked = now - (ackedAt.get(w.id) ?? 0) < ACK_MEMORY_MS || (w.level === 'warning' && now - (keptAcks[w.id] ?? 0) < ACK_KEEP_MS);
 		const a: Alarm = { ...w, since: now, acked, seen: now };
 		next.push(a);
 		if (!acked) log(a, 'raised');
@@ -504,6 +514,7 @@ export function ackAlarm(id: string) {
 	if (a && !a.acked) {
 		a.acked = true;
 		log(a, 'acked');
+		if (a.level === 'warning') keepAck(a.id, true);
 	}
 	if (a?.category === 'watch') confirmWatch();
 	if (a?.id.startsWith('nr:')) ackNr();
@@ -524,6 +535,7 @@ export function ackAll() {
 		if (!a.acked) {
 			a.acked = true;
 			log(a, 'acked');
+			if (a.level === 'warning') keepAck(a.id, true);
 		}
 		if (a.category === 'watch') confirmWatch();
 		if (a.id.startsWith('meet:')) ackMeet(a.id.split(':')[1], a.id.split(':')[2]);
