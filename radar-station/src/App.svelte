@@ -526,7 +526,7 @@
 	@media (orientation: portrait) { .panes.dual { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 	/* Griff am rechten Rand des Radarbereichs: Seitenleiste ein-/ausklappen */
 	/* Ansichtsschalter oben rechts im Kartenbereich, bewusst auffällig */
-	.viewsw { position: absolute; top: 8px; right: 30px; z-index: 34; display: flex; gap: 5px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--accent); box-shadow: 0 2px 10px #0006; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+	.viewsw { position: absolute; top: 8px; right: 12px; z-index: 34; display: flex; gap: 5px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--accent); box-shadow: 0 2px 10px #0006; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 	.viewsw button { min-height: 29px; padding: 3px 8px; font-weight: 700; font-size: 11px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 	.viewsw button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 	.viewsw .seg { display: flex; }
