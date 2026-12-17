@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Große Alarmleiste über dem Radarbild: was ist los (Klartext), was tun (KVR), deutlich quittieren.
 	import { settings } from '../lib/settings.svelte';
-	import { alarms, ackAlarm, ackAll, muteFor, categoryLabel, type Alarm } from '../alarms/alarms.svelte';
+	import { alarms, ackAlarm, ackAll, dismissAlarm, muteFor, categoryLabel, type Alarm } from '../alarms/alarms.svelte';
 	import { ui } from '../collision/targets.svelte';
 	import { unlockAudio } from '../alarms/audio';
 	import { t, tn } from '../lib/i18n.svelte';
@@ -11,7 +11,6 @@
 
 	const unacked = $derived(alarms.active.filter((a) => !a.acked));
 	const top = $derived<Alarm | null>(unacked[0] ?? null);
-	const ackedCount = $derived(alarms.active.length - unacked.length);
 	const muteLeft = $derived(Math.max(0, alarms.mutedUntil - now));
 
 	function ack(a: Alarm) {
@@ -74,14 +73,10 @@
 			<div class="row">
 				{#if top.targetKey}<button onclick={() => show(top)}><Icon name="crosshair" size={16} /> {t('Show')}</button>{/if}
 				<button onclick={() => muteFor(5)} title={t('Mute all alarm sounds for 5 minutes')}><Icon name="volumeOff" size={16} /> {t('Mute 5 min')}</button>
+				<button onclick={() => dismissAlarm(top.id)} title={t('Remove until the condition ends')}><Icon name="trash" size={16} /> {t('Delete')}</button>
 			</div>
 		</div>
 	</div>
-{:else if alarms.active.length}
-	<button class="pill" onclick={openList}>
-		<Icon name="bell" size={15} />
-		{tn(ackedCount, '{n} acknowledged alarm still active – view', '{n} acknowledged alarms still active – view')}
-	</button>
 {/if}
 
 {#if muteLeft > 0}
@@ -152,20 +147,6 @@
 	:global([data-theme='night']) .bar .row button, :global([data-theme='night']) .bar .more { background: #ff3b1f1a; border-color: #ff3b1f55; }
 	.morerow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 	.more { min-height: 26px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; background: #00000030; border-color: #ffffff55; color: inherit; }
-	.pill {
-		position: absolute;
-		top: 12px;
-		left: 50%;
-		transform: translateX(-50%);
-		z-index: 40;
-		font-size: 13px;
-		font-weight: 600;
-		background: color-mix(in srgb, var(--panel) 88%, transparent);
-		border-color: var(--warn);
-		color: var(--text);
-		border-radius: 20px;
-		padding: 4px 14px;
-	}
 	.mute.off { bottom: auto; top: 52px; background: var(--pill-warn); border-color: var(--pill-warn); color: var(--pill-fg); font-weight: 800; letter-spacing: 0.4px; }
 	.mute {
 		position: absolute;

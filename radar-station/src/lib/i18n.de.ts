@@ -213,8 +213,6 @@ export const DE: Record<string, string> = {
 	Show: 'Zeigen',
 	'Mute all alarm sounds for 5 minutes': 'Alle Alarmtöne für 5 Minuten stumm',
 	'Mute 5 min': '5 min stumm',
-	'{n} acknowledged alarm still active – view': '{n} quittierter Alarm noch aktiv – ansehen',
-	'{n} acknowledged alarms still active – view': '{n} quittierte Alarme noch aktiv – ansehen',
 	Unmute: 'Ton wieder an',
 	'Sound muted {t} · tap to unmute': 'Ton stumm {t} · tippen für Ton an',
 	'Collision risk': 'Kollisionsgefahr',
@@ -1997,5 +1995,6 @@ export const DE: Record<string, string> = {
 	'Sea area {a} and boat position': 'Seegebiet {a} und Bootsposition',
 	'Official New Zealand nautical charts (Toitū Te Whenua LINZ). Free API key from the LINZ Data Service.': 'Amtliche neuseeländische Seekarten (Toitū Te Whenua LINZ). Kostenloser API-Schlüssel vom LINZ Data Service.',
 	'LINZ charts of Samoa, Tonga, Niue and Tokelau (small and medium scale). Uses the LINZ key.': 'LINZ-Seekarten von Samoa, Tonga, Niue und Tokelau (kleiner und mittlerer Maßstab). Nutzt den LINZ-Schlüssel.',
-	'LINZ small-scale charts of the South-West Pacific incl. Cook Islands – passage planning only. Uses the LINZ key.': 'LINZ-Übersichtskarten des Südwestpazifiks inkl. Cookinseln – nur zur Törnplanung. Nutzt den LINZ-Schlüssel.'
+	'LINZ small-scale charts of the South-West Pacific incl. Cook Islands – passage planning only. Uses the LINZ key.': 'LINZ-Übersichtskarten des Südwestpazifiks inkl. Cookinseln – nur zur Törnplanung. Nutzt den LINZ-Schlüssel.',
+	'Remove until the condition ends': 'Ausblenden, bis die Ursache vorbei ist'
 };

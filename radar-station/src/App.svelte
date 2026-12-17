@@ -205,6 +205,7 @@
 	}
 
 	const unacked = $derived(alarms.active.filter((a) => !a.acked).length);
+	const ackedOnly = $derived(!unacked && alarms.active.length > 0); // quittiert, noch aktiv → gelbe Glocke statt Banner
 	// Handy (schmal): Kopfzeile mit Sammelstatus und Mehr-Menü statt aller Knöpfe
 	const NARROW = '(max-width: 700px)';
 	let narrow = $state(typeof matchMedia !== 'undefined' && matchMedia(NARROW).matches);
@@ -356,7 +357,7 @@
 			</button>
 		{/snippet}
 		{#snippet bell()}
-			<button class="alarmbtn" class:hot={unacked > 0} onclick={() => { settings.sidePanel = true; settings.sideTab = 'alarms'; }} aria-label={t('Alarms')}>
+			<button class="alarmbtn" class:hot={unacked > 0} class:quiet={ackedOnly} onclick={() => { settings.sidePanel = true; settings.sideTab = 'alarms'; }} aria-label={t('Alarms')}>
 				<Icon name="bell" />{#if unacked}<span class="badge">{unacked}</span>{/if}
 			</button>
 		{/snippet}
@@ -508,6 +509,7 @@
 	.mutebtn.muted { background: var(--pill-warn); border-color: var(--pill-warn); color: var(--pill-fg); font-weight: 800; animation: mutepulse 1.6s ease-in-out infinite; }
 	@keyframes mutepulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--pill-warn) 45%, transparent); } }
 	.alarmbtn.hot { color: var(--alarm); border-color: var(--alarm); }
+	.alarmbtn.quiet { color: var(--warn); border-color: var(--warn); }
 	.badge { position: absolute; top: -5px; right: -5px; background: var(--alarm); color: var(--on-accent); font-size: 10px; font-weight: 700; border-radius: 9px; min-width: 17px; height: 17px; display: grid; place-items: center; padding: 0 4px; }
 	.badge.sm { position: static; margin-left: 2px; }
 	main { flex: 1; display: grid; grid-template-columns: 1fr; min-height: 0; }

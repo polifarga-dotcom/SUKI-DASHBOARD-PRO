@@ -102,11 +102,18 @@ const ackedAt = new Map<string, number>();
 /** quittierte Warnungen überleben ein Neuladen der Seite, solange sie aktiv bleiben (echte Alarme melden sich nach Neuladen bewusst neu) */
 const ACK_KEY = 'suki-acked';
 const ACK_KEEP_MS = 12 * 3600e3; // shortcut: endet ein Alarm bei geschlossener App, verfällt seine Quittung erst nach 12 h
-const keptAcks: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(ACK_KEY) ?? '{}'); } catch { return {}; } })();
-function keepAck(id: string, on: boolean) {
-	if (on) keptAcks[id] = Date.now(); else if (id in keptAcks) delete keptAcks[id]; else return;
-	try { localStorage.setItem(ACK_KEY, JSON.stringify(keptAcks)); } catch { /* privater Modus */ }
+const loadIds = (k: string): Record<string, number> => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {}; } };
+function storeId(k: string, m: Record<string, number>, id: string, on: boolean) {
+	if (on) m[id] = Date.now(); else if (id in m) delete m[id]; else return;
+	try { localStorage.setItem(k, JSON.stringify(m)); } catch { /* privater Modus */ }
 }
+const keptAcks = loadIds(ACK_KEY);
+const keepAck = (id: string, on: boolean) => storeId(ACK_KEY, keptAcks, id, on);
+/** gelöschte Alarme: ausgeblendet, bis die Bedingung endet (Warnungen auch über Neuladen, wie Quittungen) */
+const DISMISS_KEY = 'suki-dismissed';
+const dismissed = loadIds(DISMISS_KEY);
+const keepDismiss = (id: string, on: boolean) => storeId(DISMISS_KEY, dismissed, id, on);
+const isDismissed = (id: string, level: Level, now: number) => now - (dismissed[id] ?? 0) < (level === 'warning' ? ACK_KEEP_MS : now - appStart);
 const appStart = Date.now();
 /** Anlaufzeit für Systemwarnungen: erst melden, wenn der Zustand so lange anhält */
 const SYS_GRACE = 15000;
@@ -480,6 +487,8 @@ export function evaluateAlarms(now = Date.now()) {
 			if (a.acked && !NO_HOLD.has(a.category)) ackedAt.set(a.id, now);
 		}
 	}
+	for (const id in dismissed) if (!want.has(id) && !next.some((a) => a.id === id) && now - appStart > 120e3) { keepDismiss(id, false); keepAck(id, false); } // Bedingung vorbei → beim nächsten Mal wieder melden
+	for (const [id, w] of want) if (dismissed[id] && isDismissed(id, w.level, now)) want.delete(id);
 	for (const w of want.values()) {
 		const acked = now - (ackedAt.get(w.id) ?? 0) < ACK_MEMORY_MS || (w.level === 'warning' && now - (keptAcks[w.id] ?? 0) < ACK_KEEP_MS);
 		const a: Alarm = { ...w, since: now, acked, seen: now };
@@ -528,6 +537,13 @@ function ackNr() {
 	const now = Date.now();
 	for (const a of alarms.active) if (a.id.startsWith('nr:')) nrAckPending.set(a.id, now);
 	nrAck();
+}
+
+/** Alarm/Warnung ganz ausblenden (quittiert dabei, z. B. Wache bestätigen); kommt erst nach Ende der Bedingung wieder */
+export function dismissAlarm(id: string) {
+	ackAlarm(id);
+	keepDismiss(id, true);
+	alarms.active = alarms.active.filter((a) => a.id !== id);
 }
 
 export function ackAll() {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { settings, applyAlarmPreset, ALARM_PRESETS, type AlarmPreset } from '../lib/settings.svelte';
-	import { alarms, ackAlarm, ackAll, muteFor, confirmWatch, setWatch } from '../alarms/alarms.svelte';
+	import { alarms, ackAlarm, ackAll, dismissAlarm, muteFor, confirmWatch, setWatch } from '../alarms/alarms.svelte';
 	import { playAlarm, unlockAudio } from '../alarms/audio';
 	import { ui } from '../collision/targets.svelte';
 	import { fmtDist, D2R, R2D, NM, dec } from '../lib/geo';
@@ -38,6 +38,7 @@
 					<span class="small muted">{t('since {t}', { t: time(a.since) })}</span>
 				</button>
 				{#if !a.acked}<button class="mini" onclick={() => ackAlarm(a.id)}>{t('Ack')}</button>{/if}
+				<button class="mini" onclick={() => dismissAlarm(a.id)} title={t('Remove until the condition ends')} aria-label={t('Delete')}><Icon name="trash" size={14} /></button>
 			</div>
 		{:else}
 			<div class="muted small">{t('No active alarms.')}</div>
