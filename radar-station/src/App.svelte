@@ -258,16 +258,12 @@
 	const dual = $derived(dualRadar || chartSplit);
 	const swipeOn = $derived(!dual && settings.chart && settings.chartSplit === 'swipe');
 	/** Split-Knopf: Aus → Karte A/B → Wischvergleich → Radar A/B (bei zwei Radaren) → Aus */
-	function cycleSplit() {
-		if (dualRadar) settings.dualRange = false;
-		else if (chartSplit) settings.chartSplit = 'swipe';
-		else if (swipeOn) {
-			settings.chartSplit = 'off';
-			if (radar.list.length > 1) settings.dualRange = true;
-		} else {
-			settings.chartSplit = 'split';
-			settings.chart = true;
-		}
+	/** Ansicht der Kartenecke: Vollbild, Split (Karte A/B), Swipe-Vergleich, Radar A/B (nur mit 2 Radaren) */
+	const viewMode = $derived(dualRadar ? 'radar' : chartSplit ? 'split' : swipeOn ? 'swipe' : 'full');
+	function setView(m: 'full' | 'split' | 'swipe' | 'radar') {
+		settings.dualRange = m === 'radar';
+		settings.chartSplit = m === 'split' || m === 'swipe' ? m : 'off';
+		if (m === 'split' || m === 'swipe') settings.chart = true;
 	}
 	// Split an → Seitenleiste zu (mehr Platz für zwei Radarbilder), Split aus → wieder auf; danach frei umschaltbar
 	let prevDual = settings.dualRange;
@@ -346,8 +342,6 @@
 			{:else if !narrow}
 				{@render watchGrp()}
 			{/if}
-			<button class:on={settings.chart} onclick={() => (settings.chart = !settings.chart)} title={t('Chart overlay')} aria-label={t('Chart overlay')}><Icon name="map" />{#if lbl}<span>{t('Chart overlay')}</span>{/if}</button>
-			<button class:on={dual || swipeOn} onclick={cycleSplit} title={t(dualRadar ? 'Split screen: radar A/B' : chartSplit ? 'Split screen: chart A/B' : swipeOn ? 'Split screen: swipe compare' : 'Split screen')} aria-label={t('Split screen')}><Icon name="split" />{#if lbl}<span>{t(dualRadar ? 'Split screen: radar A/B' : chartSplit ? 'Split screen: chart A/B' : swipeOn ? 'Split screen: swipe compare' : 'Split screen')}</span>{/if}</button>
 			<button class:on={settings.theme === 'night'} onclick={cycleTheme} title={t(THEME_NEXT[settings.theme])} aria-label={t(THEME_NEXT[settings.theme])}><Icon name={settings.theme === 'day' ? 'moon' : 'sun'} />{#if lbl}<span>{t(THEME_NEXT[settings.theme])}</span>{/if}</button>
 			{#if settings.alarmPreset === 'off' && nr.src !== 'cortex'}<button class="aisoff" onclick={() => { settings.sidePanel = true; settings.sideTab = 'alarms'; }} title={t('AIS collision alarms are off – tap to change')}>{t('AIS ALARM OFF')}</button>{/if}
 		{/snippet}
@@ -362,10 +356,10 @@
 			</button>
 		{/snippet}
 		{#snippet panelSetup(lbl: boolean)}
-			<button class:on={settings.sidePanel} onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')}><Icon name="panel" />{#if lbl}<span>{t('Side panel')}</span>{/if}</button>
 			<button class:on={systemOpen} onclick={() => ((systemOpen = !systemOpen), (setupOpen = invOpen = false))} title={t('System: batteries, solar, tanks, switches')} aria-label={t('System')} aria-pressed={systemOpen}><Icon name="battery" />{#if lbl}<span>{t('System')}</span>{/if}</button>
 			<button class:on={invOpen} class="invbtn" onclick={() => ((invOpen = !invOpen), (setupOpen = systemOpen = false))} title={t('Inventory: stores and spare parts on board')} aria-label={t('Inventory')} aria-pressed={invOpen}><Icon name="box" />{#if invFlags}<span class="badge" title={t('Items below minimum stock or expiring')}>{invFlags}</span>{/if}{#if lbl}<span>{t('Inventory')}</span>{/if}</button>
 			<button class:on={setupOpen} onclick={() => ((setupOpen = !setupOpen), (systemOpen = invOpen = false))} title={t('Settings')} aria-label={t('Settings')} aria-pressed={setupOpen}><Icon name="gear" />{#if lbl}<span>{t('Settings')}</span>{/if}</button>
+			<button class:on={settings.sidePanel} onclick={() => (settings.sidePanel = !settings.sidePanel)} title={t('Side panel (Tab)')} aria-label={t('Side panel')}><Icon name="panel" />{#if lbl}<span>{t('Side panel')}</span>{/if}</button>
 		{/snippet}
 		{#snippet mob()}
 			<button class="mob" class:hold={mobHold} onpointerdown={mobDown} onpointerup={mobUp} onpointerleave={mobUp} onpointercancel={mobUp} title={t('Man overboard – hold')} aria-label={t('Man overboard – hold')}>MOB</button>
@@ -431,6 +425,17 @@
 					{#if dual}{#key chartSplit}<RadarPane radarId={chartSplit ? '' : settings.radarIdB} pane={1} label="B" chartSet={chartSplit ? 1 : 0} covered={setupOpen || systemOpen || invOpen} />{/key}{/if}
 				{/key}
 			</div>
+			{#if !setupOpen && !systemOpen && !invOpen && !(narrow && settings.sidePanel)}<!-- Handy: Seitenleiste liegt über der Karte -->
+				<div class="viewsw" role="toolbar" aria-label={t('View')}>
+					<button class:on={settings.chart} onclick={() => (settings.chart = !settings.chart)} title={t('Chart overlay')} aria-pressed={settings.chart}><Icon name="map" size={18} /> {t('Chart')}</button>
+					<div class="seg">
+						<button class:on={viewMode === 'full'} onclick={() => setView('full')} title={t('Full screen')}><Icon name="maximize" size={16} /> <span class="lbl">{t('Full')}</span></button>
+						<button class:on={viewMode === 'split'} onclick={() => setView('split')} title={t('Split screen: chart A/B')}><Icon name="split" size={16} /> <span class="lbl">{t('Split')}</span></button>
+						<button class:on={viewMode === 'swipe'} onclick={() => setView('swipe')} title={t('Split screen: swipe compare')}><Icon name="swipe" size={16} /> <span class="lbl">{t('Swipe')}</span></button>
+						{#if radar.list.length > 1}<button class:on={viewMode === 'radar'} onclick={() => setView('radar')} title={t('Split screen: radar A/B')}><Icon name="radar" size={16} /> <span class="lbl">{t('Radar A/B')}</span></button>{/if}
+					</div>
+				</div>
+			{/if}
 			{#if settings.steerCrossLayer && !setupOpen && !systemOpen && !invOpen}<SteerCross big />{/if}
 			{#if !setupOpen && !systemOpen && !invOpen}<MapBoxes />{/if}
 		</div>
@@ -520,6 +525,16 @@
 	/* Hochformat (Tablet hochkant): zwei Bilder übereinander statt zwei schmale Streifen nebeneinander */
 	@media (orientation: portrait) { .panes.dual { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 	/* Griff am rechten Rand des Radarbereichs: Seitenleiste ein-/ausklappen */
+	/* Ansichtsschalter oben rechts im Kartenbereich, bewusst auffällig */
+	.viewsw { position: absolute; top: 8px; right: 30px; z-index: 34; display: flex; gap: 6px; padding: 5px; border-radius: 12px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--accent); box-shadow: 0 2px 10px #0006; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+	.viewsw button { min-height: 36px; padding: 4px 10px; font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+	.viewsw button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+	.viewsw .seg { display: flex; }
+	.viewsw .seg button { border-radius: 0; margin-left: -1px; }
+	.viewsw .seg button:first-child { border-radius: 8px 0 0 8px; }
+	.viewsw .seg button:last-child { border-radius: 0 8px 8px 0; }
+	.panes :global(.hud.tr) { top: 54px; } /* Radarstatus unter die Ansichtsschalter */
+	@container screens (max-width: 520px) { .viewsw .seg .lbl { display: none; } .viewsw button { padding: 4px 8px; } } /* Handy: Ansicht nur als Symbole */
 	.sidetoggle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 35; width: 22px; min-height: 64px; padding: 0; border-radius: 8px 0 0 8px; border-right: 0; background: color-mix(in srgb, var(--panel) 85%, transparent); }
 	.side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 	.tabs { display: grid; grid-template-columns: repeat(9, 1fr); border-bottom: 1px solid var(--line); }

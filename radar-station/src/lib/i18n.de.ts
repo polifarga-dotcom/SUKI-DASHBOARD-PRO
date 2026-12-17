@@ -1996,5 +1996,9 @@ export const DE: Record<string, string> = {
 	'Official New Zealand nautical charts (Toitū Te Whenua LINZ). Free API key from the LINZ Data Service.': 'Amtliche neuseeländische Seekarten (Toitū Te Whenua LINZ). Kostenloser API-Schlüssel vom LINZ Data Service.',
 	'LINZ charts of Samoa, Tonga, Niue and Tokelau (small and medium scale). Uses the LINZ key.': 'LINZ-Seekarten von Samoa, Tonga, Niue und Tokelau (kleiner und mittlerer Maßstab). Nutzt den LINZ-Schlüssel.',
 	'LINZ small-scale charts of the South-West Pacific incl. Cook Islands – passage planning only. Uses the LINZ key.': 'LINZ-Übersichtskarten des Südwestpazifiks inkl. Cookinseln – nur zur Törnplanung. Nutzt den LINZ-Schlüssel.',
-	'Remove until the condition ends': 'Ausblenden, bis die Ursache vorbei ist'
+	'Remove until the condition ends': 'Ausblenden, bis die Ursache vorbei ist',
+	Full: 'Vollbild',
+	Split: 'Geteilt',
+	'Full screen': 'Vollbild',
+	'Radar A/B': 'Radar A/B'
 };
