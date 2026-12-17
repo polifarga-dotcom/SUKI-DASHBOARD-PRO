@@ -427,12 +427,12 @@
 			</div>
 			{#if !setupOpen && !systemOpen && !invOpen && !(narrow && settings.sidePanel)}<!-- Handy: Seitenleiste liegt über der Karte -->
 				<div class="viewsw" role="toolbar" aria-label={t('View')}>
-					<button class:on={settings.chart} onclick={() => (settings.chart = !settings.chart)} title={t('Chart overlay')} aria-pressed={settings.chart}><Icon name="map" size={14} /> {t('Chart')}</button>
+					<button class:on={settings.chart} onclick={() => (settings.chart = !settings.chart)} title={t('Chart overlay')} aria-pressed={settings.chart}><Icon name="map" size={13} /> {t('Chart')}</button>
 					<div class="seg">
-						<button class:on={viewMode === 'full'} onclick={() => setView('full')} title={t('Full screen')}><Icon name="maximize" size={13} /> <span class="lbl">{t('Full')}</span></button>
-						<button class:on={viewMode === 'split'} onclick={() => setView('split')} title={t('Split screen: chart A/B')}><Icon name="split" size={13} /> <span class="lbl">{t('Split')}</span></button>
-						<button class:on={viewMode === 'swipe'} onclick={() => setView('swipe')} title={t('Split screen: swipe compare')}><Icon name="swipe" size={13} /> <span class="lbl">{t('Swipe')}</span></button>
-						{#if radar.list.length > 1}<button class:on={viewMode === 'radar'} onclick={() => setView('radar')} title={t('Split screen: radar A/B')}><Icon name="radar" size={13} /> <span class="lbl">{t('Radar A/B')}</span></button>{/if}
+						<button class:on={viewMode === 'full'} onclick={() => setView('full')} title={t('Full screen')}><Icon name="maximize" size={12} /> <span class="lbl">{t('Full')}</span></button>
+						<button class:on={viewMode === 'split'} onclick={() => setView('split')} title={t('Split screen: chart A/B')}><Icon name="split" size={12} /> <span class="lbl">{t('Split')}</span></button>
+						<button class:on={viewMode === 'swipe'} onclick={() => setView('swipe')} title={t('Split screen: swipe compare')}><Icon name="swipe" size={12} /> <span class="lbl">{t('Swipe')}</span></button>
+						{#if radar.list.length > 1}<button class:on={viewMode === 'radar'} onclick={() => setView('radar')} title={t('Split screen: radar A/B')}><Icon name="radar" size={12} /> <span class="lbl">{t('Radar A/B')}</span></button>{/if}
 					</div>
 				</div>
 			{/if}
@@ -526,15 +526,15 @@
 	@media (orientation: portrait) { .panes.dual { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 	/* Griff am rechten Rand des Radarbereichs: Seitenleiste ein-/ausklappen */
 	/* Ansichtsschalter oben rechts im Kartenbereich, bewusst auffällig */
-	.viewsw { position: absolute; top: 8px; right: 12px; z-index: 34; display: flex; gap: 5px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--accent); box-shadow: 0 2px 10px #0006; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-	.viewsw button { min-height: 29px; padding: 3px 8px; font-weight: 700; font-size: 11px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+	.viewsw { position: absolute; top: 8px; right: 12px; z-index: 34; display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--accent); box-shadow: 0 2px 10px #0006; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+	.viewsw button { min-height: 26px; padding: 2px 7px; font-weight: 700; font-size: 10px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 	.viewsw button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 	.viewsw .seg { display: flex; }
 	.viewsw .seg button { border-radius: 0; margin-left: -1px; }
-	.viewsw .seg button:first-child { border-radius: 7px 0 0 7px; }
-	.viewsw .seg button:last-child { border-radius: 0 7px 7px 0; }
-	.panes :global(.hud.tr) { top: 44px; } /* Radarstatus unter die Ansichtsschalter */
-	@container screens (max-width: 520px) { .viewsw .seg .lbl { display: none; } .viewsw button { padding: 3px 7px; } } /* Handy: Ansicht nur als Symbole */
+	.viewsw .seg button:first-child { border-radius: 6px 0 0 6px; }
+	.viewsw .seg button:last-child { border-radius: 0 6px 6px 0; }
+	.panes :global(.hud.tr) { top: 40px; } /* Radarstatus unter die Ansichtsschalter */
+	@container screens (max-width: 520px) { .viewsw .seg .lbl { display: none; } .viewsw button { padding: 2px 6px; } } /* Handy: Ansicht nur als Symbole */
 	.sidetoggle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 35; width: 22px; min-height: 64px; padding: 0; border-radius: 8px 0 0 8px; border-right: 0; background: color-mix(in srgb, var(--panel) 85%, transparent); }
 	.side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 	.tabs { display: grid; grid-template-columns: repeat(9, 1fr); border-bottom: 1px solid var(--line); }
