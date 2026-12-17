@@ -89,8 +89,7 @@ export type AnchorConfig = {
 	pushover_app_token: string | null;
 	pushover_user_keys: string | null;
 	cloud_enabled: boolean;   // legacy — used only by local server.py bridge
-	shelly_cloud_server: string | null;
-	shelly_cloud_auth_key: string | null;
+	shelly_local_url: string | null;  // Pi (chart-proxy) über Tailscale-HTTPS, z. B. https://pi.tailnet.ts.net
 	vrm_api_token: string | null;
 	vrm_installation_id: number | null;
 	inreach_mapshare_id: string | null;

@@ -186,9 +186,8 @@
 	let poKeys     = $state('');
 	let alarmDelay = $state(10);
 
-	// ── Shelly Cloud ─────────────────────────────────────────────────────────
-	let shellyServer  = $state('');
-	let shellyKey     = $state('');
+	// ── Shelly (Bord-LAN über Pi) ────────────────────────────────────────────
+	let shellyUrl     = $state('');
 	let shellySaving  = $state(false);
 	let shellySaved   = $state(false);
 	let shellyTest    = $state<TestState>('idle');
@@ -353,8 +352,7 @@
 			poToken    = cfg.pushover_app_token    ?? '';
 			poKeys     = cfg.pushover_user_keys    ?? '';
 			alarmDelay = cfg.alarm_delay_s         ?? 10;
-			shellyServer      = cfg.shelly_cloud_server    ?? '';
-			shellyKey         = cfg.shelly_cloud_auth_key  ?? '';
+			shellyUrl         = cfg.shelly_local_url       ?? '';
 			vrmToken          = cfg.vrm_api_token           ?? '';
 			vrmInstallationId = cfg.vrm_installation_id != null ? String(cfg.vrm_installation_id) : '';
 			inreachId         = cfg.inreach_mapshare_id       ?? '';
@@ -394,8 +392,7 @@
 		const { data: row } = await supabase
 			.from('anchor_config')
 			.update({
-				shelly_cloud_server:   shellyServer || null,
-				shelly_cloud_auth_key: shellyKey    || null,
+				shelly_local_url: shellyUrl.trim().replace(/\/+$/, '') || null,
 			})
 			.eq('boat_id', boatId).select().single();
 		shellySaving = false;
@@ -407,36 +404,17 @@
 	}
 
 	async function testShelly() {
-		if (!shellyServer || !shellyKey) return;
+		if (!shellyUrl) return;
 		shellyTest = 'sending';
 		shellyTestMsg = '';
 		try {
-			const url = `https://${shellyServer}/interface/device/list?auth_key=${shellyKey}`;
-			const res = await fetch(url);
-			const json = await res.json();
-
-			// Try multiple response formats the Shelly Cloud API may return
-			const ds = json?.data?.devices_status;
-			const da = json?.data?.devices;
-			const dr = json?.devices;
-
-			function countDevs(d: unknown): number | null {
-				if (!d) return null;
-				if (Array.isArray(d)) return d.length;
-				if (typeof d === 'object') return Object.keys(d).length;
-				return null;
-			}
-
-			const n = countDevs(ds) ?? countDevs(da) ?? countDevs(dr);
-			if (n !== null) {
+			const res = await fetch(`${shellyUrl.trim().replace(/\/+$/, '')}/tiles/api/shelly`, { cache: 'no-store' });
+			const n = (await res.json())?.devices?.length;
+			if (res.ok && typeof n === 'number') {
 				shellyTestMsg = `${n} device${n !== 1 ? 's' : ''} found`;
 				shellyTest = 'ok';
-			} else if (json?.isok === false) {
-				shellyTestMsg = json?.errors?.[0]?.message ?? json?.errors?.[0] ?? 'Auth error';
-				shellyTest = 'err';
 			} else {
-				const dataKeys = Object.keys(json?.data ?? {}).join(', ') || '(empty)';
-				shellyTestMsg = `data: {${dataKeys}}`;
+				shellyTestMsg = `HTTP ${res.status}`;
 				shellyTest = 'err';
 			}
 		} catch (e: unknown) {
@@ -1206,32 +1184,24 @@
 		</button>
 	</section>
 
-	<!-- ── Shelly Cloud ── -->
+	<!-- ── Shelly (Bord-LAN) ── -->
 	<section class="card">
-		<h2>Shelly Cloud</h2>
+		<h2>Shelly</h2>
 		<div class="setup-hint">
-			Log in at <strong>home.shelly.cloud</strong> (same account as the Shelly app).<br>
-			Click your <strong>name / avatar</strong> in the top-right corner → <em>Settings</em>:<br>
-			<strong>Server URL:</strong> listed under <em>Cloud server</em> — copy only the hostname (e.g. <code>shelly-12-eu.shelly.cloud</code>).<br>
-			<strong>Auth Key:</strong> same Settings page → <em>Authorization cloud key</em> → click <em>Generate key</em> if empty, then copy it.
+			Shellys are read and switched locally by the boat's Pi (radar station chart-proxy), reachable over Tailscale.<br>
+			Enter the Pi's Tailscale HTTPS address. Works only while this device is connected to the tailnet.
 		</div>
 		<div class="form-fields">
 			<div class="field">
-				<label for="sh-server">Server URL</label>
-				<input id="sh-server" type="text" bind:value={shellyServer}
-					placeholder="shelly-12-eu.shelly.cloud" autocomplete="off" spellcheck="false" />
-				<span class="field-hint">Hostname only — no https:// prefix</span>
-			</div>
-			<div class="field">
-				<label for="sh-key">Auth Key</label>
-				<input id="sh-key" type="password" bind:value={shellyKey}
-					placeholder="Authorization cloud key" autocomplete="off" />
-				<span class="field-hint">Long alphanumeric key from home.shelly.cloud → Settings</span>
+				<label for="sh-url">Pi address</label>
+				<input id="sh-url" type="url" bind:value={shellyUrl}
+					placeholder="https://pi-name.tailnet.ts.net" autocomplete="off" spellcheck="false" />
+				<span class="field-hint">Empty = hide the Shelly card</span>
 			</div>
 		</div>
 		<div class="shelly-actions">
 			<button class="btn btn-ghost test-btn shelly-test" onclick={testShelly}
-				disabled={shellyTest === 'sending' || !shellyServer || !shellyKey}>
+				disabled={shellyTest === 'sending' || !shellyUrl}>
 				{shellyTest === 'sending' ? 'Testing…'
 				 : shellyTest === 'ok'      ? `✓ ${shellyTestMsg}`
 				 : shellyTest === 'err'     ? `✗ ${shellyTestMsg}`

@@ -1797,6 +1797,7 @@ const server = http.createServer(async (req, res) => {
 
 		// Shelly im Bord-LAN: Liste mit Schaltzustand, schalten, neu suchen
 		if (what === 'shelly') {
+			res.setHeader('Access-Control-Allow-Origin', '*'); // Pro-App (andere Origin, per Tailscale-HTTPS)
 			if (!shelly) return json(res, 503, { error: 'no LAN address' });
 			if (!a1 && req.method === 'GET') return json(res, 200, await shelly.list());
 			if (a1 === 'scan' && req.method === 'POST') return json(res, 200, await shelly.scan());
