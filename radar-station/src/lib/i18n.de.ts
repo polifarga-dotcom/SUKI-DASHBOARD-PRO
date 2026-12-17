@@ -2000,5 +2000,9 @@ export const DE: Record<string, string> = {
 	Full: 'Vollbild',
 	Split: 'Geteilt',
 	'Full screen': 'Vollbild',
-	'Radar A/B': 'Radar A/B'
+	'Radar A/B': 'Radar A/B',
+	'Cortex: not connected yet': 'Cortex: noch nicht verbunden',
+	'Anchor down: SUKI + Cortex': 'Anker unten: SUKI + Cortex',
+	'Anchor down: Cortex only': 'Anker unten: nur Cortex',
+	'Cortex not connected yet': 'Cortex noch nicht verbunden'
 };

@@ -59,6 +59,11 @@
 				<button class="primary" title={t('Chain is already out: anchor position = boat + chain length in the set bearing')} disabled={!a.gps || !!busy} onclick={() => send({ action: 'set', radius_m: loc.rad, chain_length_m: loc.chain, bearing_deg: loc.brg }, t('Set anchor {c} m ahead at {b}°, radius {r} m?', { c: loc.chain, b: loc.brg, r: loc.rad }))}>{busy === 'set' ? '…' : t('Set from chain length')}</button>
 				<button title={t('Anchor is dropping right now: anchor position = bow position, radius 6 × depth')} disabled={!a.gps || !!busy} onclick={() => send({ action: 'drop_now' }, t('Drop anchor now at the bow position (radius 6 × depth)?'))}>{busy === 'drop_now' ? '…' : t('Anchor down now')}</button>
 				{#if a.prev}<button disabled={!!busy} onclick={() => send({ action: 'restore' }, t('Restore the last anchor alarm?'))}>{busy === 'restore' ? '…' : t('Restore')}</button>{/if}
+				<!-- Cortex-Anker wie in der B&G-Anker-App: Schreibbefehl noch unbekannt (Mitschnitt an Bord offen) → sichtbar, aber gesperrt -->
+				<div class="cxrow">
+					<button class="cx" disabled title={t('Cortex: not connected yet')}>{t('Anchor down: SUKI + Cortex')}<small>{t('Cortex not connected yet')}</small></button>
+					<button class="cx" disabled title={t('Cortex: not connected yet')}>{t('Anchor down: Cortex only')}<small>{t('Cortex not connected yet')}</small></button>
+				</div>
 			{:else}
 				<button class="danger" disabled={!!busy} onclick={() => send({ action: 'up' }, t('Clear anchor? The anchor alarm stops on all devices.'))}>{busy === 'up' ? '…' : t('Clear anchor')}</button>
 				{#if a.alarming}<button disabled={!!busy || a.muted} onclick={() => send({ action: 'mute' })}>{a.muted ? t('Telegram muted') : t('Mute Telegram')}</button>{/if}
@@ -78,6 +83,9 @@
 	.st.red { color: var(--alarm); }
 	.btns { display: flex; gap: 6px; flex-wrap: wrap; }
 	.btns button { flex: 1; min-width: 90px; }
+	.cxrow { display: flex; gap: 6px; flex-basis: 100%; }
+	.cx { flex: 1; min-width: 90px; display: flex; flex-direction: column; align-items: center; border-style: dashed; }
+	.cx small { font-size: 10.5px; font-weight: 400; color: var(--muted); }
 	.danger { border-color: var(--alarm); color: var(--alarm); }
 	.mini { min-height: 24px; padding: 0 8px; font-size: 11px; margin-left: 6px; }
 	.ctl { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
