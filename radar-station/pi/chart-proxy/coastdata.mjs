@@ -192,9 +192,11 @@ export function depthTile(depth, z, x, y, size = 256) {
 }
 
 // ── Küsten-Ebene: OSM-Küstenlinie (bzw. Natural Earth) als Linie auf durchsichtiger Kachel ──
-const COAST_RGBA = [255, 40, 200, 255]; // magenta: hebt sich von heller und dunkler Karte ab
+const COAST_RGBA = [255, 40, 200, 255]; // Standard magenta: hebt sich von heller und dunkler Karte ab
+/** Linienfarbe aus „rrggbb“ (App-Einstellung), sonst Standard */
+export const coastRgba = (hex) => (/^[0-9a-f]{6}$/i.test(hex ?? '') ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(255) : COAST_RGBA);
 export const COAST_MIN_Z = 7; // darunter zu viele 1°-Zellen je Kachel → leere Kachel
-export function coastTile(cells, z, x, y, size = 256) {
+export function coastTile(cells, z, x, y, size = 256, rgbaColor = COAST_RGBA) {
 	const rgba = new Uint8Array(size * size * 4);
 	if (z >= COAST_MIN_Z) {
 		const n = 2 ** z;
@@ -207,7 +209,7 @@ export function coastTile(cells, z, x, y, size = 256) {
 			for (let dy = -1; dy < 2; dy++)
 				for (let dx = -1; dx < 2; dx++) {
 					const xx = X + dx, yy = Y + dy;
-					if (xx >= 0 && yy >= 0 && xx < size && yy < size) rgba.set(COAST_RGBA, (yy * size + xx) * 4);
+					if (xx >= 0 && yy >= 0 && xx < size && yy < size) rgba.set(rgbaColor, (yy * size + xx) * 4);
 				}
 		};
 		for (let la = Math.floor(lat0); la <= Math.floor(lat1); la++)

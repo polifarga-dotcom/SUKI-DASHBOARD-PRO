@@ -13,6 +13,7 @@ import { createCoralLayer } from './coralLayer';
 import { createAnchLayer, type AnchLayer } from './anchorages.svelte';
 import { createAnchorAlarmLayer, type AncAlarmLayer } from './anchorAlarmLayer';
 import { createCoastLayer, type CoastLayer } from './coast.svelte';
+import { settings } from '../lib/settings.svelte';
 import { createWeatherLayer, type WeatherLayer } from './weatherLayer';
 import { FlowLayer } from './flowLayer';
 import { wxModel } from './weather.svelte';
@@ -93,6 +94,8 @@ export class ChartLayer {
 			inertia: false
 		});
 		this.map.setView([0, 0], 2);
+		// Küstenlinie in eigener Ebene über den Kacheln: der Nacht-/Dämmerungsfilter wirkt nur auf tilePane, die Küste behält ihre gewählte Farbe
+		this.map.createPane('coastPane').style.zIndex = '450';
 		this.sync();
 	}
 
@@ -119,7 +122,7 @@ export class ChartLayer {
 			const flow = w.id.startsWith('flow:');
 			if (!p && w.id !== 'coral' && w.id !== 'anch' && w.id !== 'ancalarm' && w.id !== 'coast' && !wxl && !flow) continue;
 			const lc = wxl ? chartCfg.layers.find((l) => l.id === w.id) : undefined;
-			const sig = wxl ? `${w.id}:${lc?.mode ?? 'static'}:${!!lc?.isobars}:${lc?.fill ?? ''}` : flow || w.id === 'anch' || w.id === 'ancalarm' || w.id === 'coast' ? w.id : w.id === 'coral' ? `coral:${chartCfg.rev}` : `${p!.mode}:${p!.directUrl ?? ''}:${JSON.stringify(p!.values)}:${chartCfg.rev}`;
+			const sig = wxl ? `${w.id}:${lc?.mode ?? 'static'}:${!!lc?.isobars}:${lc?.fill ?? ''}` : flow || w.id === 'anch' || w.id === 'ancalarm' || w.id === 'coast' ? w.id : w.id === 'coral' ? `coral:${chartCfg.rev}` : `${p!.mode}:${p!.directUrl ?? ''}:${JSON.stringify(p!.values)}:${chartCfg.rev}${w.id === 'coast_offline' ? ':' + settings.coastOfflineColor : ''}`;
 			let e = this.entries.get(w.id);
 			if (e && e.sig !== sig) {
 				this.map.removeLayer(e.layer);
@@ -136,10 +139,11 @@ export class ChartLayer {
 						: w.id === 'ancalarm'
 						? (createAnchorAlarmLayer({ maxZoom: MAX_Z }) as unknown as L.GridLayer)
 						: w.id === 'coast'
-						? (createCoastLayer({ maxZoom: MAX_Z }) as unknown as L.GridLayer)
+						? (createCoastLayer({ maxZoom: MAX_Z, pane: 'coastPane' }) as unknown as L.GridLayer)
 						: w.id === 'coral'
 						? createCoralLayer({ maxZoom: MAX_Z })
-						: new (w.id.startsWith('u_') ? FallbackTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}${p!.v ? '&v=' + p!.v : ''}`, {
+						: new (w.id.startsWith('u_') ? FallbackTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}${p!.v ? '&v=' + p!.v : ''}${w.id === 'coast_offline' ? '&c=' + settings.coastOfflineColor.slice(1) : ''}`, {
+								...(w.id === 'coast_offline' ? { pane: 'coastPane' } : {}),
 								maxZoom: MAX_Z,
 								maxNativeZoom: p!.maxNativeZoom,
 								// eigene Karten ohne Übersichtsstufen: bis 2 Stufen darunter verkleinert zeigen, weiter draußen nichts anfragen
@@ -207,7 +211,8 @@ export class ChartLayer {
 		}
 		this.wrap.style.display = '';
 		this.wrap.style.opacity = String(opacity);
-		if (this.wrap.style.filter !== filter) this.wrap.style.filter = filter;
+		const tp = this.map.getPane('tilePane')!;
+		if (tp.style.filter !== filter) tp.style.filter = filter;
 
 		// geografische Position der Bildschirmmitte
 		const sx = (v.width / 2 - v.cx) / v.ppm;

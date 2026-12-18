@@ -46,6 +46,10 @@ export interface Settings {
 	chartOpacity: number;
 	/** Karte im Nachtmodus: invertiert (dunkler Grund) oder nur gedimmt; Helligkeit der Karte nachts/Dämmerung in % */
 	nightChart: 'invert' | 'dim';
+	/** Farbe der Küstenlinie (Offline-Küstendaten), unabhängig von Tag/Nacht */
+	coastColor: string;
+	/** Farbe der Ebene „Coastline offline (coast watch data)“, vom Pi so gerendert */
+	coastOfflineColor: string;
 	nightChartPct: number;
 	duskChartPct: number;
 	radarOpacity: number;
@@ -200,6 +204,8 @@ export const DEFAULTS: Settings = {
 	chart: false,
 	chartOpacity: 0.85,
 	nightChart: 'invert',
+	coastColor: '#ffffff',
+	coastOfflineColor: '#e040fb',
 	nightChartPct: 30,
 	duskChartPct: 55,
 	radarOpacity: 0.9,

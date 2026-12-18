@@ -858,7 +858,7 @@ export const DE: Record<string, string> = {
 	'next about {t}': 'nächster ca. {t}',
 	'Open-Meteo used: hour {h} / {H} · today {d} / {D}': 'Open-Meteo verbraucht: Stunde {h} / {H} · heute {d} / {D}',
 	'Every grid point counts (one weather picture ≈ 225). The Pi only fetches again when the weather service has published a new model run; until then everything comes from its store.': 'Jeder Gitterpunkt zählt (ein Wetterbild ≈ 225). Der Pi ruft erst wieder ab, wenn der Wetterdienst einen neuen Modelllauf veröffentlicht hat; bis dahin kommt alles aus seinem Speicher.',
-	'White coastline with dark edge, always drawn above the weather. Far out: Natural Earth (about 1 km accurate); zoomed in: OpenStreetMap coastline (harbour accurate), stored on the Pi.': 'Weiße Küstenlinie mit dunklem Rand, immer über dem Wetter gezeichnet. Weit draußen: Natural Earth (ca. 1 km genau); hineingezoomt: OpenStreetMap-Küstenlinie (hafengenau), auf dem Pi gespeichert.',
+	'Coastline with dark edge, always drawn above the weather. Far out: Natural Earth (about 1 km accurate); zoomed in: OpenStreetMap coastline (harbour accurate), stored on the Pi.': 'Küstenlinie mit dunklem Rand, immer über dem Wetter gezeichnet. Weit draußen: Natural Earth (ca. 1 km genau); hineingezoomt: OpenStreetMap-Küstenlinie (hafengenau), auf dem Pi gespeichert.',
 	'Overview: Natural Earth': 'Übersicht: Natural Earth',
 	'{n} OSM coastline pieces loaded': '{n} OSM-Küstenstücke geladen',
 	Anchorage: 'Ankerplatz',
@@ -2061,5 +2061,6 @@ export const DE: Record<string, string> = {
 	"Chart brightness at night": "Kartenhelligkeit nachts",
 	"Chart brightness at dusk": "Kartenhelligkeit Dämmerung",
 	"Applies only to the chart, not to menus, radar or targets. Inverted turns the light chart areas dark (like plotter night palettes); satellite images are always only dimmed.": "Gilt nur für die Karte, nicht für Menüs, Radar oder Ziele. Invertiert macht die hellen Kartenflächen dunkel (wie die Nacht-Paletten von Plottern); Satellitenbilder werden immer nur gedimmt.",
-	"Show this spot on the chart (marked with ×)": "Diese Stelle auf der Karte zeigen (mit × markiert)"
+	"Show this spot on the chart (marked with ×)": "Diese Stelle auf der Karte zeigen (mit × markiert)",
+	"Line colour – the same by day and night, not dimmed or inverted with the chart": "Linienfarbe – bei Tag und Nacht gleich, wird nicht mit der Karte gedimmt oder invertiert"
 };

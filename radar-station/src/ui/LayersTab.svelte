@@ -27,6 +27,7 @@
 	import { nr } from '../data/nodered.svelte';
 	import { anch, ANCH_COLOR } from '../chart/anchorages.svelte';
 	import { coast } from '../chart/coast.svelte';
+	import { ROUTE_COLORS } from '../../pi/chart-proxy/routes.mjs';
 	import { pwDelete } from '../chart/pw.svelte';
 	import PwSync from './PwSync.svelte';
 	import MoonCard from './MoonCard.svelte';
@@ -279,8 +280,18 @@
 				{#if l.id === 'ancalarm'}
 					<div class="muted small">{nr.anchor?.act ? t('Anchor alarm active: radius {r} m.', { r: nr.anchor.rad ?? '—' }) : t('No anchor alarm active – nothing is shown.')}</div>
 				{/if}
+				{#if l.id === 'coast_offline'}
+					<div class="ccol">
+						<button class="cdot" style:background={settings.coastOfflineColor} onclick={() => (settings.coastOfflineColor = ROUTE_COLORS[(ROUTE_COLORS.indexOf(settings.coastOfflineColor) + 1) % ROUTE_COLORS.length])} title={t('Change colour')} aria-label={t('Change colour')}></button>
+						<span class="small">{t('Line colour – the same by day and night, not dimmed or inverted with the chart')}</span>
+					</div>
+				{/if}
 				{#if l.id === 'coast'}
-					<div class="muted small">{t('White coastline with dark edge, always drawn above the weather. Far out: Natural Earth (about 1 km accurate); zoomed in: OpenStreetMap coastline (harbour accurate), stored on the Pi.')}</div>
+					<div class="ccol">
+						<button class="cdot" style:background={settings.coastColor} onclick={() => (settings.coastColor = ROUTE_COLORS[(ROUTE_COLORS.indexOf(settings.coastColor) + 1) % ROUTE_COLORS.length])} title={t('Change colour')} aria-label={t('Change colour')}></button>
+						<span class="small">{t('Line colour – the same by day and night, not dimmed or inverted with the chart')}</span>
+					</div>
+					<div class="muted small">{t('Coastline with dark edge, always drawn above the weather. Far out: Natural Earth (about 1 km accurate); zoomed in: OpenStreetMap coastline (harbour accurate), stored on the Pi.')}</div>
 					<div class="muted small">{!coast.ne ? t('loading…') : coast.tooWide ? t('Overview: Natural Earth') : coast.loading ? t('loading…') : t('{n} OSM coastline pieces loaded', { n: coast.count })}</div>
 					{#if coast.error}<div class="err small">{t('OpenStreetMap server busy or offline – retrying in 2 min.')} ({coast.error})</div>{/if}
 				{/if}
@@ -593,4 +604,6 @@
 	.fillsel { flex-wrap: wrap; align-self: flex-start; }
 	.fillsel button { min-height: 28px; font-size: 12px; padding: 2px 8px; }
 	.wxaxis { display: flex; justify-content: space-between; color: var(--muted); }
+	.ccol { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+	.cdot { width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); flex: none; }
 </style>

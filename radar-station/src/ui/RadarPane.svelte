@@ -33,7 +33,7 @@
 	import MarkPopup from './MarkPopup.svelte';
 	import { nr } from '../data/nodered.svelte';
 	import { anch, osmItems, newOwn, type OsmAnch, type OwnAnch } from '../chart/anchorages.svelte';
-	import { coast } from '../chart/coast.svelte';
+	import { coast, setCoastColor } from '../chart/coast.svelte';
 	import { wx, ensureWx } from '../chart/weather.svelte';
 	import { countryOf, shipTypeText, navStateText } from '../lib/ais';
 
@@ -328,6 +328,7 @@
 	});
 	$effect(() => {
 		coast.version;
+		setCoastColor(settings.coastColor);
 		chart?.refreshCoast();
 		chartB?.refreshCoast();
 	});

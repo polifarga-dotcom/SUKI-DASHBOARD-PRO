@@ -29,7 +29,7 @@ import { shellyStore } from './shelly.mjs';
 import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropBlack, emptyUsage } from './usage.mjs';
 import { networkInterfaces } from 'node:os';
 import { fetchHistory, accumulate, liveStatus } from './starlink.mjs';
-import { coastCells, gebco, depthTile, coastTile } from './coastdata.mjs';
+import { coastCells, gebco, depthTile, coastTile, coastRgba } from './coastdata.mjs';
 import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
 import { spawn } from 'node:child_process';
 import { tideUrl, tideConvert } from './tides.mjs';
@@ -926,7 +926,7 @@ const server = http.createServer(async (req, res) => {
 			if (p.id === 'coast_offline') {
 				if (!coastSeg) return json(res, 404, { error: 'no coastline data – Settings → Coast watch → update data' });
 				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
-				return res.end(coastTile(coastSeg, z, x, y));
+				return res.end(coastTile(coastSeg, z, x, y, 256, coastRgba(u.searchParams.get('c'))));
 			}
 			if (p.type === 'cm93') {
 				if (!cm93) return json(res, 404, { error: 'no CM93 folder' });

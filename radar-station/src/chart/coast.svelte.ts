@@ -48,6 +48,9 @@ export function tileBox(z: number, x: number, y: number) {
 }
 
 const OSM_Z = 9;
+/** Linienfarbe (Einstellung coastColor); Wechsel über refresh() */
+let lineColor = '#ffffff';
+export const setCoastColor = (c: string) => (lineColor = /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff');
 
 function drawTile(canvas: HTMLCanvasElement, c: L.Coords) {
 	const ctx = canvas.getContext('2d')!;
@@ -83,7 +86,7 @@ function drawTile(canvas: HTMLCanvasElement, c: L.Coords) {
 	ctx.strokeStyle = 'rgba(0,0,0,0.75)'; // dunkler Saum: auf hellem wie dunklem Wetter lesbar
 	ctx.lineWidth = 4;
 	ctx.stroke();
-	ctx.strokeStyle = '#fff';
+	ctx.strokeStyle = lineColor;
 	ctx.lineWidth = 1.6;
 	ctx.stroke();
 }
