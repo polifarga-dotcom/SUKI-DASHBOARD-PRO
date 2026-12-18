@@ -1084,7 +1084,8 @@
 	.bl { bottom: var(--piano, 0px); left: 0; }
 	/* Cursor-/EBL-Ablesung: feste Fläche statt Textschatten → scharfe Schrift mit vollem Kontrast auf Karte und Radar */
 	.bl { text-shadow: none; }
-	.bl .cur, .bl .ebl { align-self: flex-start; padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); color: var(--text); font-weight: 600; }
+	.bl .cur, .bl .ebl { align-self: flex-start; padding: 1px 6px; border-radius: 5px; line-height: 1.25; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); color: var(--text); font-weight: 600; }
+	.bl .cur button.mini, .bl .ebl button.mini { min-height: 0; height: 18px; padding: 0 3px; margin-left: 2px; vertical-align: middle; background: transparent; border-color: transparent; }
 	.bl .cur .muted { color: var(--muted); font-weight: 700; }
 	.br { bottom: var(--piano, 0px); right: 0; flex-direction: row; align-items: flex-end; gap: 8px; }
 	.col { display: flex; flex-direction: column; gap: 6px; }
