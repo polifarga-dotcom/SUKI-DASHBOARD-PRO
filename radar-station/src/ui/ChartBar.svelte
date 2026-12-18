@@ -138,6 +138,10 @@
 	.key.cm93 { background: color-mix(in srgb, #c0863a 45%, transparent); } /* CM93: braun wie in OpenCPN */
 	.key.on { background: #7a5fc9; border-color: #fff; }
 	.key.cm93.on { background: #c0863a; }
+	/* Nachtmodus: keine festen Violett-/Brauntöne und kein Weiß, sondern das gedämpfte Rot des Themes; CM93 nur an der Schriftfarbe erkennbar */
+	:global([data-theme='night']) .key { color: var(--muted); text-shadow: none; background: var(--btn); border-color: var(--line); }
+	:global([data-theme='night']) .key.cm93 { background: var(--btn); color: var(--ebl); opacity: 0.8; }
+	:global([data-theme='night']) .key.on, :global([data-theme='night']) .key.cm93.on { background: var(--btn-hi); border-color: var(--accent); color: var(--text); opacity: 1; }
 	.tip {
 		position: absolute;
 		bottom: calc(100% + 4px);
