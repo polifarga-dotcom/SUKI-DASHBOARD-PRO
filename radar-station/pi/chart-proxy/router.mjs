@@ -4,8 +4,7 @@
 
 const MAX_PX = 1600; // Rasterkante höchstens (Rechenzeit/Speicher auf dem Pi)
 export const MAX_NM = 500;
-const FINE_NM = 60; // darüber: grobe Gesamtroute, Anfang/Ende (je END_NM) fein nachgerechnet
-const END_NM = 25;
+const FINE_NM = 30; // darüber: grobe Gesamtroute als Korridor, dann Abschnitt für Abschnitt (je ≤ FINE_NM) fein gerechnet
 
 /** Sperrfläche um r Zellen aufweiten (Quadrat, zwei Durchläufe) */
 export function dilate(block, w, h, r) {
@@ -159,17 +158,38 @@ export async function planRoute(from, to, opt) {
 	if (nm > MAX_NM) return { error: `too far for the route planner (${Math.round(nm)} nm, max ${MAX_NM})` };
 	if (!opt.cm93 && !opt.depth) return { error: 'no depth data on the Pi (CM93 or GEBCO)' };
 	if (nm <= FINE_NM) return planOnce(from, to, opt);
-	// lange Strecke: grobes Raster für den Weg übers offene Meer, Hafen-Ausfahrt und Ansteuerung fein nachrechnen
+	// lange Strecke: grobe Route nur als Korridor (welche Seite der Inseln …), dann die GANZE Strecke in Abschnitten fein rechnen
 	const coarse = await planOnce(from, to, opt);
 	if (coarse.error) return coarse;
-	const A = alongM(coarse.pts, END_NM * 1852), B = alongM(coarse.pts, coarse.lenM - END_NM * 1852);
-	const head = await planOnce(from, A.p, opt), tail = await planOnce(B.p, to, opt);
-	if (head.error || tail.error) return coarse; // Feinrechnung gescheitert → grobe Route ist trotzdem befahrbar
-	const pts = [...head.pts, ...coarse.pts.slice(A.i + 1, B.i + 1), ...tail.pts];
+	const n = Math.ceil(coarse.lenM / (FINE_NM * 1852));
+	const marks = [from, ...Array.from({ length: n - 1 }, (_, k) => alongM(coarse.pts, (coarse.lenM * (k + 1)) / n).p), to];
+	const parts = [];
+	for (let k = 1; k < marks.length; k++) {
+		const r = await planOnce(marks[k - 1], marks[k], opt);
+		if (r.error) return { error: `fine calculation failed on leg ${k} of ${n}: ${r.error}` };
+		parts.push(r);
+	}
+	// Abschnitte aneinanderhängen; Nahtpunkte fallen weg, wenn sie fast auf der Verbindungslinie liegen (< halbe Rasterweite)
+	const pts = [...parts[0].pts];
+	const tol = Math.min(...parts.map((x) => x.mpp)) / 2;
+	for (const r of parts.slice(1)) {
+		const prev = pts.at(-2), next = r.pts[1];
+		if (prev && next && offLine(prev, next, pts.at(-1)) < tol) pts.pop();
+		pts.push(...r.pts.slice(1));
+	}
 	let lenM = 0;
 	for (let i = 1; i < pts.length; i++) lenM += distM(pts[i - 1], pts[i]);
-	const src = { cm93: coarse.src.cm93 + head.src.cm93 + tail.src.cm93, gebco: coarse.src.gebco + head.src.gebco + tail.src.gebco };
-	return { pts, lenM: Math.round(lenM), z: coarse.z, mpp: coarse.mpp, src, snapped: { start: head.snapped.start, end: tail.snapped.end } };
+	const src = parts.reduce((a, r) => ({ cm93: a.cm93 + r.src.cm93, gebco: a.gebco + r.src.gebco }), { cm93: 0, gebco: 0 });
+	return { pts, lenM: Math.round(lenM), z: Math.min(...parts.map((r) => r.z)), mpp: Math.max(...parts.map((r) => r.mpp)), src, snapped: { start: parts[0].snapped.start, end: parts.at(-1).snapped.end }, legs: n };
+}
+
+/** Abstand (m) von p zur Strecke a–b (lokal eben) */
+function offLine(a, b, p) {
+	const k = MPD * Math.cos(a.lat * D2R);
+	const bx = (b.lon - a.lon) * k, by = (b.lat - a.lat) * MPD, px = (p.lon - a.lon) * k, py = (p.lat - a.lat) * MPD;
+	const L2 = bx * bx + by * by;
+	const t = L2 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0;
+	return Math.hypot(px - bx * t, py - by * t);
 }
 
 /** Punkt nach m Metern entlang der Linie; i = Index des Punktes davor */
