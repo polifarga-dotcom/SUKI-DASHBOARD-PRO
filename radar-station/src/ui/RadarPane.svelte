@@ -949,7 +949,7 @@
 
 	<div class="hud br" onpointerdown={(e) => e.stopPropagation()} role="toolbar" tabindex="-1">
 		<div class="col">
-			{#if panAnchor}<button class="big home" data-act="center-ship" onclick={() => (panAnchor = null)} title={tr('Back to own ship (C)')} aria-label={tr('Back to own ship (C)')}><Icon name="recenter" size={22} /></button>{/if}
+			{#if panAnchor}<button class="big home" data-act="center-ship" onclick={() => (panAnchor = null)} title={tr('Back to own ship (C)')} aria-label={tr('Back to own ship (C)')}><Icon name="recenter" size={20} /><span class="cap">{tr('Boat')}</span></button>{/if}
 			{#if chartSet === 1}<button class="big" class:on={settings.chartLink} onclick={() => (settings.chartLink = !settings.chartLink)} aria-pressed={settings.chartLink} title={tr(settings.chartLink ? 'Unlink: own zoom for picture B' : 'Link: picture B follows A')} aria-label={tr(settings.chartLink ? 'Unlink: own zoom for picture B' : 'Link: picture B follows A')}><Icon name={settings.chartLink ? 'link' : 'unlink'} size={22} /></button>{/if}
 			{#if !linked}
 				<button class="big" data-act="range-in" onclick={() => stepRange(-1)} aria-label={tr('Range in')} title={tr('Range in (−)')}><Icon name="plus" size={22} /></button>
@@ -958,6 +958,7 @@
 		</div>
 		{#if pane === 0}
 			<div class="col">
+				<button class:on={settings.steerCrossLayer} onclick={() => (settings.steerCrossLayer = !settings.steerCrossLayer)} aria-pressed={settings.steerCrossLayer} title={tr('Steering crosshair')} aria-label={tr('Steering crosshair')}><Icon name="helm" /></button>
 				<button class:on={tools.tapMode === 'acquire'} onclick={() => (tools.tapMode = tools.tapMode === 'acquire' ? 'select' : 'acquire')} data-act="acquire" title={tr('Acquire ARPA target (A)')} disabled={!R}><Icon name="target" /></button>
 				<button class:on={tools.tapMode === 'ebl'} onclick={() => (tools.tapMode = tools.tapMode === 'ebl' ? 'select' : 'ebl')} title={tr('Place EBL/VRM (E)')}><Icon name="ruler" /></button>
 				<button class:on={tools.tapMode === 'mark'} onclick={() => (tools.tapMode = tools.tapMode === 'mark' ? 'select' : 'mark')} title={tr('Place marker')}><Icon name="flag" /></button>
@@ -1087,6 +1088,8 @@
 	.warn { color: var(--warn); font-weight: 600; }
 	.dopp { color: var(--dopp); }
 	button.big { width: 52px; height: 52px; border-radius: 12px; }
+	button.home { flex-direction: column; gap: 0; padding: 2px; }
+	.cap { font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0.3px; }
 	button.mini { min-height: 24px; padding: 2px 6px; font-size: 12px; }
 	.txrow { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 	.stbybtn { min-height: 34px; padding: 4px 12px; font-weight: 600; }

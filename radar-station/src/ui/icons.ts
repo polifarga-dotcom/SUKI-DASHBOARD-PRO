@@ -56,7 +56,9 @@ export const ICONS: Record<string, string> = {
 	gauge: 'M12 14l4-4M3.3 19a10 10 0 1 1 17.4 0M12 14m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0',
 	measure: 'M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
 	// Eigenschiff-Symbol in Fokusecken: „zurück zum Schiff“
-	recenter: 'M12 6.5l4 10-4-2.5-4 2.5zM3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5',
+	// eigenes Schiff (Pfeil wie auf der Karte) mitten im Zielkreis = Karte aufs Boot zentrieren
+	recenter: 'M12 7.5l3.5 9-3.5-2.2-3.5 2.2zM12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 1v2.5M12 20.5V23M1 12h2.5M20.5 12H23',
+	helm: 'M12 12m-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 2v8M12 14v8M2 12h8M14 12h8M4.9 4.9l5.7 5.7M13.4 13.4l5.7 5.7M19.1 4.9l-5.7 5.7M10.6 13.4l-5.7 5.7',
 	calendar: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4',
 	users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.5a4 4 0 0 1 0 7M22 21v-1a6 6 0 0 0-4-5.6',
 	extlink: 'M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
