@@ -79,7 +79,7 @@
 	}
 
 	// Herunterfahren der Pis (OpenCPN-Pi .112, SignalK-/Radar-Pi .100 = dieser Server)
-	let power: { pis: { i: number; name: string; host: string; up: boolean; vitals: VitalsRes }[]; self: VitalsRes; keyReady: boolean } | null = $state(null);
+	let power: { pis: { i: number; name: string; host: string; up: boolean; vitals: VitalsRes }[]; self: VitalsRes; keyReady: boolean; rebootReady?: boolean } | null = $state(null);
 	/** Vitalwerte als Zeile; warn = eine der Grenzen aus Alarme → SignalK-Pi überschritten oder Unterspannung/Drosselung jetzt */
 	function vitalsLine(x: VitalsRes) {
 		if (!x) return null;
@@ -119,17 +119,23 @@
 	const led = (on: boolean | null | undefined) => (on == null ? 'unknown' : on ? 'up' : 'down');
 	const ledTitle = (on: boolean | null | undefined) => t(on == null ? 'unknown' : on ? 'online' : 'offline');
 	/** target: 'pi/<i>' (weiterer Rechner), 'signalk' (dieser Pi) oder 'all' */
-	async function powerOff(target: string, name = '') {
-		const ask = target === 'signalk'
+	async function powerOff(target: string, name = '', reboot = false) {
+		const ask = reboot
+			? target === 'signalk'
+				? t('Restart the SignalK Pi now? Radar, AIS, Node-RED, ESP displays and this app are gone for about 2 minutes.')
+				: target === 'all'
+					? t('Restart all computers now? Radar, AIS, Node-RED, ESP displays and this app are gone for about 2 minutes.')
+					: t('Restart {n} now?', { n: name })
+			: target === 'signalk'
 			? t('Shut down the SignalK Pi now? Radar, AIS, Node-RED, ESP displays and this app stop working until it is switched on again.')
 			: target === 'all'
 				? t('Shut down all computers now? Radar, AIS, Node-RED, ESP displays and this app stop working until they are switched on again.')
 				: t('Shut down {n} now?', { n: name });
 		if (!confirm(ask)) return;
 		powerMsg = '…';
-		const r = await fetch(`/tiles/api/power/${target}`, { method: 'POST' }).catch(() => null);
+		const r = await fetch(`/tiles/api/power/${target}${reboot ? '?reboot=1' : ''}`, { method: 'POST' }).catch(() => null);
 		const d = r ? await r.json().catch(() => ({})) : {};
-		powerMsg = r?.ok ? t('Shutting down. Wait about 30 s before switching off the power.') : t('Failed: {e}', { e: d.error ?? t('no connection') });
+		powerMsg = !r?.ok ? t('Failed: {e}', { e: d.error ?? t('no connection') }) : reboot ? t('Restarting. Back in about 2 minutes.') : t('Shutting down. Wait about 30 s before switching off the power.');
 		setTimeout(powerApi, 5000);
 	}
 
@@ -353,12 +359,23 @@
 					{#if l}<div class="vit small num" class:warnline={l.warn}>{l.txt}{#each l.notes as n}<span class="note">{n}</span>{/each}</div>{/if}
 				{/snippet}
 				{#each power?.pis ?? [] as p (p.i)}
-					<button class="pwr" onclick={() => powerOff(`pi/${p.i}`, p.name)} disabled={!p.up || !power?.keyReady}><Icon name="power" size={14} /> {t('Shut down {n}', { n: p.name })} <span class="muted small">{p.host}</span><span class="led {led(p.up)}" title={ledTitle(p.up)} role="img" aria-label={ledTitle(p.up)}></span></button>
+					<div class="prow">
+						<button class="pwr" onclick={() => powerOff(`pi/${p.i}`, p.name)} disabled={!p.up || !power?.keyReady}><Icon name="power" size={14} /> {t('Shut down {n}', { n: p.name })} <span class="muted small">{p.host}</span><span class="led {led(p.up)}" title={ledTitle(p.up)} role="img" aria-label={ledTitle(p.up)}></span></button>
+						<button class="pwr" onclick={() => powerOff(`pi/${p.i}`, p.name, true)} disabled={!p.up || !power?.rebootReady} title={power?.rebootReady ? t('Restart {n}', { n: p.name }) : t('Restart key not set up on this Pi')}><Icon name="reset" size={14} /> {t('Reboot')}</button>
+					</div>
 					{@render vit(p.vitals)}
 				{/each}
-				<button class="pwr" onclick={() => powerOff('signalk')} disabled={!skOnline}><Icon name="power" size={14} /> {t('Shut down SignalK Pi')}<span class="led {led(skOnline)}" title={ledTitle(skOnline)} role="img" aria-label={ledTitle(skOnline)}></span></button>
+				<div class="prow">
+					<button class="pwr" onclick={() => powerOff('signalk')} disabled={!skOnline}><Icon name="power" size={14} /> {t('Shut down SignalK Pi')}<span class="led {led(skOnline)}" title={ledTitle(skOnline)} role="img" aria-label={ledTitle(skOnline)}></span></button>
+					<button class="pwr" onclick={() => powerOff('signalk', '', true)} disabled={!skOnline} title={t('Restart the SignalK Pi')}><Icon name="reset" size={14} /> {t('Reboot')}</button>
+				</div>
 				{@render vit(power?.self ?? null)}
-				{#if power?.pis.length}<button onclick={() => powerOff('all')} disabled={!power?.keyReady}><Icon name="power" size={14} /> {t('Shut down all')}</button>{/if}
+				{#if power?.pis.length}
+					<div class="prow">
+						<button class="pwr" onclick={() => powerOff('all')} disabled={!power?.keyReady}><Icon name="power" size={14} /> {t('Shut down all')}</button>
+						<button class="pwr" onclick={() => powerOff('all', '', true)} disabled={!power?.rebootReady} title={t('Restart all computers')}><Icon name="reset" size={14} /> {t('Reboot all')}</button>
+					</div>
+				{/if}
 				{#if powerMsg}<div class="small">{powerMsg}</div>{/if}
 				<div class="muted small">{t('A Pi that has been shut down only starts again after switching its power off and on.')} {t('Vitals (temperature, load, memory, disk, uptime, power supply) are read every 5 minutes.')}</div>
 			</section>
@@ -419,6 +436,9 @@
 	.kmsg { margin-left: 10px; }
 	a { color: var(--accent); }
 	.pwr { display: flex; align-items: center; gap: 6px; }
+	.prow { display: flex; gap: 6px; }
+	.prow > .pwr:first-child { flex: 1; min-width: 0; }
+	.prow > .pwr + .pwr { flex: none; }
 	.vit { margin: -4px 0 4px 26px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 8px; }
 	.vit.warnline { color: var(--warn); font-weight: 700; }
 	.vit .note { color: var(--alarm); font-weight: 700; }

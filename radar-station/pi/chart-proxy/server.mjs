@@ -122,10 +122,12 @@ function reachable(host, port, ms = 1500) {
 		s.on('timeout', () => (s.destroy(), resolve(false)));
 	});
 }
-/** anderen Rechner herunterfahren: Schlüssel ist dort auf command="sudo systemctl poweroff" beschränkt → kein Befehl nötig */
-function powerOffPi(pi) {
+// Neustart per eigenem Schlüssel, dort auf command="sudo systemctl reboot",restrict beschränkt
+const REBOOT_KEY = path.join(process.env.HOME ?? '/home/admin', '.ssh/reboot_pi');
+/** anderen Rechner herunterfahren/neu starten: Schlüssel ist dort auf genau einen Befehl beschränkt → kein Befehl nötig */
+function powerOffPi(pi, key = OPENCPN_KEY) {
 	return new Promise((resolve) =>
-		execFile('ssh', ['-i', OPENCPN_KEY, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', `${pi.user}@${pi.host}`], { timeout: 15000 }, (err, _o, e) => {
+		execFile('ssh', ['-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', `${pi.user}@${pi.host}`], { timeout: 15000 }, (err, _o, e) => {
 			// Abbruch der Verbindung durch den herunterfahrenden Pi zählt als Erfolg
 			if (!err || /closed by remote|Connection reset|closed\.$/m.test(String(e))) return resolve({ ok: true });
 			resolve({ ok: false, err: String(e || err.message).trim().split('\n').pop().slice(0, 200) });
@@ -1862,18 +1864,20 @@ const server = http.createServer(async (req, res) => {
 		if (what === 'power') {
 			if (req.method === 'GET') {
 				const pis = await Promise.all(boat.pis.map(async (p, i) => ({ i, name: p.name, host: p.host, up: await reachable(p.host, 22), vitals: vitals.pis[p.host] ?? null })));
-				return json(res, 200, { pis, self: vitals.self, keyReady: await fs.access(OPENCPN_KEY).then(() => true, () => false) });
+				const has = (k) => fs.access(k).then(() => true, () => false);
+				return json(res, 200, { pis, self: vitals.self, keyReady: await has(OPENCPN_KEY), rebootReady: await has(REBOOT_KEY) });
 			}
 			if (req.method === 'POST') {
+				const reboot = u.searchParams.get('reboot') === '1'; // ?reboot=1 → neu starten statt ausschalten
 				const idx = a1 === 'pi' ? Number(a2) : null;
 				const targets = a1 === 'all' ? boat.pis : idx != null && boat.pis[idx] ? [boat.pis[idx]] : a1 === 'signalk' ? [] : null;
 				if (!targets) return json(res, 404, { error: 'unknown target' });
 				const errs = [];
 				for (const p of targets) {
-					const r = await powerOffPi(p);
+					const r = await powerOffPi(p, reboot ? REBOOT_KEY : OPENCPN_KEY);
 					if (!r.ok) errs.push(`${p.name}: ${r.err}`);
 				}
-				if (a1 !== 'pi' && (a1 === 'signalk' || !errs.length)) setTimeout(() => execFile('sudo', ['-n', '/usr/bin/systemctl', 'poweroff'], () => {}), 1500); // erst antworten
+				if (a1 !== 'pi' && (a1 === 'signalk' || !errs.length)) setTimeout(() => execFile('sudo', ['-n', '/usr/bin/systemctl', reboot ? 'reboot' : 'poweroff'], () => {}), 1500); // erst antworten
 				return errs.length ? json(res, 502, { error: errs.join(' · ') }) : json(res, 200, { ok: true });
 			}
 		}

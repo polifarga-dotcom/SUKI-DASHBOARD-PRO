@@ -2040,5 +2040,15 @@ export const DE: Record<string, string> = {
 	"Check the NMEA 2000 connection of the Cortex (cable, power, NMEA 2000 output in the Cortex settings) and the AIS display on the plotter.": "NMEA-2000-Anschluss des Cortex prüfen (Kabel, Strom, NMEA-2000-Ausgabe in den Cortex-Einstellungen) und AIS-Anzeige am Plotter kontrollieren.",
 	"Warn when AIS is missing on the NMEA 2000 bus": "Warnen, wenn AIS auf dem NMEA-2000-Bus fehlt",
 	"Cortex hears ships, bus silent for": "Cortex hört Schiffe, Bus stumm seit",
-	"Then the plotter (MFD) has no AIS either. The app switches to the Cortex directly after 90 s without bus AIS and shows the source under AIS in the header and in Targets.": "Dann hat auch der Plotter (MFD) kein AIS. Die App schaltet nach 90 s ohne Bus-AIS direkt auf den Cortex um und zeigt die Quelle unter AIS in der Kopfzeile und bei den Zielen."
+	"Then the plotter (MFD) has no AIS either. The app switches to the Cortex directly after 90 s without bus AIS and shows the source under AIS in the header and in Targets.": "Dann hat auch der Plotter (MFD) kein AIS. Die App schaltet nach 90 s ohne Bus-AIS direkt auf den Cortex um und zeigt die Quelle unter AIS in der Kopfzeile und bei den Zielen.",
+	"Restart the SignalK Pi now? Radar, AIS, Node-RED, ESP displays and this app are gone for about 2 minutes.": "SignalK-Pi jetzt neu starten? Radar, AIS, Node-RED, ESP-Displays und diese App sind etwa 2 Minuten weg.",
+	"Restart all computers now? Radar, AIS, Node-RED, ESP displays and this app are gone for about 2 minutes.": "Alle Rechner jetzt neu starten? Radar, AIS, Node-RED, ESP-Displays und diese App sind etwa 2 Minuten weg.",
+	"Restart {n} now?": "{n} jetzt neu starten?",
+	"Restarting. Back in about 2 minutes.": "Startet neu. In etwa 2 Minuten wieder da.",
+	"Restart {n}": "{n} neu starten",
+	"Restart key not set up on this Pi": "Neustart-Schlüssel auf diesem Pi nicht eingerichtet",
+	"Reboot": "Neustart",
+	"Restart the SignalK Pi": "SignalK-Pi neu starten",
+	"Restart all computers": "Alle Rechner neu starten",
+	"Reboot all": "Alle neu starten"
 };
