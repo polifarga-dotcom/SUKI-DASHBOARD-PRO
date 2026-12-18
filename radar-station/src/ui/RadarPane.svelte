@@ -928,12 +928,14 @@
 
 	<div class="hud bl" onpointerdown={(e) => e.stopPropagation()} role="status">
 		{#if cursorInfo}
-			<div class="num">
-				<span class="muted">{tr('CUR')}</span>
-				{fmtDeg(cursorInfo.brg)}T · {fmtDist(cursorInfo.dist)}
-				<button class="mini" onclick={() => (tools.cursor = null)} aria-label={tr('Clear cursor')}><Icon name="x" size={14} /></button>
+			<div class="cur">
+				<div class="num">
+					<span class="muted">{tr('CUR')}</span>
+					{fmtDeg(cursorInfo.brg)}T · {fmtDist(cursorInfo.dist)}
+					<button class="mini" onclick={() => (tools.cursor = null)} aria-label={tr('Clear cursor')}><Icon name="x" size={14} /></button>
+				</div>
+				{#if cursorInfo.pos}<div class="num small">{fmtLat(cursorInfo.pos.lat)} {fmtLon(cursorInfo.pos.lon)}</div>{/if}
 			</div>
-			{#if cursorInfo.pos}<div class="num muted small">{fmtLat(cursorInfo.pos.lat)} {fmtLon(cursorInfo.pos.lon)}</div>{/if}
 		{/if}
 		{#each tools.ebl as e, i}
 			{#if e.on}
@@ -1080,6 +1082,10 @@
 	.tl { top: 0; left: 0; }
 	.tr { top: 0; right: 0; align-items: flex-end; text-align: right; }
 	.bl { bottom: var(--piano, 0px); left: 0; }
+	/* Cursor-/EBL-Ablesung: feste Fläche statt Textschatten → scharfe Schrift mit vollem Kontrast auf Karte und Radar */
+	.bl { text-shadow: none; }
+	.bl .cur, .bl .ebl { align-self: flex-start; padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); color: var(--text); font-weight: 600; }
+	.bl .cur .muted { color: var(--muted); font-weight: 700; }
 	.br { bottom: var(--piano, 0px); right: 0; flex-direction: row; align-items: flex-end; gap: 8px; }
 	.col { display: flex; flex-direction: column; gap: 6px; }
 	.row { display: flex; gap: 6px; margin-top: 4px; }
