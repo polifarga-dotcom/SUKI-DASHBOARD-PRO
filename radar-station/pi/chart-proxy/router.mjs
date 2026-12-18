@@ -155,7 +155,7 @@ const distM = (a, b) => Math.hypot((b.lon - a.lon) * MPD * Math.cos(((a.lat + b.
 export async function planRoute(from, to, opt) {
 	const nm = distM(from, to) / 1852;
 	if (!(nm > 0.05)) return { error: 'start and destination are the same' };
-	if (nm > MAX_NM) return { error: `too far for the route planner (${Math.round(nm)} nm, max ${MAX_NM})` };
+	if (nm > MAX_NM) return { error: 'too far for the route planner ({d} nm, max {max})', p: { d: Math.round(nm), max: MAX_NM } };
 	if (!opt.cm93 && !opt.depth) return { error: 'no depth data on the Pi (CM93 or GEBCO)' };
 	if (nm <= FINE_NM) return planOnce(from, to, opt);
 	// lange Strecke: grobe Route nur als Korridor (welche Seite der Inseln …), dann die GANZE Strecke in Abschnitten fein rechnen
@@ -166,7 +166,7 @@ export async function planRoute(from, to, opt) {
 	const parts = [];
 	for (let k = 1; k < marks.length; k++) {
 		const r = await planOnce(marks[k - 1], marks[k], opt);
-		if (r.error) return { error: `fine calculation failed on leg ${k} of ${n}: ${r.error}` };
+		if (r.error) return { ...r, leg: { k, n } };
 		parts.push(r);
 	}
 	// Abschnitte aneinanderhängen; Nahtpunkte fallen weg, wenn sie fast auf der Verbindungslinie liegen (< halbe Rasterweite)
@@ -271,11 +271,11 @@ async function planOnce(from, to, opt) {
 	if (!s) {
 		s = snap(safe, w, h, ...cell(from), maxR);
 		g = s && snap(unreachable(safe, w, h, s), w, h, ...cell(to), maxR);
-		if (!s) return { error: `no water deeper than ${minDepth} m within 3 km of the start` };
-		if (!g) return { error: `no passage found with at least ${minDepth} m depth and ${clearM} m clearance` };
+		if (!s) return { error: 'no water deeper than {m} m within 3 km of the start', p: { m: minDepth } };
+		if (!g) return { error: 'no passage found with at least {m} m depth and {c} m clearance', p: { m: minDepth, c: clearM } };
 	}
 	const path = astar(safe, w, h, s, g);
-	if (!path) return { error: `no passage found with at least ${minDepth} m depth and ${clearM} m clearance` };
+	if (!path) return { error: 'no passage found with at least {m} m depth and {c} m clearance', p: { m: minDepth, c: clearM } };
 	const pts = simplify(safe, w, path).map(([x, y]) => ({ lat: latOf(y), lon: lonOf(x) }));
 	const sc = cell(from), gc = cell(to);
 	const snapped = { start: s[0] !== sc[0] || s[1] !== sc[1], end: g[0] !== gc[0] || g[1] !== gc[1] };

@@ -25,6 +25,7 @@
 	import { unlockAudio } from '../alarms/audio';
 	import type { SpokeBatch } from '../radar/spokeDecoder';
 	import { t as tr } from '../lib/i18n.svelte';
+	import PlanResult from './PlanResult.svelte';
 	import Icon from './Icon.svelte';
 	import WxTimeBar from './WxTimeBar.svelte';
 	import ChartBar from './ChartBar.svelte';
@@ -981,6 +982,12 @@
 			<svg class="spin" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3" opacity="0.25" /><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg>
 			{tr('Calculating route …')}
 		</div>
+	{:else if rt.planShow && (rt.plan || rt.planErr) && pane === 0}
+		<!-- Ergebnis von „Route hierhin“ bleibt stehen, bis es mit X geschlossen wird -->
+		<div class="modehint result" class:low={!settings.alarmSound} class:bad={!!rt.planErr} role="status" aria-live="polite" onpointerdown={(e) => e.stopPropagation()}>
+			<div class="rtxt"><PlanResult /></div>
+			<button class="mini" onclick={() => (rt.planShow = false)} aria-label={tr('Close')} title={tr('Close')}><Icon name="x" size={14} /></button>
+		</div>
 	{/if}
 	{#if tools.tapMode !== 'select' && pane === 0}
 		<div class="modehint" class:low={!settings.alarmSound} onpointerdown={(e) => e.stopPropagation()} role="status">
@@ -1144,6 +1151,9 @@
 	.modehint.busy .spin { color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 	@keyframes spin { to { transform: rotate(360deg); } }
 	@media (prefers-reduced-motion: reduce) { .modehint.busy .spin { animation-duration: 2.5s; } }
+	.modehint.result { white-space: normal; align-items: flex-start; max-width: min(560px, calc(100% - 24px)); font-size: 13px; line-height: 1.35; }
+	.modehint.result.bad { border-color: var(--alarm); }
+	.modehint.result .rtxt { display: flex; flex-direction: column; gap: 2px; }
 	.modehint.low { top: 104px; } /* unter dem Hinweis „Alle Alarmtöne aus“ */
 	.modehint {
 		position: absolute;

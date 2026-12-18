@@ -2078,5 +2078,12 @@ export const DE: Record<string, string> = {
 	"Minimum depth": "Mindesttiefe",
 	"Clearance from land, shallows and obstacles": "Abstand zu Land, Flachem und Hindernissen",
 	"start and destination are the same": "Start und Ziel sind gleich",
-	"no depth data on the Pi (CM93 or GEBCO)": "keine Tiefendaten auf dem Pi (CM93 oder GEBCO)"
+	"no depth data on the Pi (CM93 or GEBCO)": "keine Tiefendaten auf dem Pi (CM93 oder GEBCO)",
+	"No route found": "Keine Route gefunden",
+	"leg {k} of {n}": "Abschnitt {k} von {n}",
+	"Try a smaller minimum depth or clearance, or a destination further out in open water.": "Kleinere Mindesttiefe oder weniger Abstand versuchen, oder ein Ziel weiter draußen im freien Wasser.",
+	"too far for the route planner ({d} nm, max {max})": "zu weit für die Routenplanung ({d} sm, höchstens {max})",
+	"no water deeper than {m} m within 3 km of the start": "kein Wasser tiefer als {m} m im Umkreis von 3 km um den Start",
+	"no passage found with at least {m} m depth and {c} m clearance": "keine Durchfahrt mit mindestens {m} m Tiefe und {c} m Abstand",
+	"from/to missing": "Start oder Ziel fehlt"
 };

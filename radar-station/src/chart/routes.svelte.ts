@@ -25,7 +25,21 @@ export interface PlanInfo {
 	src: { cm93: number; gebco: number };
 	snapped: { start: boolean; end: boolean };
 }
-export const rt = $state({ list: [] as Route[], err: '', editing: null as string | null, plan: null as null | 'busy' | PlanInfo });
+export interface PlanErr {
+	error: string;
+	p?: Record<string, string | number>;
+	leg?: { k: number; n: number };
+}
+export const rt = $state({
+	list: [] as Route[],
+	err: '',
+	editing: null as string | null,
+	plan: null as null | 'busy' | PlanInfo,
+	/** letzter Fehler von „Route hierhin“ */
+	planErr: null as null | PlanErr,
+	/** Ergebnis-Meldung auf der Karte sichtbar (bis zum X) */
+	planShow: false
+});
 const URL_ = '/tiles/api/routes';
 export const newRouteId = () => Math.random().toString(36).slice(2, 10);
 
@@ -79,13 +93,16 @@ export async function checkRouteOnPi(id: string, minDepth: number): Promise<Rout
 /** „Route hierhin“: kürzesten Weg mit Mindesttiefe/Abstand auf dem Pi rechnen und als neue Route speichern */
 export async function planRouteTo(from: LatLon, to: LatLon, minDepth: number, clearM: number) {
 	rt.err = '';
+	rt.planErr = null;
+	rt.planShow = true;
 	rt.plan = 'busy';
 	const res = await fetch(`${URL_}/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to, minDepth, clearM }) }).catch(() => null);
 	const j = res ? await res.json().catch(() => ({ error: String(res.status) })) : { error: 'Pi not reachable' };
-	if (!res?.ok || j.error) return (rt.plan = null), (rt.err = j.error ?? String(res?.status)), null;
+	if (!res?.ok || j.error) return (rt.plan = null), (rt.planErr = { error: j.error ?? String(res?.status), p: j.p, leg: j.leg }), null;
 	const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	const r = await saveRoute({ name: `Auto ${time}`, color: nextColor(), show: true, pts: j.pts });
 	rt.plan = r ? { id: r.id, lenM: j.lenM, n: j.pts.length, minDepth, clearM, src: j.src, snapped: j.snapped } : null;
+	if (!r) rt.planErr = { error: rt.err || 'Pi not reachable' };
 	return r;
 }
 

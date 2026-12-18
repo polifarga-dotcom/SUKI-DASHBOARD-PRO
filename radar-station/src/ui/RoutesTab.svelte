@@ -6,6 +6,7 @@
 	import { settings } from '../lib/settings.svelte';
 	import { fmtDist, fmtDeg, fmtLat, fmtLon, routeLength, toLocal, bearingOf, D2R } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
+	import PlanResult from './PlanResult.svelte';
 	import Icon from './Icon.svelte';
 	import { wpName as wpNameOf } from '../lib/wpName';
 	import { showOnChart } from '../chart/layers.svelte';
@@ -235,14 +236,8 @@
 		{#if msg}<div class="small note">{msg}</div>{/if}
 		{#if rt.err}<div class="small err">{t(rt.err)}</div>{/if}
 		{#if rt.plan === 'busy'}<div class="small note">{t('Calculating route …')}</div>
-		{:else if rt.plan}
-			{@const p = rt.plan}
-			<div class="small note plan">
-				<div>{t('Route calculated: {d}, {n} waypoints, at least {m} m depth and {c} m clearance.', { d: fmtDist(p.lenM), n: p.n, m: p.minDepth, c: p.clearM })}</div>
-				<div class="muted">{t('Depth data: {s}', { s: !p.src.gebco ? 'CM93' : !p.src.cm93 ? t('GEBCO only (coarse, ~450 m)') : `CM93 + GEBCO (${Math.round((p.src.gebco / (p.src.cm93 + p.src.gebco)) * 100)} %)` })}</div>
-				{#if p.snapped.start || p.snapped.end}<div class="warn">{t('Start or destination lies in shallow water or too close to land – the first or last leg is not checked.')}</div>{/if}
-				<div class="muted">{t('No tides, no weather – always check the route on the chart.')}</div>
-			</div>
+		{:else if rt.plan || rt.planErr}
+			<div class="small note plan"><PlanResult /></div>
 		{/if}
 		<div class="ctl2">
 			<span class="muted small">{t('Route here (right-click on the chart)')}</span>
