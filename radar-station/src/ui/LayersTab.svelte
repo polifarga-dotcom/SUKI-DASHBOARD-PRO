@@ -382,10 +382,14 @@
 	</section>
 {:else}
 	<section>
-		<div class="title">
+		<!-- Box wie Open-Meteo / Mond: Kopf mit aktueller Ansicht, Zeigen und Pfeil; Ansicht, Grundkarte und Deckkraft zum Ausklappen -->
+		<details class="ombox">
+		<summary class="omhead">
 			<b>{t('Chart')}</b>
+			<span class="muted small">{settings.chartSplit === 'split' ? t('Side by side') : settings.chartSplit === 'swipe' ? t('Swipe') : t('Single')}</span>
 			<label class="chk"><input type="checkbox" bind:checked={settings.chart} /> {t('Show')}</label>
-		</div>
+			<span class="chev"><Icon name="chevronRight" size={14} /></span>
+		</summary>
 		{#if providers.error}<div class="err small">{t(providers.error)}</div>{/if}
 		<div class="ctl">
 			<span>{t('View')}</span>
@@ -430,6 +434,7 @@
 		<label class="chk"><input type="checkbox" bind:checked={settings.chartZoomFree} /> {t('Zoom chart independently of the radar range')}</label>
 		<label class="ctl"><span>{t('Whole chart')} <b class="num">{pct(settings.chartOpacity)}</b></span><input type="range" min="0.2" max="1" step="0.05" bind:value={settings.chartOpacity} /></label>
 		<label class="ctl"><span>{t('Radar opacity')} <b class="num">{pct(settings.radarOpacity)}</b></span><input type="range" min="0" max="1" step="0.05" bind:value={settings.radarOpacity} /></label>
+		</details>
 	</section>
 
 	<section>
@@ -522,7 +527,6 @@
 <style>
 	.wrap { height: 100%; }
 	section { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-	.title { display: flex; justify-content: space-between; align-items: center; }
 	.small { font-size: 12px; }
 	.err { color: var(--alarm); }
 	.warn { color: var(--warn); }
