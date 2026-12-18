@@ -985,7 +985,7 @@
 	{:else if rt.planShow && (rt.plan || rt.planErr) && pane === 0}
 		<!-- Ergebnis von „Route hierhin“ bleibt stehen, bis es mit X geschlossen wird -->
 		<div class="modehint result" class:low={!settings.alarmSound} class:bad={!!rt.planErr} role="status" aria-live="polite" onpointerdown={(e) => e.stopPropagation()}>
-			<div class="rtxt"><PlanResult /></div>
+			<div class="rtxt"><PlanResult compact={!!rt.planSpot} /></div>
 			<button class="mini" onclick={() => (rt.planShow = false)} aria-label={tr('Close')} title={tr('Close')}><Icon name="x" size={14} /></button>
 		</div>
 	{/if}
