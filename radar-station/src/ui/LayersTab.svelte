@@ -566,7 +566,8 @@
 	.fav.faved { color: #f2b705; }
 	.fav.faved :global(svg path) { fill: currentColor; }
 	.srcs { display: flex; }
-	.sorts { flex-wrap: wrap; }
+	.sorts { display: flex; flex-wrap: wrap; }
+	.sorts button { flex: 1 1 auto; justify-content: center; white-space: nowrap; } /* Zeilen ganz füllen, auch die umgebrochene */
 	.srcs button { flex: 1; justify-content: center; white-space: nowrap; }
 	.subtabs { position: sticky; top: 0; z-index: 2; background: var(--panel); }
 	.subtabs .seg { display: flex; flex-wrap: nowrap; }
