@@ -1139,15 +1139,20 @@
 		transform: translateX(-50%);
 		white-space: nowrap;
 		font-size: 13px;
-		background: var(--accent);
-		color: var(--on-accent);
-		padding: 6px 12px;
+		/* Panel-Fläche mit Akzentrand statt Akzentfläche: helles Akzentblau (Dämmerung) bzw. Hellrot (Nacht) mit Kontrastschrift ist schlecht lesbar bzw. blendet */
+		background: var(--panel);
+		color: var(--text);
+		border: 2px solid var(--accent);
+		box-shadow: 0 4px 14px #0006;
+		padding: 5px 6px 5px 12px;
 		border-radius: 20px;
 		font-weight: 600;
 		display: flex;
 		gap: 10px;
 		align-items: center;
 	}
+	/* Knöpfe in der Akzent-Leiste: eigene Fläche + Textfarbe, sonst erben sie die Akzent-Kontrastfarbe auf hellem/dunklem Knopfgrund */
+	.modehint button { background: var(--btn); color: var(--text); border-color: var(--line); font-weight: 600; }
 	.swipe { position: absolute; top: 0; bottom: 0; width: 28px; margin-left: -14px; z-index: 6; cursor: ew-resize; touch-action: none; display: grid; place-items: center; }
 	.swipe::before { content: ''; position: absolute; top: 0; bottom: 0; left: 13px; width: 2px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
 	@media (pointer: coarse) {
