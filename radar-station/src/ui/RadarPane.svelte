@@ -975,6 +975,13 @@
 	{#if wxPop}<WxPopup {...wxPop} onclose={() => ((wxPop = null), (tools.cursor = null))} />{/if}
 	{#if anchPop}{#key anchPop.key}<AnchPopup osm={anchPop.osm} own={anchPop.own} create={anchPop.create} sx={anchPop.sx} sy={anchPop.sy} onclose={() => (anchPop = null)} />{/key}{/if}
 
+	{#if rt.plan === 'busy' && pane === 0}
+		<!-- „Route hierhin“ rechnet auf dem Pi (bei langen Strecken einige Sekunden) -->
+		<div class="modehint busy" class:low={!settings.alarmSound} role="status" aria-live="polite">
+			<svg class="spin" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3" opacity="0.25" /><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg>
+			{tr('Calculating route …')}
+		</div>
+	{/if}
 	{#if tools.tapMode !== 'select' && pane === 0}
 		<div class="modehint" class:low={!settings.alarmSound} onpointerdown={(e) => e.stopPropagation()} role="status">
 			{hint}
@@ -1133,6 +1140,10 @@
 	.standby.compact .txbtn { font-size: 14px; padding: 4px 12px; min-height: 30px; }
 	.big-txt { font-size: 22px; font-weight: 800; letter-spacing: 3px; }
 	.txbtn { font-size: 16px; padding: 10px 22px; }
+	.modehint.busy { gap: 10px; padding: 7px 14px; font-weight: 700; }
+	.modehint.busy .spin { color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
+	@keyframes spin { to { transform: rotate(360deg); } }
+	@media (prefers-reduced-motion: reduce) { .modehint.busy .spin { animation-duration: 2.5s; } }
 	.modehint.low { top: 104px; } /* unter dem Hinweis „Alle Alarmtöne aus“ */
 	.modehint {
 		position: absolute;
