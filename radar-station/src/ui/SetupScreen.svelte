@@ -320,6 +320,7 @@
 					{@const h = boat.p.hosts}
 					<div class="two">
 						<label class="ctl"><span>{t('Starlink dish (IP:port)')}</span><input type="text" maxlength="80" value={h.starlink} placeholder="192.168.100.1:9201" onchange={(e) => saveBoat({ hosts: { ...h, starlink: e.currentTarget.value } })} /></label>
+						<label class="ctl"><span>{t('Vesper Cortex (IP)')}</span><input type="text" maxlength="80" value={h.cortex ?? ''} placeholder="192.168.0.117" onchange={(e) => saveBoat({ hosts: { ...h, cortex: e.currentTarget.value } })} /></label>
 					</div>
 				{/if}
 			</section>

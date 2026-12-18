@@ -1,6 +1,7 @@
 // AIS-Kollisionsalarm kommt aus Node-RED (ein Alarm für Radar-App, Mini Dash, Cabin Watch und Piezo).
 // Die App zeigt ihn an, quittiert dort und schreibt die gewählte Voreinstellung als Grenzwerte nach Node-RED.
 import { settings, type AlarmPreset } from '../lib/settings.svelte';
+import type { AisFeed } from './coastwatch.svelte';
 import { NM, type LatLon } from '../lib/geo';
 import { tools } from '../radar/tools.svelte';
 
@@ -51,6 +52,8 @@ export const nr = $state({
 	aistx: null as null | AisTx,
 	/** Warnung AIS-Sender in Node-RED (bordweit) */
 	aisTxCfg: null as null | AisTxCfg,
+	/** AIS fehlt auf dem NMEA-2000-Bus (MFD ohne AIS), bordweit in Node-RED bewertet */
+	aisbus: null as null | AisBus,
 	/** bordweiter Ankeralarm (Supabase mfd-anchor, über Node-RED): gleicher Zustand wie Pro App, B&G-App und Mini Dash */
 	anchor: null as null | { act: boolean; dist: number | null; rad: number | null; lat: number | null; lon: number | null; chain: number; brg: number; hdg: number | null; prev: boolean; alarming: boolean; muted: boolean; gps: boolean },
 	/** in Node-RED quittierte Alarm-Schlüssel */
@@ -204,7 +207,8 @@ export function setGpsConfig(c: Partial<GpsCfg>) {
 export interface GpsSrc { id: string; age: number | null; sats: number | null; hdop: number | null; q: string | null; dM: number | null; prio: number; to: number | null; used: boolean }
 export interface Xpdr { mmsiOk: boolean; silentOff: boolean; startup: boolean; gpsFix: boolean; reportSent: boolean; integrity: boolean; vswrOk: boolean; vswr: number | null; txAge: number | null; trend?: { learn: number; base: number | null; now: number | null; pct: number | null }; ch: { f: number; rssi: number; rx: number; tx: number }[] }
 export interface AisTx { on: boolean; iss: string[]; data: Xpdr | null }
-export interface AisTxCfg { on: boolean; silent: boolean; vswr: boolean; staleMin: number; trend: boolean; trendPct: number }
+export interface AisTxCfg { on: boolean; silent: boolean; vswr: boolean; staleMin: number; trend: boolean; trendPct: number; busOn: boolean; busMin: number }
+export interface AisBus { on: boolean; min: number; feed: AisFeed | null; cxTargets: number; badSince: number | null; warn: boolean }
 let txTimer: ReturnType<typeof setTimeout> | undefined;
 /** Warnung AIS-Sender in Node-RED ändern (entprellt) */
 export function setAisTxConfig(c: Partial<AisTxCfg>) {
@@ -213,7 +217,7 @@ export function setAisTxConfig(c: Partial<AisTxCfg>) {
 	clearTimeout(txTimer);
 	const x = nr.aisTxCfg;
 	txTimer = setTimeout(() => {
-		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aisTxWarnOn: x.on, aisTxSilentWarn: x.silent, aisTxVswrWarn: x.vswr, aisTxStaleMin: x.staleMin, aisTxTrendOn: x.trend, aisTxTrendPct: x.trendPct }) }).catch(() => {});
+		fetch(`${BASE}/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aisTxWarnOn: x.on, aisTxSilentWarn: x.silent, aisTxVswrWarn: x.vswr, aisTxStaleMin: x.staleMin, aisTxTrendOn: x.trend, aisTxTrendPct: x.trendPct, aisBusWarnOn: x.busOn, aisBusMin: x.busMin }) }).catch(() => {});
 	}, 400);
 }
 export interface PiCfg { on: boolean; tempC: number; memPct: number; diskPct: number; loadPerCpu: number }
@@ -233,7 +237,7 @@ async function loadRigConfig() {
 		const c = (await (await fetch(`${BASE}/config`, { cache: 'no-store' })).json())?.config;
 		if (c && Number.isFinite(c.rigAlarmT)) nr.rigCfg = { on: c.rigAlarmOn !== false, warn: c.rigWarnT, alarm: c.rigAlarmT };
 		if (c) nr.piCfg = { on: c.piWarnOn !== false, tempC: c.piTempC ?? 75, memPct: c.piMemPct ?? 90, diskPct: c.piDiskPct ?? 90, loadPerCpu: c.piLoadPerCpu ?? 1.5 };
-		if (c) nr.aisTxCfg = { on: c.aisTxWarnOn !== false, silent: c.aisTxSilentWarn !== false, vswr: c.aisTxVswrWarn !== false, staleMin: c.aisTxStaleMin ?? 10, trend: c.aisTxTrendOn !== false, trendPct: c.aisTxTrendPct ?? 50 };
+		if (c) nr.aisTxCfg = { on: c.aisTxWarnOn !== false, silent: c.aisTxSilentWarn !== false, vswr: c.aisTxVswrWarn !== false, staleMin: c.aisTxStaleMin ?? 10, trend: c.aisTxTrendOn !== false, trendPct: c.aisTxTrendPct ?? 50, busOn: c.aisBusWarnOn !== false, busMin: c.aisBusMin ?? 3 };
 		if (c) nr.gpsCfg = { on: c.gpsAlarmOn !== false, lostSec: c.gpsLostSec ?? 60, jumpM: c.gpsJumpM ?? 300, hdop: c.gpsHdopMax ?? 5, minSats: c.gpsMinSats ?? 4, spoof: c.gpsSpoofOn !== false, srcM: c.gpsSrcDiffM ?? 200, cogDeg: c.gpsCogDiffDeg ?? 70, spdKn: c.gpsSpdDiffKn ?? 3, timeS: c.gpsTimeDiffS ?? 30 };
 	} catch {
 		/* Node-RED nicht erreichbar: Einstellung bleibt ausgeblendet */
@@ -268,6 +272,7 @@ async function poll() {
 		nr.rigAlarms = parseRig(s);
 		nr.gps = s?.gps ?? null;
 		nr.aistx = s?.aistx ?? null;
+		nr.aisbus = s?.aisbus ?? null;
 		nr.gpsAlarms = ((s?.alarmKeys ?? []) as string[]).filter((k) => k === 'gps_lost' || k === 'gps_jump' || k === 'gps_spoof');
 		nr.acked = s?.ackedKeys ?? [];
 		nr.energy = s?.energy ?? null;

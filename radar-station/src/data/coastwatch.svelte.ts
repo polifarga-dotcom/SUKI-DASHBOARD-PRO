@@ -19,7 +19,10 @@ export interface CoastState {
 	cfg: CoastCfg;
 	snoozeUntil: number;
 	data: { coast: 'osm' | 'ne' | null; depth: boolean };
+	/** AIS-Zustand (SignalK-Plugin suki-ais-own): woher AIS gerade kommt, Ziele je Weg in den letzten 5 min */
+	aisFeed?: AisFeed | null;
 }
+export interface AisFeed { t: number; host: string; source: 'bus' | 'cortex' | 'none'; fallbackSince: number | null; busLast: number | null; rawLast: number | null; busTargets: number; rawTargets: number; fbSent: number }
 export interface CoastData {
 	running: boolean; step: string; pct: number; error: string | null; started?: number; finished?: number;
 	coast: 'osm' | 'ne' | null; depth: boolean;
@@ -51,3 +54,9 @@ export async function snoozeCoast(min: number) {
 }
 export const coastData = async (): Promise<CoastData | null> => fetch('/tiles/api/coastdata', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 export const updateCoastData = async () => fetch('/tiles/api/coastdata/update', { method: 'POST' }).then((r) => r.ok).catch(() => false);
+
+/** woher AIS gerade kommt: bus | cortex | none, null = unbekannt (Zustand fehlt oder älter als 60 s) */
+export function aisSource(): AisFeed['source'] | null {
+	const f = coastw.s?.aisFeed;
+	return f && Date.now() - f.t < 60e3 ? f.source : null;
+}

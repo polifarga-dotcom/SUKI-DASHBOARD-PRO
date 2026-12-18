@@ -6,7 +6,17 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const HOST = process.env.CORTEX_HOST ?? '192.168.0.117';
+// Cortex-Adresse zentral im Bootsprofil der Radar-App (Setup → Netzwerk → Vesper Cortex); CORTEX_HOST überschreibt
+const BOAT_FILE = process.env.BOAT_FILE ?? '/home/admin/chart-proxy-data/boat.json';
+export function cortexHost(env = process.env.CORTEX_HOST, file = BOAT_FILE) {
+	if (env) return env;
+	try {
+		return String(JSON.parse(readFileSync(file, 'utf8')).hosts?.cortex || '').split(':')[0].trim();
+	} catch {
+		return '';
+	}
+}
+let HOST = '';
 const PORT = Number(process.env.PORT ?? 8095);
 const CHANNELS = ['TargetCalculations', 'CollisionProfiles', 'CollisionProfileControl', 'MonitorModeControl', 'ActiveAlarm', 'AlarmSound', 'TransponderStatus'];
 const TARGET_TTL = 600e3; // Ziel ohne Update → weg (Cortex sendet nur Änderungen; ruhende Ziele melden sich lange nicht)
@@ -161,6 +171,8 @@ function run() {
 	}, 60e3);
 	let ws = null;
 	const connect = () => {
+		HOST = cortexHost(); // bei jedem Verbindungsversuch neu → Änderung im Setup greift ohne Neustart
+		if (!HOST) return (ws = null);
 		ws = new WebSocket(`ws://${HOST}:8000/v3/openChannel?generateToken`);
 		const sock = ws;
 		sock.onmessage = (ev) => {
@@ -185,11 +197,11 @@ function run() {
 		try {
 			ws?.close();
 		} catch {}
-				connect();
-		ws.t0 = Date.now();
+		connect();
+		if (ws) ws.t0 = Date.now();
 	}, 5e3);
 	connect();
-	ws.t0 = Date.now();
+	if (ws) ws.t0 = Date.now();
 
 	http
 		.createServer((req, res) => {
@@ -201,7 +213,7 @@ function run() {
 				res.end();
 			}
 		})
-		.listen(PORT, '127.0.0.1', () => console.log(`cortex-bridge: ${HOST} → http://127.0.0.1:${PORT}/state`));
+		.listen(PORT, '127.0.0.1', () => console.log(`cortex-bridge: ${HOST || '(no Cortex in boat profile)'} → http://127.0.0.1:${PORT}/state`));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) run();

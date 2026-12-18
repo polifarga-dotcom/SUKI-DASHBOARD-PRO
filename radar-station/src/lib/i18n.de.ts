@@ -2023,5 +2023,22 @@ export const DE: Record<string, string> = {
 	'Remove trip {n}': 'Trip {n} entfernen',
 	'Remove trip {n}? Its values are deleted.': 'Trip {n} entfernen? Seine Werte werden gelöscht.',
 	'{a} – {b}': '{a} – {b}',
-	ended: 'beendet'
+	ended: 'beendet',
+	"Vesper Cortex (IP)": "Vesper Cortex (IP)",
+	"AIS source": "AIS-Quelle",
+	"NMEA 2000 bus": "NMEA-2000-Bus",
+	"Cortex direct (fallback)": "Cortex direkt (Ersatz)",
+	"Ships heard (5 min)": "Gehörte Schiffe (5 min)",
+	"Bus": "Bus",
+	"NMEA 2000 bus delivers no AIS – targets come directly from the Cortex": "NMEA-2000-Bus liefert kein AIS – Ziele kommen direkt vom Cortex",
+	"AIS via Cortex": "AIS über Cortex",
+	"no AIS": "kein AIS",
+	"AIS missing on NMEA 2000 bus": "AIS fehlt auf dem NMEA-2000-Bus",
+	"The Cortex receives {n} ships, but no AIS position has arrived on the NMEA 2000 bus for {m} min. The plotter (MFD) shows no AIS.": "Der Cortex empfängt {n} Schiffe, aber seit {m} min kommt keine AIS-Position über den NMEA-2000-Bus. Der Plotter (MFD) zeigt kein AIS.",
+	"This app now takes AIS directly from the Cortex.": "Diese App bezieht AIS jetzt direkt vom Cortex.",
+	"This app has no AIS either.": "Auch diese App hat kein AIS.",
+	"Check the NMEA 2000 connection of the Cortex (cable, power, NMEA 2000 output in the Cortex settings) and the AIS display on the plotter.": "NMEA-2000-Anschluss des Cortex prüfen (Kabel, Strom, NMEA-2000-Ausgabe in den Cortex-Einstellungen) und AIS-Anzeige am Plotter kontrollieren.",
+	"Warn when AIS is missing on the NMEA 2000 bus": "Warnen, wenn AIS auf dem NMEA-2000-Bus fehlt",
+	"Cortex hears ships, bus silent for": "Cortex hört Schiffe, Bus stumm seit",
+	"Then the plotter (MFD) has no AIS either. The app switches to the Cortex directly after 90 s without bus AIS and shows the source under AIS in the header and in Targets.": "Dann hat auch der Plotter (MFD) kein AIS. Die App schaltet nach 90 s ohne Bus-AIS direkt auf den Cortex um und zeigt die Quelle unter AIS in der Kopfzeile und bei den Zielen."
 };

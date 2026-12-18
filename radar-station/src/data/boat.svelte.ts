@@ -10,7 +10,7 @@ export interface BoatProfile {
 	loa: number;
 	beam: number;
 	hull: 'mono' | 'cat' | 'tri';
-	hosts: { starlink: string };
+	hosts: { starlink: string; cortex: string };
 	/** weitere Rechner, die Setup → System herunterfahren kann */
 	pis: { name: string; host: string; user: string }[];
 }

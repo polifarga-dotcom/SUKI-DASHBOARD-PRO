@@ -15,7 +15,7 @@ const DEF = {
     dayInstance: 'auto', dayAlarmOn: true, dayWarnPct: 30, dayLowPct: 15, dayHystPct: 3,
     gpsAlarmOn: true, gpsLostSec: 60, gpsHdopMax: 5, gpsJumpM: 300, gpsMinSats: 4,
     gpsSpoofOn: true, gpsSrcDiffM: 200, gpsCogDiffDeg: 70, gpsSpdDiffKn: 3, gpsTimeDiffS: 30,
-    piWarnOn: true, piTempC: 75, piMemPct: 90, piDiskPct: 90, piLoadPerCpu: 1.5, aisTxWarnOn: true, aisTxSilentWarn: true, aisTxVswrWarn: true, aisTxStaleMin: 10, aisTxTrendOn: true, aisTxTrendPct: 50,
+    piWarnOn: true, piTempC: 75, piMemPct: 90, piDiskPct: 90, piLoadPerCpu: 1.5, aisTxWarnOn: true, aisTxSilentWarn: true, aisTxVswrWarn: true, aisTxStaleMin: 10, aisTxTrendOn: true, aisTxTrendPct: 50, aisBusWarnOn: true, aisBusMin: 3,
     rigAlarmOn: true, rigWarnT: 3.2, rigAlarmT: 4.2, rigHystT: 0.1, rigScaleT: 5,
     engTempAlarmOn: true, engTempWarnC: 90, engTempAlarmC: 95, engTempHystC: 2,
     engMaxRpm: 3000, engRedRpm: 2500, engGreenFrom: 1800, engGreenTo: 2200, fuelInstance: 'auto', fuelUseSensor: true,
@@ -1073,6 +1073,23 @@ if (cfg.aisTxWarnOn) {
     if (iss.length) warns.push(AISTX_TXT = 'AIS transmitter: ' + iss.join(', '));
 }
 
+// AIS auf dem NMEA-2000-Bus: hört der Cortex Schiffe, aber vom Bus kommt 90 s keine AIS-Position, sieht auch das MFD
+// kein AIS (Sicherheitsrisiko). Zustand vom SignalK-Plugin suki-ais-own (ais-feed.json über chart-proxy /coastwatch);
+// die App bezieht AIS dann direkt vom Cortex (source 'cortex'). Cortex ganz aus meldet schon der AIS-Sender-Block.
+let AISBUS_TXT = null;
+const af = cwd && cwd.aisFeed && now - cwd.aisFeed.t < 60000 ? cwd.aisFeed : null;
+const cxTargets = xp && Array.isArray(cxRaw.data.targets) ? cxRaw.data.targets.length : 0;
+const busSilent = !!af && (!af.busLast || now - af.busLast > 90000);
+const cortexHears = (!!af && af.rawTargets > 0) || cxTargets > 0;
+let aisBusBad = flow.get('aisBusBad') || 0;
+if (busSilent && cortexHears) { if (!aisBusBad) flow.set('aisBusBad', aisBusBad = now); }
+else if (aisBusBad) flow.set('aisBusBad', aisBusBad = 0);
+const aisbus = { on: !!cfg.aisBusWarnOn, min: cfg.aisBusMin, feed: af, cxTargets, badSince: aisBusBad || null, warn: false };
+if (cfg.aisBusWarnOn && aisBusBad && now - aisBusBad >= cfg.aisBusMin * 60000) {
+    aisbus.warn = true;
+    warns.push(AISBUS_TXT = 'AIS missing on NMEA 2000 bus - MFD shows no AIS');
+}
+
 const blink = alarms.some((a) => !isAcked(a.key));
 
 // Auto-Modus: day Sonnenaufgang–Sonnenuntergang, dusk je 35 min davor/danach, sonst night;
@@ -1094,7 +1111,7 @@ const mode = ['day', 'dusk', 'night'].indexOf(cfg.mode) >= 0 ? cfg.mode : 'dusk'
 
 // Quittierbare Warnungen (z. B. Tagestank-Elektronik ausgeschaltet): nach dem Quittieren bleibt die Warnung weg,
 // bis ihre Ursache verschwindet — erst dann gilt sie bei erneutem Auftreten wieder.
-const WARN_ACKABLE = ['No day tank data', LEE_TXT, ANCHOR_CIRC_TXT, STARLINK_TXT, PI_TXT, AISTX_TXT];
+const WARN_ACKABLE = ['No day tank data', LEE_TXT, ANCHOR_CIRC_TXT, STARLINK_TXT, PI_TXT, AISTX_TXT, AISBUS_TXT];
 const wAck = (flow.get('warn_ack') || []).filter((w) => warns.indexOf(w) >= 0);
 flow.set('warn_ack', wAck);
 const warnsShown = warns.filter((w) => wAck.indexOf(w) < 0);
@@ -1127,6 +1144,7 @@ const state = {
     sos: sos,
     ais: ais,
     aistx: aistx,
+    aisbus: aisbus,
     sail: sail,
     water: water,
     wind: wind,

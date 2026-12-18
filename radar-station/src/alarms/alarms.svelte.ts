@@ -469,6 +469,13 @@ export function evaluateAlarms(now = Date.now()) {
 	const ax = nr.aistx;
 	if (nr.ok && ax?.on && ax.iss.length)
 		want.set('sys:aistx', { id: 'sys:aistx', level: 'warning', category: 'system', title: tr('AIS transmitter problem'), detail: ax.iss.map((k) => tr(k)).join(' · '), advice: tr(ax.iss.length === 1 && ax.iss[0] === 'antenna worse than usual' ? 'The antenna value is clearly above normal for SUKI: check plugs, cable (water, corrosion) and antenna before the Cortex reports a fault.' : 'Other boats may not see SUKI. Check the Cortex: silent mode, antenna and cable, GPS (tap AIS in the header).') });
+	// AIS fehlt auf dem NMEA-2000-Bus, der Cortex hört aber Schiffe → MFD ohne AIS (Node-RED bewertet bordweit)
+	const ab = nr.aisbus;
+	if (nr.ok && ab?.on && ab.warn) {
+		const n = Math.max(ab.feed?.rawTargets ?? 0, ab.cxTargets);
+		const viaCortex = ab.feed?.source === 'cortex';
+		want.set('sys:aisbus', { id: 'sys:aisbus', level: 'warning', category: 'system', title: tr('AIS missing on NMEA 2000 bus'), detail: tr('The Cortex receives {n} ships, but no AIS position has arrived on the NMEA 2000 bus for {m} min. The plotter (MFD) shows no AIS.', { n, m: ab.min }) + ' ' + tr(viaCortex ? 'This app now takes AIS directly from the Cortex.' : 'This app has no AIS either.'), advice: tr('Check the NMEA 2000 connection of the Cortex (cable, power, NMEA 2000 output in the Cortex settings) and the AIS display on the plotter.') });
+	}
 	if (settings.alarmPreset !== 'off' && now - Math.max(nr.t, appStart) > 3 * SYS_GRACE)
 		sys('sys:nr', 'warning', 'AIS alarm offline', tr('No connection to the AIS alarm on the Pi (Node-RED) – AIS collision alarms are not working.'));
 

@@ -691,7 +691,7 @@ async function coastTick() {
 		: {};
 	// kürzester Abstand Boot → Küstenlinie (m, bis 10 km), z. B. für die Anker-Karte
 	const shoreM = coastSeg && sn.lat != null && sn.lon != null ? nearestCoast(coastSeg, sn, 10000) : Infinity;
-	cw = { t, ...r, shore: Number.isFinite(shoreM) ? Math.round(shoreM) : null, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT }, waterFlow, vitals: vitals.self?.v && t - vitals.self.t < 10 * 60e3 ? vitals.self.v : null };
+	cw = { t, ...r, shore: Number.isFinite(shoreM) ? Math.round(shoreM) : null, sog, cfg: coastCfg, snoozeUntil: coastSnooze, data: { coast: coastSeg?.source ?? null, depth: !!depth }, starlink: { warn: slst.warn ?? 0, text: STARLINK_TXT }, waterFlow, aisFeed: await readJson('ais-feed.json', null), vitals: vitals.self?.v && t - vitals.self.t < 10 * 60e3 ? vitals.self.v : null };
 	// Logbuch: Küstenalarm einmal je Annäherung
 	const lv = cw.corridor?.level ?? 'ok';
 	if (lv === 'alarm' && cwLevelPrev !== 'alarm') await logEntry('e', `Coast alarm: ${cw.corridor.kind === 'shallow' ? 'shallow water' : 'land'} ahead in ${Math.round(cw.corridor.min)} min`).catch(() => {});

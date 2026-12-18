@@ -63,3 +63,18 @@ test('VSWR baseline: learns 7 days of hourly medians, then compares the last 6 h
 	assert.ok(s.pct > 80, String(s.pct));
 	assert.ok(v.hours.length <= VSWR.keepH);
 });
+
+import { cortexHost } from './cortex-bridge.mjs';
+import { writeFileSync as wf, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+test('Cortex-Adresse: Umgebung vor Bootsprofil, Port abgeschnitten, fehlt = leer', () => {
+	const f = join(tmpdir(), 'boat-cb-test.json');
+	wf(f, JSON.stringify({ hosts: { cortex: '10.0.0.9:39150' } }));
+	assert.equal(cortexHost('', f), '10.0.0.9');
+	assert.equal(cortexHost('1.2.3.4', f), '1.2.3.4');
+	wf(f, '{}');
+	assert.equal(cortexHost('', f), '');
+	unlinkSync(f);
+	assert.equal(cortexHost('', '/nonexistent'), '');
+});

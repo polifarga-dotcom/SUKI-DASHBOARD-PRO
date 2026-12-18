@@ -8,7 +8,8 @@ export const BOAT_DEF = {
 	loa: 12, // m
 	beam: 4, // m
 	hull: 'mono',
-	hosts: { starlink: '192.168.100.1:9201' },
+	/** cortex: Vesper Cortex (AIS, NMEA 0183 Port 39150) – SignalK-Plugin suki-ais-own und cortex-bridge lesen ihn hier; leer = kein Cortex */
+	hosts: { starlink: '192.168.100.1:9201', cortex: '' },
 	/** weitere Rechner im Bordnetz, die Setup → System herunterfahren kann (SSH-Schlüssel nur für poweroff) */
 	pis: []
 };
@@ -28,7 +29,7 @@ export function cleanBoat(p, prev = BOAT_DEF) {
 		loa: numIn(p?.loa, 2, 100, prev.loa),
 		beam: numIn(p?.beam, 0.5, 40, prev.beam),
 		hull: HULLS.includes(p?.hull) ? p.hull : prev.hull,
-		hosts: { starlink: str(h.starlink, HOST, 80, ph.starlink) },
+		hosts: { starlink: str(h.starlink, HOST, 80, ph.starlink), cortex: str(h.cortex, HOST, 80, ph.cortex ?? '') },
 		pis: cleanPis(p?.pis ?? (h.opencpn ? [{ name: 'OpenCPN Pi', host: h.opencpn, user: h.opencpnUser || 'admin' }] : null), prev.pis ?? [])
 	};
 }

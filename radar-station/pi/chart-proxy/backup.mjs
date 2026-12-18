@@ -19,7 +19,7 @@ export const backupRoots = (data, espDash) => ({
 	data: {
 		dir: data,
 		// Karten, Küsten-/Korallen-/Ankerplatz-Caches, PredictWind-Spiegel vom Mac, Wetter-Cache, eigene Sicherungen, Geheimnisse
-		skip: ['charts', 'coast', 'coastdata', 'coast-ne10.json', 'coral', 'anchorages', 'pw', 'wx', 'backups', '.restore', 'keys.json', 'sk-token.json']
+		skip: ['charts', 'coast', 'coastdata', 'coast-ne10.json', 'coral', 'anchorages', 'pw', 'wx', 'backups', '.restore', 'keys.json', 'sk-token.json', 'ais-feed.json']
 	},
 	'esp-dash': { dir: espDash, skip: ['wifi.json', 'fw'] } // WLAN-Zugangsdaten, Firmware-Dateien
 });

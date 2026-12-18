@@ -6,6 +6,7 @@
 	import { radar, arpa, radarRange, isTransmitting } from '../data/mayara.svelte';
 	import Icon from './Icon.svelte';
 	import { nr } from '../data/nodered.svelte';
+	import { coastw, aisSource } from '../data/coastwatch.svelte';
 
 	let { kind, onclose }: { kind: 'sk' | 'gps' | 'rdr' | 'ais'; onclose: () => void } = $props();
 
@@ -100,9 +101,16 @@
 	const yes = (b: boolean, y: string, n: string) => t(b ? y : n);
 	const aisRows = $derived.by(() => {
 		const x = nr.aistx?.data;
-		if (!x) return [['Status', t('No AIS transmitter status')]] as [string, string][];
+		const f = coastw.s?.aisFeed;
+		const src = aisSource();
+		const srcRows = [
+			['AIS source', src === 'bus' ? t('NMEA 2000 bus') : src === 'cortex' ? t('Cortex direct (fallback)') : src === 'none' ? t('none') : t('unknown')],
+			['Ships heard (5 min)', f ? `${t('Bus')} ${f.busTargets} · Cortex ${f.rawTargets}` : '–']
+		] as [string, string][];
+		if (!x) return [...srcRows, ['Status', t('No AIS transmitter status')]] as [string, string][];
 		const iss = nr.aistx?.iss ?? [];
 		return [
+			...srcRows,
 			['Status', iss.length ? iss.map((k) => t(k)).join(' · ') : t('OK')],
 			['Transmitting', yes(x.silentOff, 'yes', 'no – silent mode on')],
 			['Last own report', x.txAge != null ? (x.txAge < 120 ? `${x.txAge} s` : `${Math.round(x.txAge / 60)} min`) : '–'],

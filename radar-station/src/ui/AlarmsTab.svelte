@@ -187,6 +187,11 @@
 				{/if}
 			{/if}
 			<div class="muted small">{t('Reads the transmitter status of the Vesper Cortex. Also warns on missing GPS fix, failed self test, missing MMSI or no status from the Cortex. Shown on Mini Dash and Cabin Watch too; settings apply on board for all displays.')}</div>
+			<label class="chk"><input type="checkbox" checked={x.busOn} onchange={(e) => setAisTxConfig({ busOn: e.currentTarget.checked })} /> {t('Warn when AIS is missing on the NMEA 2000 bus')}</label>
+			{#if x.busOn}
+				<label class="ctl"><span>{t('Cortex hears ships, bus silent for')} <b class="num">{x.busMin} min</b></span><input type="range" min="1" max="60" step="1" value={x.busMin} oninput={(e) => setAisTxConfig({ busMin: Number(e.currentTarget.value) })} /></label>
+			{/if}
+			<div class="muted small">{t('Then the plotter (MFD) has no AIS either. The app switches to the Cortex directly after 90 s without bus AIS and shows the source under AIS in the header and in Targets.')}</div>
 		{:else}
 			<div class="muted small">{t('No connection to Node-RED on the Pi.')}</div>
 		{/if}

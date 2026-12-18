@@ -11,6 +11,8 @@
 	import { boatName } from '../data/boat.svelte';
 	import { t } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
+	import { aisSource } from '../data/coastwatch.svelte';
+	const src = $derived(aisSource());
 
 	const list = $derived.by(() => {
 		ui.version;
@@ -100,7 +102,7 @@
 	{/if}
 
 	<div class="bar">
-		<span class="num"><b>{counts.all}</b> <span class="muted">{t('targets')}</span> · <b class="d">{counts.danger}</b> <span class="muted">{t('dangerous')}</span> · <b>{counts.arpa}</b> <span class="muted">ARPA</span></span>
+		<span class="num"><b>{counts.all}</b> <span class="muted">{t('targets')}</span> · <b class="d">{counts.danger}</b> <span class="muted">{t('dangerous')}</span> · <b>{counts.arpa}</b> <span class="muted">ARPA</span>{#if src === 'cortex'} · <span class="fb" title={t('NMEA 2000 bus delivers no AIS – targets come directly from the Cortex')}>{t('AIS via Cortex')}</span>{:else if src === 'none'} · <span class="fb">{t('no AIS')}</span>{/if}</span>
 		<select bind:value={settings.sortBy} aria-label={t('Sort')}>
 			<option value="danger">{t('Danger')}</option>
 			<option value="cpa">CPA</option>
@@ -181,4 +183,5 @@
 	.row.lost .sym { color: var(--muted); }
 	.sym.arpa { width: 11px; height: 11px; border: 2px solid var(--arpa); border-radius: 50%; }
 	.empty { padding: 20px; text-align: center; }
+	.fb { color: var(--warn); font-weight: 600; }
 </style>
