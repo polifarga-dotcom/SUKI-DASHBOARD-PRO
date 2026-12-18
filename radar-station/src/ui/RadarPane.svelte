@@ -6,7 +6,8 @@
 	import { fromScreen, toScreen } from '../radar/view';
 	import { ChartLayer } from '../chart/chartLayer';
 	import { chartCfg, providers, activeAttributions, provider, mapView, setLabel } from '../chart/layers.svelte';
-	import { imagery, updateImageryMeta, type ImageryMeta } from '../chart/imageryMeta.svelte';
+	import { imagery, updateImageryMeta, activeSatellites, type ImageryMeta } from '../chart/imageryMeta.svelte';
+	import { chartFilter } from '../lib/chartFilter';
 	import { settings } from '../lib/settings.svelte';
 	import { own, ownFresh } from '../data/signalk.svelte';
 	import { boatName } from '../data/boat.svelte';
@@ -416,7 +417,7 @@
 				}
 			}
 			const cPos = ownFresh() || settings.sim ? own.pos : null;
-			const cFilter = settings.theme === 'night' ? 'brightness(.35) sepia(1) hue-rotate(-40deg) saturate(3)' : settings.theme === 'dusk' ? 'brightness(.55) contrast(1.1)' : '';
+			const cFilter = chartFilter(settings.theme, settings.nightChart, settings.nightChartPct, settings.duskChartPct, settings.theme === 'night' && activeSatellites().length > 0);
 			chart?.update(v, cPos, settings.chartOpacity, cFilter);
 			if (chartB && clip) {
 				chartB.update(v, cPos, settings.chartOpacity, cFilter);

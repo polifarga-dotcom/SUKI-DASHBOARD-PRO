@@ -44,6 +44,10 @@ export interface Settings {
 	headingLine: boolean;
 	chart: boolean;
 	chartOpacity: number;
+	/** Karte im Nachtmodus: invertiert (dunkler Grund) oder nur gedimmt; Helligkeit der Karte nachts/Dämmerung in % */
+	nightChart: 'invert' | 'dim';
+	nightChartPct: number;
+	duskChartPct: number;
 	radarOpacity: number;
 	aisShow: boolean;
 	aisNames: boolean;
@@ -195,6 +199,9 @@ export const DEFAULTS: Settings = {
 	headingLine: true,
 	chart: false,
 	chartOpacity: 0.85,
+	nightChart: 'invert',
+	nightChartPct: 30,
+	duskChartPct: 55,
 	radarOpacity: 0.9,
 	aisShow: true,
 	aisNames: true,

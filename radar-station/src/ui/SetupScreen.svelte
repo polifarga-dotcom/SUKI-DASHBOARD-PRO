@@ -244,6 +244,15 @@
 				<b>{t('Chart overlay')}</b>
 				<label class="chk"><input type="checkbox" bind:checked={settings.chart} /> {t('OpenStreetMap + OpenSeaMap below radar (needs internet)')}</label>
 				<label class="ctl"><span>{t('Chart opacity')} <b class="num">{Math.round(settings.chartOpacity * 100)}%</b></span><input type="range" min="0.2" max="1" step="0.05" bind:value={settings.chartOpacity} /></label>
+				<div class="ctl"><span>{t('Chart at night')}</span>
+					<div class="seg">
+						<button class:on={settings.nightChart === 'invert'} onclick={() => (settings.nightChart = 'invert')}>{t('Inverted')}</button>
+						<button class:on={settings.nightChart === 'dim'} onclick={() => (settings.nightChart = 'dim')}>{t('Dimmed')}</button>
+					</div>
+				</div>
+				<label class="ctl"><span>{t('Chart brightness at night')} <b class="num">{settings.nightChartPct}%</b></span><input type="range" min="5" max="60" step="5" bind:value={settings.nightChartPct} /></label>
+				<label class="ctl"><span>{t('Chart brightness at dusk')} <b class="num">{settings.duskChartPct}%</b></span><input type="range" min="20" max="100" step="5" bind:value={settings.duskChartPct} /></label>
+				<div class="muted small">{t('Applies only to the chart, not to menus, radar or targets. Inverted turns the light chart areas dark (like plotter night palettes); satellite images are always only dimmed.')}</div>
 				<label class="ctl"><span>{t('Radar opacity')} <b class="num">{Math.round(settings.radarOpacity * 100)}%</b></span><input type="range" min="0.2" max="1" step="0.05" bind:value={settings.radarOpacity} /></label>
 			</section>
 		{:else if settings.setupTopic === 'targets'}
