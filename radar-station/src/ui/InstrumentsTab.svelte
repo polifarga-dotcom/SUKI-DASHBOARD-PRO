@@ -51,9 +51,9 @@
 	let leg: Run = $state(null);
 	let legB: Run = $state(null);
 	let total: Run = $state(null);
-	const fetchRun = async (since: number): Promise<Run> => {
+	const fetchRun = async (since: number, until = 0): Promise<Run> => {
 		try {
-			const r = await fetch(`/tiles/api/track/dist?since=${since}`, { cache: 'no-store' });
+			const r = await fetch(`/tiles/api/track/dist?since=${since}${until ? `&until=${until}` : ''}`, { cache: 'no-store' });
 			return r.ok ? await r.json() : null;
 		} catch {
 			return null;
@@ -61,13 +61,15 @@
 	};
 	async function loadPassage() {
 		day = await fetchRun(Date.now() - 86400e3);
-		leg = settings.passageStart ? await fetchRun(settings.passageStart) : null;
-		legB = settings.tripB ? await fetchRun(settings.tripB) : null;
+		leg = settings.passageStart ? await fetchRun(settings.passageStart, settings.tripAEnd) : null;
+		legB = settings.tripB ? await fetchRun(settings.tripB, settings.tripBEnd) : null;
 		total = await fetchRun(0);
 	}
 	$effect(() => {
 		settings.passageStart;
 		settings.tripB;
+		settings.tripAEnd;
+		settings.tripBEnd;
 		loadPassage();
 	});
 	/** Ø-Fahrt (m/s) nur über die Zeit in Fahrt, wie „Moving average“ am MFD */
@@ -152,10 +154,19 @@
 	});
 	const legTime = (m: number) => (own.sog != null && own.sog > 0.25 ? ` · ${Math.round(m / own.sog / 60)} min` : '');
 	onMount(startTide);
+	// Trip wie am MFD: starten, beenden (Werte bleiben stehen), zurücksetzen bzw. neu starten, löschen (kein Trip)
+	const trip = (b: boolean) => ({ st: b ? settings.tripB : settings.passageStart, end: b ? settings.tripBEnd : settings.tripAEnd });
+	function setTrip(b: boolean, st: number, end: number) {
+		if (b) (settings.tripB = st), (settings.tripBEnd = end);
+		else (settings.passageStart = st), (settings.tripAEnd = end);
+	}
 	function resetTrip(b: boolean) {
-		if ((b ? settings.tripB : settings.passageStart) && !confirm(t('Reset trip {n}? Distance, time and top speed start again from zero.', { n: b ? 'B' : 'A' }))) return;
-		if (b) settings.tripB = Date.now();
-		else settings.passageStart = Date.now();
+		if (trip(b).st && !confirm(t('Reset trip {n}? Distance, time and top speed start again from zero.', { n: b ? 'B' : 'A' }))) return;
+		setTrip(b, Date.now(), 0);
+	}
+	const stopTrip = (b: boolean) => setTrip(b, trip(b).st, Date.now());
+	function clearTrip(b: boolean) {
+		if (confirm(t('Remove trip {n}? Its values are deleted.', { n: b ? 'B' : 'A' }))) setTrip(b, 0, 0);
 	}
 
 	const byId = (id: string) => BOXES.find((b) => b.id === id)!;
@@ -306,15 +317,25 @@
 				<span>{t('Day’s run (24 h)')}</span><b class="num">{fmtDist(day?.dist)}</b><span class="num">{fmtSpeed(avg(day))}</span><span class="num">{fmtSpeed(day?.max)}</span><span></span>
 				{#each [false, true] as b}
 					{@const r = b ? legB : leg}
-					{@const st = b ? settings.tripB : settings.passageStart}
+					{@const st = trip(b).st}
+					{@const end = trip(b).end}
+					{@const n = b ? 'B' : 'A'}
 					<span>Trip {b ? 'B' : 'A'}</span>
 					{#if st}
 						<b class="num">{fmtDist(r?.dist)}</b><span class="num">{fmtSpeed(mavg(r))}</span><span class="num">{fmtSpeed(r?.max)}</span>
 					{:else}
 						<span class="muted span3">{t('not started')}</span>
 					{/if}
-					<button class="mini ic" onclick={() => resetTrip(b)} title={st ? t('Reset trip {n}', { n: b ? 'B' : 'A' }) : t('Start trip {n}', { n: b ? 'B' : 'A' })} aria-label={st ? t('Reset trip {n}', { n: b ? 'B' : 'A' }) : t('Start trip {n}', { n: b ? 'B' : 'A' })}><Icon name={st ? 'reset' : 'play'} size={14} /></button>
-					{#if st}<span class="sub muted">{t('since {d}', { d: since(st) })} · {dur(Date.now() - st)} · {t('underway {d}', { d: dur(r?.moving ?? 0) })}</span>{/if}
+					<span class="tbtn">
+						{#if st && !end}
+							<button class="mini ic" onclick={() => stopTrip(b)} title={t('End trip {n}', { n })} aria-label={t('End trip {n}', { n })}><Icon name="stop" size={13} /></button>
+							<button class="mini ic" onclick={() => resetTrip(b)} title={t('Reset trip {n}', { n })} aria-label={t('Reset trip {n}', { n })}><Icon name="reset" size={14} /></button>
+						{:else}
+							<button class="mini ic" onclick={() => resetTrip(b)} title={t('Start trip {n}', { n })} aria-label={t('Start trip {n}', { n })}><Icon name="play" size={14} /></button>
+							{#if st}<button class="mini ic" onclick={() => clearTrip(b)} title={t('Remove trip {n}', { n })} aria-label={t('Remove trip {n}', { n })}><Icon name="trash" size={14} /></button>{/if}
+						{/if}
+					</span>
+					{#if st}<span class="sub muted">{end ? t('{a} – {b}', { a: since(st), b: since(end) }) + ' · ' + t('ended') : t('since {d}', { d: since(st) })} · {dur((end || Date.now()) - st)} · {t('underway {d}', { d: dur(r?.moving ?? 0) })}</span>{/if}
 				{/each}
 				<span>{t('Total')}</span><b class="num">{fmtDist(total?.dist)}</b><span class="num">{fmtSpeed(mavg(total))}</span><span class="num">{fmtSpeed(total?.max)}</span><span></span>
 				{#if total?.t0}<span class="sub muted">{t('Keel track since {d}', { d: since(total.t0) })} · {t('underway {d}', { d: dur(total.moving) })}</span>{/if}
@@ -389,11 +410,13 @@
 	.ph b { flex: 1; }
 	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
 	details[open] .chev { transform: rotate(90deg); }
-	.trips { display: grid; grid-template-columns: 1fr auto auto auto 30px; gap: 3px 10px; align-items: center; font-size: 13px; }
+	.trips { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 3px 10px; align-items: center; font-size: 13px; }
 	.trips b { font-size: 15px; }
 	.trips .num { text-align: right; white-space: nowrap; }
 	.trips .sub { grid-column: 1 / -1; font-size: 11px; margin: -3px 0 3px; }
 	.trips .span3 { grid-column: span 3; text-align: right; font-size: 12px; }
+	.trips > span:not(.sub):not(.span3) { white-space: nowrap; }
+	.tbtn { display: flex; gap: 3px; justify-content: flex-end; }
 	.trips .ic { min-height: 26px; padding: 0; width: 28px; display: grid; place-items: center; }
 	.small { font-size: 12px; }
 	.prow { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }

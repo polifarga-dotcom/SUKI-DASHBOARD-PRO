@@ -2018,5 +2018,10 @@ export const DE: Record<string, string> = {
 	'{n} nearby': '{n} in der Nähe',
 	'No warning nearby': 'Keine Warnung in der Nähe',
 	'not available': 'nicht verfügbar',
-	'Distance run': 'Strecke'
+	'Distance run': 'Strecke',
+	'End trip {n}': 'Trip {n} beenden',
+	'Remove trip {n}': 'Trip {n} entfernen',
+	'Remove trip {n}? Its values are deleted.': 'Trip {n} entfernen? Seine Werte werden gelöscht.',
+	'{a} – {b}': '{a} – {b}',
+	ended: 'beendet'
 };

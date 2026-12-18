@@ -58,6 +58,7 @@ export const ICONS: Record<string, string> = {
 	// Eigenschiff-Symbol in Fokusecken: „zurück zum Schiff“
 	// eigenes Schiff (Pfeil wie auf der Karte) mitten im Zielkreis = Karte aufs Boot zentrieren
 	recenter: 'M12 7.5l3.5 9-3.5-2.2-3.5 2.2zM12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 1v2.5M12 20.5V23M1 12h2.5M20.5 12H23',
+	stop: 'M6 6h12v12H6z',
 	reset: 'M3 12a9 9 0 1 0 3-6.7M3 3.5V9h5.5',
 	helm: 'M12 12m-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 2v8M12 14v8M2 12h8M14 12h8M4.9 4.9l5.7 5.7M13.4 13.4l5.7 5.7M19.1 4.9l-5.7 5.7M10.6 13.4l-5.7 5.7',
 	calendar: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4',

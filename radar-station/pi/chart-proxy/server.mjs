@@ -1072,13 +1072,15 @@ const server = http.createServer(async (req, res) => {
 			const since = Number(u.searchParams.get('since'));
 			if (!Number.isFinite(since)) return json(res, 400, { error: 'bad since' });
 			// abgeschlossene Tage einmal berechnen und merken, Start- und heutiger Tag immer frisch
-			const first = dayKey(Math.max(0, since)), today = dayKey(Date.now()), parts = [];
+			// ?until=<ms>: beendeter Trip, Werte bleiben eingefroren
+			const until = Number(u.searchParams.get('until')) || Infinity;
+			const first = dayKey(Math.max(0, since)), last = until === Infinity ? null : dayKey(until), today = dayKey(Date.now()), parts = [];
 			for (const k of await trk.list()) {
-				if (k < first) continue;
-				if (k > first && k < today) {
+				if (k < first || (last && k > last)) continue;
+				if (k > first && k < today && k !== last) {
 					if (!dayStatCache.has(k)) dayStatCache.set(k, trackStats(await trk.readDay(k)));
 					parts.push(dayStatCache.get(k));
-				} else parts.push(trackStats((await trk.readDay(k)).filter((p) => p[0] > since)));
+				} else parts.push(trackStats((await trk.readDay(k)).filter((p) => p[0] > since && p[0] <= until)));
 			}
 			const st = mergeStats(parts);
 			return json(res, 200, { ...st, dist: Math.round(st.dist), mdist: Math.round(st.mdist), max: +st.max.toFixed(2) });

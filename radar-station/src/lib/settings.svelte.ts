@@ -118,6 +118,9 @@ export interface Settings {
 	passageStart: number;
 	/** Tripzähler B (Start ms, 0 = aus); Trip A ist passageStart */
 	tripB: number;
+	/** Ende von Trip A/B (ms, 0 = läuft noch) */
+	tripAEnd: number;
+	tripBEnd: number;
 	destId: number | null;
 	/** aktive Navigation: Ankunftskreis und erlaubter Kursversatz (m) */
 	navArrive: number;
@@ -228,6 +231,8 @@ export const DEFAULTS: Settings = {
 	gpsStbd: 0,
 	passageStart: 0,
 	tripB: 0,
+	tripAEnd: 0,
+	tripBEnd: 0,
 	destId: null,
 	navArrive: 185,
 	routeMinDepth: 3,
