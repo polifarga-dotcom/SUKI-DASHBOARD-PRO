@@ -183,6 +183,7 @@
 			<span class="num pctv">{pct(l.opacity)}</span>
 			<button class="mini" onclick={() => moveLayer(l.id, 1)} aria-label={t('Move up')}>▲</button>
 			<button class="mini" onclick={() => moveLayer(l.id, -1)} aria-label={t('Move down')}>▼</button>
+			<button class="chevbtn plain" onclick={() => (open = open === l.id ? null : l.id)} aria-label={t('Details')} aria-expanded={open === l.id}><span class="chev" class:open={open === l.id}><Icon name="chevronRight" size={14} /></span></button>
 		</div>
 		{#if wxRegion(m)}<div class="muted small">{wxRegion(m)}</div>{/if}
 		{#if l.on && wxRunText(l.id)}<div class="muted small num">{wxRunText(l.id)}</div>{/if}
@@ -231,23 +232,26 @@
 		<div class="lrow">
 			<input type="checkbox" checked={isOn(l)} onchange={(e) => setOn(l, e.currentTarget.checked)} disabled={!ok} aria-label={name(l.id)} />
 			{@render star(l.id)}
-			<button class="lname plain" onclick={() => (open = open === l.id ? null : l.id)}>
-				{name(l.id)}
-				{#if p?.resolution}<span class="resv">{t(p.resolution)}</span>{/if}
-				{#if !ok}<span class="warn small">{t('key missing')}</span>{/if}
-				{#if p?.status && !p.status.ok}<span class="err small">{t('error')}</span>{/if}
-				<span class="badge">{t(kind(l.id))}</span>
-				<span class="src" class:loc={isLocal(l.id)} title={t(isLocal(l.id) ? 'Offline on the Pi / on board' : 'From the internet')}><Icon name={isLocal(l.id) ? 'save' : 'cloud'} size={13} /></span>
+			<button class="lname two plain" onclick={() => (open = open === l.id ? null : l.id)} aria-expanded={open === l.id}>
+				<span class="nm" title={name(l.id)}>{name(l.id)}</span>
+				<span class="lmeta">
+					{#if !ok}<span class="warn">{t('key missing')}</span>{/if}
+					{#if p?.status && !p.status.ok}<span class="err">{t('error')}</span>{/if}
+					{#if p?.resolution}<span class="resv">{t(p.resolution)}</span>{/if}
+					<span class="badge">{t(kind(l.id))}</span>
+					<span class="src" class:loc={isLocal(l.id)} title={t(isLocal(l.id) ? 'Offline on the Pi / on board' : 'From the internet')}><Icon name={isLocal(l.id) ? 'save' : 'cloud'} size={12} /></span>
+					{#if isOn(l)}<span class="num">{pct(l.opacity)}</span>{/if}
+				</span>
 			</button>
-			<span class="num pctv">{pct(l.opacity)}</span>
 			{#if arrows}
 				<button class="mini" onclick={() => moveLayer(l.id, 1)} aria-label={t('Move up')}>▲</button>
 				<button class="mini" onclick={() => moveLayer(l.id, -1)} aria-label={t('Move down')}>▼</button>
 			{/if}
+			<button class="chevbtn plain" onclick={() => (open = open === l.id ? null : l.id)} aria-label={t('Details')} aria-expanded={open === l.id}><span class="chev" class:open={open === l.id}><Icon name="chevronRight" size={14} /></span></button>
 		</div>
-		{#if isOn(l)}<input type="range" min="0" max="1" step="0.05" bind:value={l.opacity} aria-label={t('Opacity')} />{/if}
 		{#if open === l.id}
 			<div class="details">
+				{#if isOn(l)}<label class="ctl"><span>{t('Opacity')} <b class="num">{pct(l.opacity)}</b></span><input type="range" min="0" max="1" step="0.05" bind:value={l.opacity} /></label>{/if}
 				{#if p?.info}<div class="muted small">{t(p.info)}</div>{/if}
 				{#if p?.center}<button class="mini del" onclick={() => showChart(p)}><Icon name="pin" size={14} /> {t('Show on map')}</button>{/if}
 				{#if p}
@@ -317,9 +321,18 @@
 		<div class="lrow">
 			<input type="checkbox" checked={seaOn()} onchange={(e) => setSea(e.currentTarget.checked)} aria-label="OpenSeaMap" />
 			{@render star('seamark')}
-			<span class="lname">OpenSeaMap <span class="badge">{t('Seamarks')}</span><span class="src" title={t('From the internet')}><Icon name="cloud" size={13} /></span></span>
+			<button class="lname two plain" onclick={() => (open = open === 'seamark' ? null : 'seamark')} aria-expanded={open === 'seamark'}>
+				<span class="nm">OpenSeaMap</span>
+				<span class="lmeta"><span class="badge">{t('Seamarks')}</span><span class="src" title={t('From the internet')}><Icon name="cloud" size={12} /></span>{#if seaOn()}<span class="num">{pct(chartCfg.seamarkOpacity)}</span>{/if}</span>
+			</button>
+			<button class="chevbtn plain" onclick={() => (open = open === 'seamark' ? null : 'seamark')} aria-label={t('Details')} aria-expanded={open === 'seamark'}><span class="chev" class:open={open === 'seamark'}><Icon name="chevronRight" size={14} /></span></button>
 		</div>
-		{#if seaOn()}<input type="range" min="0" max="1" step="0.05" bind:value={chartCfg.seamarkOpacity} aria-label={t('Opacity')} />{/if}
+		{#if open === 'seamark'}
+			<div class="details">
+				{#if seaOn()}<label class="ctl"><span>{t('Opacity')} <b class="num">{pct(chartCfg.seamarkOpacity)}</b></span><input type="range" min="0" max="1" step="0.05" bind:value={chartCfg.seamarkOpacity} /></label>
+				{:else}<div class="muted small">{t('Switch the layer on to set its opacity.')}</div>{/if}
+			</div>
+		{/if}
 	</div>
 {/snippet}
 
@@ -555,7 +568,7 @@
 	input[type='text'], input[type='number'] { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-height: 32px; width: 100%; }
 	.mini { min-height: 28px; padding: 2px 8px; font-size: 12px; }
 	.plain { background: transparent; border: 0; padding: 0; min-height: 0; justify-content: flex-start; text-align: left; }
-	.layer { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+	.layer { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 4px 8px; display: flex; flex-direction: column; gap: 4px; }
 	.layer.off { opacity: 0.75; }
 	.lrow { display: flex; align-items: center; gap: 8px; }
 	.lname { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; font-weight: 600; }
@@ -566,6 +579,17 @@
 	.srcs .abbtn { flex-direction: column; gap: 1px; min-width: 0; padding-top: 4px; padding-bottom: 4px; }
 	.toplyr { font-size: 10.5px; font-weight: 500; opacity: 0.85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.lname .badge { margin-left: auto; }
+	/* Kartenebene eingeklappt: Name einzeilig, darunter klein Auflösung · Typ · Quelle · Deckkraft; Pfeil rechts zeigt „aufklappbar“ */
+	.lname.two { flex-direction: column; align-items: stretch; gap: 0; min-width: 0; flex-wrap: nowrap; }
+	.lname.two .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.lmeta { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; }
+	.lname.two .lmeta .badge { margin-left: 0; font-size: 9px; }
+	.lmeta > * { flex: none; }
+	.lmeta > .resv { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.lmeta .warn { color: var(--warn); }
+	.lmeta .err { color: var(--alarm); }
+	.chevbtn { flex: none; display: grid; place-items: center; width: 24px; min-height: 28px; }
+	.chev.open { transform: rotate(90deg); }
 	.ombox { padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
 	.ombox details, details.ombox { display: flex; flex-direction: column; gap: 4px; }
 	.omhead { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
