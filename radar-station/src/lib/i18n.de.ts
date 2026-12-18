@@ -2050,5 +2050,9 @@ export const DE: Record<string, string> = {
 	"Reboot": "Neustart",
 	"Restart the SignalK Pi": "SignalK-Pi neu starten",
 	"Restart all computers": "Alle Rechner neu starten",
-	"Reboot all": "Alle neu starten"
+	"Reboot all": "Alle neu starten",
+	"CPU throttled since boot": "CPU gedrosselt seit dem Start",
+	"Temperature limit since boot": "Temperaturgrenze seit dem Start",
+	"{n} services failed": "{n} Dienste fehlgeschlagen",
+	"“Since boot” notes are kept by the Pi itself until its next restart.": "Hinweise „seit dem Start“ speichert der Pi selbst bis zum nächsten Neustart."
 };

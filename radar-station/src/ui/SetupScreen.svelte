@@ -91,14 +91,19 @@
 			v.load1 != null && t('load {l}', { l: dec(v.load1, 2) }) + (v.cpus ? ` / ${v.cpus}` : ''),
 			v.memPct != null && `RAM ${v.memPct} %`,
 			v.diskPct != null && t('disk {p} % ({f} GB free)', { p: v.diskPct, f: v.diskFreeGB ?? '?' }),
-			up && t('up {u}', { u: up })
+			up && t('up {u}', { u: up }),
+			v.volt5v && `${dec(v.volt5v, 2)} V`
 		].filter(Boolean);
 		const th = v.throttled ?? 0;
 		const notes = [
 			th & 0x1 && t('Undervoltage now'),
 			th & 0x6 && t('CPU throttled now'),
 			th & 0x8 && t('Temperature limit now'),
-			!(th & 0xf) && th & 0x50000 && t('Undervoltage since boot')
+			// Bits 16–19 = „seit dem Start“: bleiben bis zum Neustart gesetzt
+			!(th & 0x1) && th & 0x10000 && t('Undervoltage since boot'),
+			!(th & 0x6) && th & 0x60000 && t('CPU throttled since boot'),
+			!(th & 0x8) && th & 0x80000 && t('Temperature limit since boot'),
+			v.failed ? t('{n} services failed', { n: v.failed }) : ''
 		].filter(Boolean) as string[];
 		const warn = piIssues(v, nr.piCfg ?? { tempC: 75, memPct: 90, diskPct: 90, loadPerCpu: 1.5 }).length > 0;
 		return { txt: parts.join(' · ') + ` · ${t('as of {t}', { t: new Date(x.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}`, warn, notes };
@@ -377,7 +382,7 @@
 					</div>
 				{/if}
 				{#if powerMsg}<div class="small">{powerMsg}</div>{/if}
-				<div class="muted small">{t('A Pi that has been shut down only starts again after switching its power off and on.')} {t('Vitals (temperature, load, memory, disk, uptime, power supply) are read every 5 minutes.')}</div>
+				<div class="muted small">{t('A Pi that has been shut down only starts again after switching its power off and on.')} {t('Vitals (temperature, load, memory, disk, uptime, power supply) are read every 5 minutes.')} {t('“Since boot” notes are kept by the Pi itself until its next restart.')}</div>
 			</section>
 			<FullBackup />
 			<DeviceBackup />

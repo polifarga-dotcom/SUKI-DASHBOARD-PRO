@@ -1,5 +1,5 @@
 // Vitalwerte eines Pi (vom chart-proxy, /tiles/api/vitals bzw. /power) und daraus abgeleitete Probleme
-export interface Vitals { tempC: number | null; load1: number | null; load5: number | null; cpus: number | null; memPct: number | null; diskPct: number | null; diskFreeGB: number | null; uptimeS: number | null; throttled: number | null }
+export interface Vitals { tempC: number | null; load1: number | null; load5: number | null; cpus: number | null; memPct: number | null; diskPct: number | null; diskFreeGB: number | null; uptimeS: number | null; throttled: number | null; /** Eingangsspannung (nur Pi 5) */ volt5v?: number | null; /** fehlgeschlagene systemd-Dienste */ failed?: number | null }
 export type VitalsRes = { t: number; v?: Vitals; err?: string } | null;
 export interface PiLimits { tempC: number; memPct: number; diskPct: number; loadPerCpu: number }
 export type PiIssue = 'undervolt' | 'throttled' | 'templimit' | 'hot' | 'mem' | 'disk' | 'load';
