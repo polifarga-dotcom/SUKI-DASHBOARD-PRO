@@ -26,6 +26,8 @@ export interface PlanInfo {
 	snapped: { start: boolean; end: boolean };
 	/** Meter durch Verkehrstrennung / Sperr-, Militär-, Verklappungsgebiet / Vorsichtsgebiet */
 	warn?: { tss: number; restricted: number; caution: number };
+	/** Anfang jedes Abschnitts durch das jeweilige Hinweisgebiet */
+	at?: { tss: LatLon[]; restricted: LatLon[]; caution: LatLon[] };
 	airDraft: number;
 }
 export interface PlanErr {
@@ -104,7 +106,7 @@ export async function planRouteTo(from: LatLon, to: LatLon, minDepth: number, cl
 	if (!res?.ok || j.error) return (rt.plan = null), (rt.planErr = { error: j.error ?? String(res?.status), p: j.p, leg: j.leg }), null;
 	const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	const r = await saveRoute({ name: `Auto ${time}`, color: nextColor(), show: true, pts: j.pts });
-	rt.plan = r ? { id: r.id, lenM: j.lenM, n: j.pts.length, minDepth, clearM, src: j.src, snapped: j.snapped, warn: j.warn, airDraft } : null;
+	rt.plan = r ? { id: r.id, lenM: j.lenM, n: j.pts.length, minDepth, clearM, src: j.src, snapped: j.snapped, warn: j.warn, at: j.at, airDraft } : null;
 	if (!r) rt.planErr = { error: rt.err || 'Pi not reachable' };
 	return r;
 }

@@ -198,7 +198,8 @@ export async function planRoute(from, to, opt) {
 	for (let i = 1; i < pts.length; i++) lenM += distM(pts[i - 1], pts[i]);
 	const src = parts.reduce((a, r) => ({ cm93: a.cm93 + r.src.cm93, gebco: a.gebco + r.src.gebco }), { cm93: 0, gebco: 0 });
 	const warn = parts.reduce((a, r) => ({ tss: a.tss + r.warn.tss, restricted: a.restricted + r.warn.restricted, caution: a.caution + r.warn.caution }), { tss: 0, restricted: 0, caution: 0 });
-	return { pts, lenM: Math.round(lenM), z: Math.min(...parts.map((r) => r.z)), mpp: Math.max(...parts.map((r) => r.mpp)), src, snapped: { start: parts[0].snapped.start, end: parts.at(-1).snapped.end }, warn, legs: n };
+	const at = { tss: parts.flatMap((r) => r.at.tss), restricted: parts.flatMap((r) => r.at.restricted), caution: parts.flatMap((r) => r.at.caution) };
+	return { pts, lenM: Math.round(lenM), z: Math.min(...parts.map((r) => r.z)), mpp: Math.max(...parts.map((r) => r.mpp)), src, snapped: { start: parts[0].snapped.start, end: parts.at(-1).snapped.end }, warn, at, legs: n };
 }
 
 /** Abstand (m) von p zur Strecke a–b (lokal eben) */
@@ -298,13 +299,24 @@ async function planOnce(from, to, opt) {
 	const pts = cells.map(([x, y]) => ({ lat: latOf(y), lon: lonOf(x) }));
 	// Hinweise: Meter der Route durch Verkehrstrennung / Sperrgebiet / Vorsichtsgebiet (aus CM93, nur Hinweis)
 	const warn = { tss: 0, restricted: 0, caution: 0 };
+	// Anfang jedes Abschnitts durch ein Hinweisgebiet (zum Hinspringen in der App)
+	const at = { tss: [], restricted: [], caution: [] };
+	let was = 0;
+	const mark = (k, f, b, x, y) => {
+		if (f & b && !(was & b) && at[k].length < 20) at[k].push({ lat: +latOf(y).toFixed(5), lon: +lonOf(x).toFixed(5) });
+	};
 	if (dep.flags)
 		for (let i = 1; i < cells.length; i++) {
 			const [ax, ay] = cells[i - 1], [bx, by] = cells[i];
 			const st = Math.max(Math.abs(bx - ax), Math.abs(by - ay)) || 1;
 			for (let k = 0; k < st; k++) {
-				const f = dep.flags[Math.round(ay + ((by - ay) * k) / st) * w + Math.round(ax + ((bx - ax) * k) / st)];
+				const x = Math.round(ax + ((bx - ax) * k) / st), y = Math.round(ay + ((by - ay) * k) / st);
+				const f = dep.flags[y * w + x];
 				const len = (Math.hypot(bx - ax, by - ay) / st) * mpp;
+				mark('tss', f, 1, x, y);
+				mark('restricted', f, 2, x, y);
+				mark('caution', f, 4, x, y);
+				was = f;
 				if (f & 1) warn.tss += len;
 				if (f & 2) warn.restricted += len;
 				if (f & 4) warn.caution += len;
@@ -316,5 +328,5 @@ async function planOnce(from, to, opt) {
 	let lenM = 0;
 	for (let i = 1; i < all.length; i++) lenM += distM(all[i - 1], all[i]);
 	for (const k in warn) warn[k] = Math.round(warn[k]);
-	return { pts: all, lenM: Math.round(lenM), z, mpp: Math.round(mpp), src: { cm93: nCm93, gebco: nGebco }, snapped, warn };
+	return { pts: all, lenM: Math.round(lenM), z, mpp: Math.round(mpp), src: { cm93: nCm93, gebco: nGebco }, snapped, warn, at };
 }
