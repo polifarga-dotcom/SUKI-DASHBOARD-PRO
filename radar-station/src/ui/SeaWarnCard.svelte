@@ -4,6 +4,7 @@
 	import { settings } from '../lib/settings.svelte';
 	import { fmtDist, NM } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
+	import Icon from './Icon.svelte';
 
 	const areas = $derived(
 		(seawarn.d?.parts ?? [])
@@ -13,14 +14,19 @@
 	// Warnteile ohne erkannte Gebiete (z. B. NOAA mit Koordinaten) als Text zeigen
 	const raw = $derived((seawarn.d?.parts ?? []).filter((p) => !p.areas.length));
 	let open = $state(false);
+	const near = $derived(areas.filter((a) => a.near));
+	const maxBft = $derived(Math.max(0, ...near.map((a) => a.bft)));
 	const when = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString(isDe() ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : '—');
 </script>
 
-<section class="sw">
-	<div class="hd">
+<!-- Box wie Mond: Kopf mit nahen Warnungen und Pfeil, Details zum Ausklappen (Zustand je Gerät) -->
+<details class="card" open={!settings.cardClosed.includes('seawarn')} ontoggle={(e) => (settings.cardClosed = e.currentTarget.open ? settings.cardClosed.filter((x) => x !== 'seawarn') : [...new Set([...settings.cardClosed, 'seawarn'])])}>
+	<summary class="ph">
 		<b>{t('Sea warnings')}</b>
-		<span class="muted small">{seawarn.d?.metarea ? `METAREA ${seawarn.d.metarea} · ${t('checked {t}', { t: when(seawarn.d.at) })}` : ''}</span>
-	</div>
+		{#if near.length}<span class="num small" class:warnc={maxBft < settings.seaAlarmBft} class:alarmc={maxBft >= settings.seaAlarmBft}>{near.length} · Bft {maxBft}</span>{:else if seawarn.d?.metarea}<span class="muted small">METAREA {seawarn.d.metarea}</span>{/if}
+		<span class="chev"><Icon name="chevronRight" size={14} /></span>
+	</summary>
+	{#if seawarn.d?.metarea}<div class="muted small">METAREA {seawarn.d.metarea} · {t('checked {t}', { t: when(seawarn.d.at) })}</div>{/if}
 	{#if seawarn.err && !seawarn.d}
 		<div class="muted small">{t('Not available: {e}', { e: seawarn.err })}</div>
 	{:else if seawarn.d && !seawarn.d.metarea}
@@ -44,11 +50,19 @@
 		{/if}
 	{/if}
 	<div class="muted small">{t('Source: WMO/GMDSS high-seas bulletins (wwmiws.wmo.int). Areas located roughly – the official bulletin is binding.')}</div>
-</section>
+</details>
 
 <style>
-	.sw { display: flex; flex-direction: column; gap: 6px; margin: 8px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-	.hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+	.card { margin: 0 10px 12px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+	.card:not([open]) { gap: 0; }
+	.ph { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; min-height: 24px; }
+	.ph::-webkit-details-marker { display: none; }
+	.ph b { flex: 1; }
+	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
+	details[open] .chev { transform: rotate(90deg); }
+	.small { font-size: 12px; }
+	.warnc { color: var(--warn); }
+	.alarmc { color: var(--alarm); }
 	.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--line); }
 	.row.near { color: var(--warn); }
 	.row.alarm { color: var(--alarm); }

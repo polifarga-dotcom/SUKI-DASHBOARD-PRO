@@ -4,6 +4,8 @@
 	import { dec } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { showTz } from '../watch/watch.svelte';
+	import { settings } from '../lib/settings.svelte';
+	import Icon from './Icon.svelte';
 
 	let now = $state(Date.now());
 	$effect(() => {
@@ -28,11 +30,13 @@
 	const m = (h: number) => `${dec(h, 2)} m`;
 </script>
 
-<section class="tide">
-	<div class="ph">
+<!-- Box wie Mond: Kopf mit Wasserstand und Pfeil, Kurve zum Ausklappen (Zustand je Gerät) -->
+<details class="card" open={!settings.cardClosed.includes('tide')} ontoggle={(e) => (settings.cardClosed = e.currentTarget.open ? settings.cardClosed.filter((x) => x !== 'tide') : [...new Set([...settings.cardClosed, 'tide'])])}>
+	<summary class="ph">
 		<b>{t('Tides')}</b>
 		{#if cur != null}<span class="num small">{m(cur)} · {rising ? t('rising') : t('falling')}</span>{/if}
-	</div>
+		<span class="chev"><Icon name="chevronRight" size={14} /></span>
+	</summary>
 	{#if !tide.d}
 		<div class="muted small">{tide.err ? t('No tide data: {e}', { e: tide.err }) : t('loading…')}</div>
 	{:else}
@@ -52,11 +56,16 @@
 		</div>
 		<div class="muted small">{t('Tidal range next days {r} m. Model sea level (tide + surge, about 8 km grid) – near the coast and in harbours times and heights can differ; use official tables for tight passages.', { r: dec(tide.d.range, 2) })}</div>
 	{/if}
-</section>
+</details>
 
 <style>
-	.tide { margin: 0 10px 12px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
-	.ph { display: flex; justify-content: space-between; align-items: center; }
+	.card { margin: 0 10px 12px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+	.card:not([open]) { gap: 0; }
+	.ph { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; min-height: 24px; }
+	.ph::-webkit-details-marker { display: none; }
+	.ph b { flex: 1; }
+	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
+	details[open] .chev { transform: rotate(90deg); }
 	.small { font-size: 12px; }
 	.curve { width: 100%; height: auto; }
 	.el { font-size: 10px; fill: var(--muted); text-anchor: middle; }

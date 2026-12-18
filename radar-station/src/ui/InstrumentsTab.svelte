@@ -285,11 +285,14 @@
 		</div>
 		{#if noSpeed}<div class="muted small pad">{t('No speed data – true wind cannot be calculated.')}</div>{/if}
 
-		<section class="pass">
-			<div class="ph">
+		<!-- Box wie Mond: Kopf mit DTG bzw. Etmal und Pfeil, Rest zum Ausklappen (Zustand je Gerät) -->
+		<details class="card" open={!settings.cardClosed.includes('passage')} ontoggle={(e) => (settings.cardClosed = e.currentTarget.open ? settings.cardClosed.filter((x) => x !== 'passage') : [...new Set([...settings.cardClosed, 'passage'])])}>
+			<summary class="ph">
 				<b>{t('Passage')}</b>
-				<button class="mini" onclick={startPassage}>{settings.passageStart ? t('New passage') : t('Start passage')}</button>
-			</div>
+				<span class="num small">{toDest ? `DTG ${fmtDist(toDest.dtg)}` : `24 h ${fmtDist(day?.dist)}`}</span>
+				<span class="chev"><Icon name="chevronRight" size={14} /></span>
+			</summary>
+			<button class="mini start" onclick={startPassage}>{settings.passageStart ? t('New passage') : t('Start passage')}</button>
 			<div class="prow"><span>{t('Day’s run (24 h)')}</span><b class="num">{fmtDist(day?.dist)} · Ø {fmtSpeed(avg(day))}</b></div>
 			{#if cs?.landfall}
 				<div class="prow"><span>{t('Landfall ahead')}</span><b class="num">{cs.landfall.m != null && cs.landfall.min != null ? `${fmtDist(cs.landfall.m)} · ${dur(cs.landfall.min * 60e3)}` : t('no land within {n} nm', { n: 100 })}</b></div>
@@ -330,9 +333,9 @@
 			{:else if !tools.markers.length}
 				<div class="muted small">{t('Place a marker on the radar (right-click or long press) and choose it as destination.')}</div>
 			{/if}
-		</section>
-		{#if settings.tideCard}<TideCard />{/if}
+		</details>
 		<SeaWarnCard />
+		{#if settings.tideCard}<TideCard />{/if}
 	{/if}
 </div>
 
@@ -356,10 +359,16 @@
 	.ctl { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 	.arrows { display: flex; gap: 4px; }
 	.empty { grid-column: 1 / -1; padding: 16px; text-align: center; }
-	.small { font-size: 12px; }
 	.pad { padding: 0 12px 12px; }
-	.pass { margin: 0 10px 12px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
-	.ph { display: flex; justify-content: space-between; align-items: center; }
+	.card { margin: 0 10px 12px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+	.card:not([open]) { gap: 0; }
+	.ph { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; min-height: 24px; }
+	.ph::-webkit-details-marker { display: none; }
+	.ph b { flex: 1; }
+	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
+	details[open] .chev { transform: rotate(90deg); }
+	.start { align-self: flex-end; }
+	.small { font-size: 12px; }
 	.prow { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 	.prow b { font-size: 15px; text-align: right; }
 	.prow select { max-width: 50%; }

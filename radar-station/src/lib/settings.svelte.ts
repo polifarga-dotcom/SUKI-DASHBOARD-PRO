@@ -138,6 +138,8 @@ export interface Settings {
 	/** Ebenen-Liste: eingeschaltete Ebenen zuerst (hat Vorrang vor layerGroup) */
 	layerActive: boolean;
 	layerClosed: string[];
+	/** Instrumente: zugeklappte Karten (passage, tide, seawarn) */
+	cardClosed: string[];
 	/** Ebenen-Tab: Karten / Wetter-API / PredictWind-GRIB */
 	layerSub: 'charts' | 'wx' | 'grib';
 	/** Karten-Ebenen: alle, nur Internet-Quellen oder nur offline (Pi/an Bord) */
@@ -237,6 +239,7 @@ export const DEFAULTS: Settings = {
 	layerGroup: true,
 	layerActive: false,
 	layerClosed: [],
+	cardClosed: [],
 	layerSub: 'charts',
 	layerShow: 'all',
 	routeSub: 'routes',
