@@ -470,18 +470,22 @@
 		{:else if settings.layerGroup}
 			{#each grouped as gr (gr.g)}
 				{@const sea = gr.g === 'chart' && withSea}
-				<button class="ghead plain" onclick={() => toggleGroup(gr.g)} aria-expanded={!isClosed(gr.g)}>
-					<span class="chev" class:shut={isClosed(gr.g)}>▾</span>{t(gr.label)}
-					<span class="muted small num">{gr.items.filter(isOn).length + (sea && seaOn() ? 1 : 0)} / {gr.items.length + (sea ? 1 : 0)}</span>
-				</button>
-				{#if !isClosed(gr.g)}
-					{#if sea}{@render seamarkRow()}{/if}
-					{#each gr.items as l, i (l.id)}
-						{@const fh = folderHead(gr.items, i)}
-						{#if fh}<div class="fhead small"><Icon name="folder" size={13} /> {fh}</div>{/if}
-						{@render layerRow(l, false)}
-					{/each}
-				{/if}
+				<!-- Box wie Open-Meteo / Mond: Kopf mit Zähler und Pfeil rechts -->
+				<div class="ombox" class:open={!isClosed(gr.g)}>
+					<button class="omhead plain" onclick={() => toggleGroup(gr.g)} aria-expanded={!isClosed(gr.g)}>
+						<b>{t(gr.label)}</b>
+						<span class="muted small num">{gr.items.filter(isOn).length + (sea && seaOn() ? 1 : 0)} / {gr.items.length + (sea ? 1 : 0)}</span>
+						<span class="chev"><Icon name="chevronRight" size={14} /></span>
+					</button>
+					{#if !isClosed(gr.g)}
+						{#if sea}{@render seamarkRow()}{/if}
+						{#each gr.items as l, i (l.id)}
+							{@const fh = folderHead(gr.items, i)}
+							{#if fh}<div class="fhead small"><Icon name="folder" size={13} /> {fh}</div>{/if}
+							{@render layerRow(l, false)}
+						{/each}
+					{/if}
+				</div>
 			{/each}
 		{:else}
 			{#if withSea}{@render seamarkRow()}{/if}
@@ -529,10 +533,6 @@
 	.layer.off { opacity: 0.75; }
 	.lrow { display: flex; align-items: center; gap: 8px; }
 	.lname { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; font-weight: 600; }
-	.ghead { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 6px 0 0; color: var(--text); }
-	.ghead .num { margin-left: auto; }
-	.chev { display: inline-block; width: 12px; transition: transform 0.15s; }
-	.chev.shut { transform: rotate(-90deg); }
 	.fhead { display: flex; align-items: center; gap: 4px; color: var(--muted); padding: 2px 2px 0; }
 	.src { display: inline-flex; color: var(--muted); }
 	.src.loc { color: var(--accent); }
@@ -547,7 +547,8 @@
 	.omhead b { flex: 1; white-space: nowrap; }
 	.omhead .cred { white-space: nowrap; }
 	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
-	details[open] .chev { transform: rotate(90deg); }
+	details[open] .chev, .ombox.open > .omhead .chev { transform: rotate(90deg); }
+	button.omhead { width: 100%; text-align: left; padding: 0; min-height: 26px; background: none; border: 0; color: var(--text); font: inherit; }
 	.ctl.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
 	.ctl.inline select { width: auto; }
 	.badge { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
