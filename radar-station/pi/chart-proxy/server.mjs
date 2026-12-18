@@ -1325,6 +1325,7 @@ const server = http.createServer(async (req, res) => {
 				const r = await planRoute(q.from, q.to, {
 					minDepth: Math.max(0.5, Math.min(50, Number(q.minDepth) || 3)),
 					clearM: Math.max(0, Math.min(2000, Number(q.clearM) || 0)),
+					airDraft: Math.max(0, Math.min(80, Number(q.airDraft) || 0)),
 					cm93: cm93?.store,
 					depth,
 					coast: coastSeg

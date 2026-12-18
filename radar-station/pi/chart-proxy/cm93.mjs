@@ -335,14 +335,21 @@ function visibleFeats(cs, tb, pad) {
 	return [...feats, ...feats.filter((f) => f.bb[2] > 1).map(west)].filter(vis);
 }
 
+/** Hinweis-Bits im Flag-Raster (Route kreuzt …) */
+export const FLAG = { tss: 1, restricted: 2, caution: 4 };
+
 /**
  * Tiefenraster für die Routensuche, Weltpixel bei Zoom z, Ausschnitt x0,y0 (w×h):
- * je Pixel geringste Tiefe in m (Tiefenfläche DRVAL1, Lotungen, Hindernisse), -99 = Land, NaN = keine CM93-Daten
+ * je Pixel geringste Tiefe in m (Tiefenfläche DRVAL1, Lotungen, Hindernisse), -99 = Land/gesperrt, NaN = keine CM93-Daten.
+ * out.flags: Uint8 je Pixel mit FLAG-Bits (Verkehrstrennung, Sperr-/Militär-/Verklappungsgebiet, Vorsichtsgebiet PRCARE) – nur Hinweis, keine Sperre.
+ * opt.airDraft (m, 0 = aus): Brücken/Freileitungen/Rohrbrücken mit geringerer (oder unbekannter) Durchfahrtshöhe sperren.
  */
-export function depthRaster(cells, base, z, x0, y0, w, h) {
+export function depthRaster(cells, base, z, x0, y0, w, h, opt = {}) {
 	const N = 2 ** z * 256, PX = (v) => v * N - x0, PY = (v) => v * N - y0;
 	const out = new Float32Array(w * h).fill(NaN);
+	const flags = (out.flags = new Uint8Array(w * h));
 	const put = (v) => (X, Y) => (out[Y * w + X] = v);
+	const flag = (b) => (X, Y) => (flags[Y * w + X] |= b);
 	const low = (v) => (X, Y) => { const i = Y * w + X; if (!(out[i] <= v)) out[i] = v; };
 	const tb = [x0 / N, y0 / N, (x0 + w) / N, (y0 + h) / N];
 	const areas = (list) => {
@@ -352,9 +359,14 @@ export function depthRaster(cells, base, z, x0, y0, w, h) {
 			else if (f.c === 'LNDARE') scanFill(f.r, PX, PY, w, h, put(-99));
 		}
 	};
-	areas(visibleFeats(base, tb, 0));
+	const coarse = visibleFeats(base, tb, 0);
+	areas(coarse);
 	const all = visibleFeats(cells, tb, 0);
 	areas(all);
+	// Hinweisflächen aus allen Maßstäben
+	const FL = { TSSLPT: FLAG.tss, TSEZNE: FLAG.tss, TSSRON: FLAG.tss, TSSCRS: FLAG.tss, RESARE: FLAG.restricted, MIPARE: FLAG.restricted, DMPGRD: FLAG.restricted, PRCARE: FLAG.caution }; // CTNARE nicht: in CM93 meist Kartenhinweise über ganze Zellen
+	for (const f of [...coarse, ...all]) if (f.g === 'A' && FL[f.c]) scanFill(f.r, PX, PY, w, h, flag(FL[f.c]));
+	const air = opt.airDraft > 0;
 	const px = (f, k, fn) => { const X = Math.round(PX(f.r[0][k])), Y = Math.round(PY(f.r[0][k + 1])); if (X >= 0 && Y >= 0 && X < w && Y < h) fn(X, Y); };
 	for (const f of all) {
 		if (/^(COALNE|SLCONS|LNDARE)$/.test(f.c)) {
@@ -365,6 +377,15 @@ export function depthRaster(cells, base, z, x0, y0, w, h) {
 			const v = low(f.a.VALSOU ?? 0);
 			if (f.g === 'P') px(f, 0, v);
 			else if (f.g === 'A') scanFill(f.r, PX, PY, w, h, v);
+		} else if (f.c === 'MARCUL') {
+			// Fischfarm/Muschelzucht: Netze und Verankerungen – nicht durchfahren
+			if (f.g === 'A') scanFill(f.r, PX, PY, w, h, put(-99));
+			else if (f.g === 'P') px(f, 0, put(-99));
+		} else if (air && /^(BRIDGE|CBLOHD|PIPOHD)$/.test(f.c)) {
+			const clr = f.a.VERCLR ?? f.a.VERCCL ?? f.a.VERCOP;
+			if (clr != null && clr >= opt.airDraft) continue;
+			if (f.g === 'A') scanFill(f.r, PX, PY, w, h, put(-99));
+			else if (f.g === 'L') for (const r of f.r) scanLine(r, PX, PY, w, h, put(-99));
 		}
 	}
 	return out;
@@ -495,7 +516,7 @@ export function cm93Store(root) {
 		return lru(tiles, k, buf, 600);
 	}
 	/** Tiefenraster (siehe depthRaster) für einen Weltpixel-Ausschnitt bei Zoom z; Maßstab passend zu zDetail (Standard z) plus gröbere Zellen darunter */
-	async function raster(z, x0, y0, w, h, zDetail = z) {
+	async function raster(z, x0, y0, w, h, zDetail = z, opt = {}) {
 		const N = 2 ** z * 256;
 		const lon = (px) => (px / N) * 360 - 180, lat = (py) => Math.atan(Math.sinh(Math.PI * (1 - (2 * py) / N))) / D2R;
 		const bb = [lat(y0 + h), lat(y0), lon(x0), lon(x0 + w)];
@@ -503,7 +524,7 @@ export function cm93Store(root) {
 		const fine = await cellsAt(si, ...bb);
 		const base = [];
 		for (let s = si - 1; s >= 0; s--) base.unshift(...(await cellsAt(s, ...bb)));
-		return depthRaster(fine, base, z, x0, y0, w, h);
+		return depthRaster(fine, base, z, x0, y0, w, h, opt);
 	}
 	/** gibt es im Ausschnitt CM93-Zellen (Maßstab zum Zoom oder gröber)? */
 	async function hasData(bb, z) {

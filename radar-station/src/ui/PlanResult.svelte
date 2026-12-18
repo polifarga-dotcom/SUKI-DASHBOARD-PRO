@@ -13,6 +13,10 @@
 	{@const p = rt.plan}
 	<div>{t('Route calculated: {d}, {n} waypoints, at least {m} m depth and {c} m clearance.', { d: fmtDist(p.lenM), n: p.n, m: p.minDepth, c: p.clearM })}</div>
 	<div class="muted">{t('Depth data: {s}', { s: !p.src.gebco ? 'CM93' : !p.src.cm93 ? t('GEBCO only (coarse, ~450 m)') : `CM93 + GEBCO (${Math.round((p.src.gebco / (p.src.cm93 + p.src.gebco)) * 100)} %)` })}</div>
+	{#if p.warn?.tss}<div class="warn">{t('Crosses a traffic separation scheme ({d}) – cross lanes at right angles, never along or against the traffic flow.', { d: fmtDist(p.warn.tss) })}</div>{/if}
+	{#if p.warn?.restricted}<div class="warn">{t('Passes through a restricted, military or dumping area ({d}) – check the chart notes.', { d: fmtDist(p.warn.restricted) })}</div>{/if}
+	{#if p.warn?.caution}<div class="warn">{t('Passes through a precautionary area ({d}) – watch for crossing ship traffic.', { d: fmtDist(p.warn.caution) })}</div>{/if}
+	{#if !p.airDraft}<div class="muted">{t('Bridges and overhead cables not checked – set the air draft under Routes.')}</div>{/if}
 	{#if p.snapped.start || p.snapped.end}<div class="warn">{t('Start or destination lies in shallow water or too close to land – the first or last leg is not checked.')}</div>{/if}
 	<div class="muted">{t('No tides, no weather – always check the route on the chart.')}</div>
 {/if}

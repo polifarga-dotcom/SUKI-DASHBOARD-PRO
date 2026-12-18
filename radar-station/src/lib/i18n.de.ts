@@ -2085,5 +2085,11 @@ export const DE: Record<string, string> = {
 	"too far for the route planner ({d} nm, max {max})": "zu weit für die Routenplanung ({d} sm, höchstens {max})",
 	"no water deeper than {m} m within 3 km of the start": "kein Wasser tiefer als {m} m im Umkreis von 3 km um den Start",
 	"no passage found with at least {m} m depth and {c} m clearance": "keine Durchfahrt mit mindestens {m} m Tiefe und {c} m Abstand",
-	"from/to missing": "Start oder Ziel fehlt"
+	"from/to missing": "Start oder Ziel fehlt",
+	"Crosses a traffic separation scheme ({d}) – cross lanes at right angles, never along or against the traffic flow.": "Kreuzt ein Verkehrstrennungsgebiet ({d}) – Fahrwege rechtwinklig queren, nie entlang oder gegen die Verkehrsrichtung.",
+	"Passes through a restricted, military or dumping area ({d}) – check the chart notes.": "Führt durch ein Sperr-, Militär- oder Verklappungsgebiet ({d}) – Hinweise in der Karte prüfen.",
+	"Passes through a precautionary area ({d}) – watch for crossing ship traffic.": "Führt durch ein Vorsichtsgebiet ({d}) – auf kreuzende Berufsschifffahrt achten.",
+	"Bridges and overhead cables not checked – set the air draft under Routes.": "Brücken und Freileitungen nicht geprüft – Durchfahrtshöhe unter Routen einstellen.",
+	"Air draft (mast top above water)": "Durchfahrtshöhe (Mastspitze über Wasser)",
+	"Minimum depth = draft + safety margin (typically 0.5–1 m; more in swell or on old surveys). Fish farms are always avoided; bridges and overhead cables lower than the air draft (or without a charted height) are blocked.": "Mindesttiefe = Tiefgang + Sicherheitsreserve (meist 0,5–1 m; mehr bei Schwell oder alten Vermessungen). Fischfarmen werden immer umfahren; Brücken und Freileitungen niedriger als die Durchfahrtshöhe (oder ohne Höhenangabe) sind gesperrt."
 };

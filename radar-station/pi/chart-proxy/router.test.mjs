@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { astar, dilate, simplify, snap, unreachable, planRoute, alongM } from './router.mjs';
+import { astar, dilate, simplify, snap, unreachable, planRoute, alongM, pruneShort } from './router.mjs';
 
 // 20×10-Raster mit Mauer bei x=10, Lücke unten (y=8)
 const W = 20, H = 10;
@@ -43,6 +43,12 @@ describe('router', () => {
 		const b = new Uint8Array(W * H);
 		const p = [[1, 1], ...Array.from({ length: 8 }, (_, i) => [1, 2 + i]), ...Array.from({ length: 16 }, (_, i) => [2 + i, 9]), ...Array.from({ length: 8 }, (_, i) => [17, 8 - i])];
 		expect(simplify(b, W, p)).toEqual([[1, 1], [17, 1]]);
+	});
+	it('kurze Zwischenschläge fallen weg, wenn die Abkürzung frei ist', () => {
+		const b = new Uint8Array(W * H);
+		expect(pruneShort(b, W, [[1, 1], [2, 2], [15, 2], [18, 8]], 3)).toEqual([[1, 1], [15, 2], [18, 8]]);
+		const w2 = wall();
+		expect(pruneShort(w2, W, [[9, 2], [9, 8], [11, 8], [11, 2]], 3)).toEqual([[9, 2], [9, 8], [11, 8], [11, 2]]);
 	});
 	it('Erreichbarkeit: hinter geschlossener Mauer nicht erreichbar', () => {
 		const b = wall();
