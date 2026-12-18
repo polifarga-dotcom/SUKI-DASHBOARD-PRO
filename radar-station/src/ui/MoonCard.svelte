@@ -4,6 +4,7 @@
 	import { t, isDe } from '../lib/i18n.svelte';
 	import { showTz } from '../watch/watch.svelte';
 	import { dec } from '../lib/geo';
+	import Icon from './Icon.svelte';
 
 	let now = $state(Date.now());
 	$effect(() => {
@@ -93,11 +94,19 @@
 	const LEVEL: Record<string, string> = { bright: 'Bright moonlight', moderate: 'Some moonlight', dim: 'Little moonlight', dark: 'Dark night' };
 </script>
 
-<div class="moon">
-	<div class="ph">
+<!-- kompakt: Titel, Phase und heutige Nacht; alles Weitere zum Ausklappen -->
+<details class="moon">
+	<summary class="ph">
+		<svg viewBox="-18 -18 36 36" class="sdisc" aria-hidden="true">
+			<circle r={R} fill="var(--line)" />
+			<path d={disc} fill="var(--text)" />
+		</svg>
 		<b>{t('Moon & night visibility')}</b>
-		<span class="num small">{t(phaseName(ph.phase))} · {Math.round(ph.frac * 100)} %</span>
-	</div>
+		<span class="num small">{Math.round(ph.frac * 100)} %</span>
+		{#if night}<span class="lvl {night.level}">{t(SHORT[night.level])}</span>{/if}
+		<span class="chev"><Icon name="chevronRight" size={14} /></span>
+	</summary>
+	<div class="num small">{t(phaseName(ph.phase))}</div>
 	<div class="top">
 		<svg viewBox="-18 -18 36 36" class="disc" role="img" aria-label={t(phaseName(ph.phase))}>
 			<circle r={R} fill="var(--line)" />
@@ -163,11 +172,18 @@
 		</div>
 		<div class="muted small">{t('Curve: moon height, shaded: night. Solunar bars: major periods around moon overhead / underfoot (±1 h), minor around moonrise / moonset (±30 min).')}</div>
 	{/if}
-</div>
+</details>
 
 <style>
 	.moon { padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
-	.ph { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+	.ph { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style-position: outside; }
+	.ph b { flex: 1; }
+	.ph::-webkit-details-marker { display: none; }
+	.ph { list-style: none; }
+	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
+	details[open] .chev { transform: rotate(90deg); }
+	.sdisc { width: 20px; height: 20px; flex: none; }
+	details.moon:not([open]) { gap: 0; }
 	.small { font-size: 12px; }
 	.top { display: flex; gap: 12px; align-items: center; }
 	.disc { width: 44px; height: 44px; flex: none; }

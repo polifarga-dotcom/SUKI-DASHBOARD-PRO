@@ -2004,5 +2004,7 @@ export const DE: Record<string, string> = {
 	'Cortex: not connected yet': 'Cortex: noch nicht verbunden',
 	'Anchor down: SUKI + Cortex': 'Anker unten: SUKI + Cortex',
 	'Anchor down: Cortex only': 'Anker unten: nur Cortex',
-	'Cortex not connected yet': 'Cortex noch nicht verbunden'
+	'Cortex not connected yet': 'Cortex noch nicht verbunden',
+	Details: 'Details',
+	'{h}/{H} h · {d}/{D} today': '{h}/{H} Std · {d}/{D} heute'
 };
