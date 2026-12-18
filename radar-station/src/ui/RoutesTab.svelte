@@ -391,7 +391,9 @@
 	.hint { padding: 8px 12px; }
 	.top { align-items: center; }
 	.grp { padding: 8px 12px 2px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-	.ic.on { background: var(--accent); color: #000; }
+	.ic.on { background: var(--accent); color: #fff; }
+	/* nachts kein Weiß (blendet): dunkles Symbol auf dem roten Akzent */
+	:global([data-theme='night']) .ic.on { color: var(--on-accent); }
 	.wpname { font: inherit; font-weight: 700; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; width: 12em; max-width: 100%; }
 	.plain { background: transparent; border: 0; padding: 0; min-height: 0; }
 	.fav { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0; color: var(--muted); cursor: pointer; flex: none; }
