@@ -330,23 +330,26 @@
 {#if settings.layerSub === 'wx'}
 	<section>
 		<!-- Kopf: Titel + Verbrauch (immer sichtbar), Gebiet; Erklärungen zum Ausklappen -->
-		<div class="omhead">
-			<b>Open-Meteo</b>
-			{#if omU}<span class="muted small num" class:err={omU.used.day > omU.limits.day * 0.8 || omU.used.hour > omU.limits.hour * 0.8} title={t('Open-Meteo used: hour {h} / {H} · today {d} / {D}', { h: omU.used.hour.toLocaleString(), H: omU.limits.hour.toLocaleString(), d: omU.used.day.toLocaleString(), D: omU.limits.day.toLocaleString() })}>{t('{h}/{H} h · {d}/{D} today', { h: omU.used.hour.toLocaleString(), H: omU.limits.hour.toLocaleString(), d: omU.used.day.toLocaleString(), D: omU.limits.day.toLocaleString() })}</span>{/if}
+		<!-- Box wie Mond & Nachtsicht: Kopf mit Verbrauch und Pfeil, Erklärungen zum Ausklappen, Gebiet immer sichtbar -->
+		<div class="ombox">
+			<details>
+				<summary class="omhead">
+					<b>Open-Meteo</b>
+					{#if omU}<span class="muted small num cred" class:err={omU.used.day > omU.limits.day * 0.8 || omU.used.hour > omU.limits.hour * 0.8} title={t('Open-Meteo used: hour {h} / {H} · today {d} / {D}', { h: omU.used.hour.toLocaleString(), H: omU.limits.hour.toLocaleString(), d: omU.used.day.toLocaleString(), D: omU.limits.day.toLocaleString() })}>{t('{h}/{H} h · {d}/{D} today', { h: omU.used.hour.toLocaleString(), H: omU.limits.hour.toLocaleString(), d: omU.used.day.toLocaleString(), D: omU.limits.day.toLocaleString() })}</span>{/if}
+					<span class="chev"><Icon name="chevronRight" size={14} /></span>
+				</summary>
+				<div class="muted small">{t('Forecast models from Open-Meteo, fetched by the Pi and kept for offline use. Several can be stacked; a time slider appears on the radar screen.')}</div>
+				{#if omU?.paid?.key}<div class="muted small num">{t('Paid API (only when free is used up): month {m} / {M}', { m: omU.paid.used.month.toLocaleString(), M: omU.paid.limits.month.toLocaleString() })}</div>{/if}
+				{#if omU}<div class="muted small">{t('Every grid point counts (one weather picture ≈ 225). The Pi only fetches again when the weather service has published a new model run; until then everything comes from its store.')}</div>{/if}
+				<div class="muted small">{t('Each active model costs about 260 of the 10 000 free requests per day and is refreshed every 6 h.')}</div>
+			</details>
+			<label class="ctl inline">
+				<span>{t('Area around the boat')}</span>
+				<select bind:value={settings.wxRadius}>
+					{#each [25, 50, 100, 200, 400] as r}<option value={r}>± {r} nm</option>{/each}
+				</select>
+			</label>
 		</div>
-		<label class="ctl inline">
-			<span>{t('Area around the boat')}</span>
-			<select bind:value={settings.wxRadius}>
-				{#each [25, 50, 100, 200, 400] as r}<option value={r}>± {r} nm</option>{/each}
-			</select>
-		</label>
-		<details class="more">
-			<summary>{t('Details')}</summary>
-			<div class="muted small">{t('Forecast models from Open-Meteo, fetched by the Pi and kept for offline use. Several can be stacked; a time slider appears on the radar screen.')}</div>
-			{#if omU?.paid?.key}<div class="muted small num">{t('Paid API (only when free is used up): month {m} / {M}', { m: omU.paid.used.month.toLocaleString(), M: omU.paid.limits.month.toLocaleString() })}</div>{/if}
-			{#if omU}<div class="muted small">{t('Every grid point counts (one weather picture ≈ 225). The Pi only fetches again when the weather service has published a new model run; until then everything comes from its store.')}</div>{/if}
-			<div class="muted small">{t('Each active model costs about 260 of the 10 000 free requests per day and is refreshed every 6 h.')}</div>
-		</details>
 		<MoonCard />
 		<div class="seg sorts">
 			<button class:on={!settings.wxFavOnly && !settings.wxActiveOnly} onclick={() => ((settings.wxFavOnly = false), (settings.wxActiveOnly = false))}>{t('All models')}</button>
@@ -537,12 +540,16 @@
 	.srcs .abbtn { flex-direction: column; gap: 1px; min-width: 0; padding-top: 4px; padding-bottom: 4px; }
 	.toplyr { font-size: 10.5px; font-weight: 500; opacity: 0.85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.lname .badge { margin-left: auto; }
-	.omhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-	.omhead span { white-space: nowrap; }
+	.ombox { padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+	.ombox details { display: flex; flex-direction: column; gap: 4px; }
+	.omhead { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+	.omhead::-webkit-details-marker { display: none; }
+	.omhead b { flex: 1; white-space: nowrap; }
+	.omhead .cred { white-space: nowrap; }
+	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
+	details[open] .chev { transform: rotate(90deg); }
 	.ctl.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
 	.ctl.inline select { width: auto; }
-	details.more summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-	details.more { display: flex; flex-direction: column; gap: 4px; }
 	.badge { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 	.resv { font-size: 11px; font-weight: 600; color: var(--accent); }
 	.pctv { font-size: 12px; color: var(--muted); min-width: 38px; text-align: right; }
