@@ -10,7 +10,7 @@ import net from 'node:net';
 import { execFile } from 'node:child_process';
 import { PROVIDERS, byId } from './providers.mjs';
 import { tileBBox3857, countTiles, iterTiles, overlapsBounds } from './tilemath.mjs';
-import { trackStore, trackDistance } from './track.mjs';
+import { trackStore, trackStats, mergeStats, dayKey } from './track.mjs';
 import { WX_MODELS, wxModel, wxStore } from './wx.mjs';
 import { anchStore, cleanOwn, coastQuery, coastConvert, ENDPOINTS } from './anchorages.mjs';
 import { cleanWatch, watchNow, watchList } from './watch.mjs';
@@ -407,6 +407,7 @@ let trackCfg = { days: 30, ...(await readJson('track-cfg.json', {})) };
 }
 let lastPt = (await trk.read(Date.now() - 86400e3)).at(-1) ?? null;
 let lastFix = null;
+const dayStatCache = new Map();
 const pruneTrack = () => trk.prune(trackCfg.days).catch(() => {});
 pruneTrack();
 setInterval(pruneTrack, 6 * 3600e3);
@@ -1070,8 +1071,17 @@ const server = http.createServer(async (req, res) => {
 			// Etmal / Strecke seit Passagebeginn: ?since=<ms>
 			const since = Number(u.searchParams.get('since'));
 			if (!Number.isFinite(since)) return json(res, 400, { error: 'bad since' });
-			const pts = await trk.read(since);
-			return json(res, 200, { dist: Math.round(trackDistance(pts)), n: pts.length, t0: pts[0]?.[0] ?? null, t1: pts.at(-1)?.[0] ?? null });
+			// abgeschlossene Tage einmal berechnen und merken, Start- und heutiger Tag immer frisch
+			const first = dayKey(Math.max(0, since)), today = dayKey(Date.now()), parts = [];
+			for (const k of await trk.list()) {
+				if (k < first) continue;
+				if (k > first && k < today) {
+					if (!dayStatCache.has(k)) dayStatCache.set(k, trackStats(await trk.readDay(k)));
+					parts.push(dayStatCache.get(k));
+				} else parts.push(trackStats((await trk.readDay(k)).filter((p) => p[0] > since)));
+			}
+			const st = mergeStats(parts);
+			return json(res, 200, { ...st, dist: Math.round(st.dist), mdist: Math.round(st.mdist), max: +st.max.toFixed(2) });
 		}
 
 		if (what === 'track' && !a1) {
@@ -1089,6 +1099,7 @@ const server = http.createServer(async (req, res) => {
 			}
 			if (req.method === 'DELETE') {
 				await trk.clear();
+				dayStatCache.clear();
 				lastPt = null;
 				return json(res, 200, { ok: true });
 			}

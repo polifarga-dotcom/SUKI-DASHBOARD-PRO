@@ -116,6 +116,8 @@ export interface Settings {
 	watchOn: boolean;
 	/** Passage: Startzeit (ms, 0 = keine) und Ziel-Marker */
 	passageStart: number;
+	/** Tripzähler B (Start ms, 0 = aus); Trip A ist passageStart */
+	tripB: number;
 	destId: number | null;
 	/** aktive Navigation: Ankunftskreis und erlaubter Kursversatz (m) */
 	navArrive: number;
@@ -225,6 +227,7 @@ export const DEFAULTS: Settings = {
 	gpsFwd: 0,
 	gpsStbd: 0,
 	passageStart: 0,
+	tripB: 0,
 	destId: null,
 	navArrive: 185,
 	routeMinDepth: 3,

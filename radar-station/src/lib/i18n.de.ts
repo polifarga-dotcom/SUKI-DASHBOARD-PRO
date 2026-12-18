@@ -2006,5 +2006,17 @@ export const DE: Record<string, string> = {
 	'Anchor down: Cortex only': 'Anker unten: nur Cortex',
 	'Cortex not connected yet': 'Cortex noch nicht verbunden',
 	Details: 'Details',
-	'{h}/{H} h · {d}/{D} today': '{h}/{H} Std · {d}/{D} heute'
+	'{h}/{H} h · {d}/{D} today': '{h}/{H} Std · {d}/{D} heute',
+	'Reset trip {n}? Distance, time and top speed start again from zero.': 'Trip {n} zurücksetzen? Strecke, Zeit und Höchstfahrt beginnen wieder bei null.',
+	'Average while moving (over 1.5 kn)': 'Durchschnitt während der Fahrt (über 1,5 kn); Strecke zählt erst ab 1,5 kn',
+	'not started': 'nicht gestartet',
+	'Reset trip {n}': 'Trip {n} zurücksetzen',
+	'Start trip {n}': 'Trip {n} starten',
+	'since {d}': 'seit {d}',
+	'underway {d}': 'in Fahrt {d}',
+	'Keel track since {d}': 'Kielspur seit {d}',
+	'{n} nearby': '{n} in der Nähe',
+	'No warning nearby': 'Keine Warnung in der Nähe',
+	'not available': 'nicht verfügbar',
+	'Distance run': 'Strecke'
 };

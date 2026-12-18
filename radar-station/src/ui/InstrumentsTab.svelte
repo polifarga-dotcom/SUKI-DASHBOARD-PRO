@@ -38,17 +38,19 @@
 			w = readWind();
 			tick++;
 		}, 500);
-		const iv2 = setInterval(loadPassage, 5 * 60e3);
+		const iv2 = setInterval(loadPassage, 60e3);
 		return () => {
 			clearInterval(iv);
 			clearInterval(iv2);
 		};
 	});
 
-	// ── Passage: Etmal und Strecke seit Start aus der Kielspur des Pi, Distanz/ETA zum Ziel-Marker ──
-	type Run = { dist: number; t0: number | null } | null;
+	// ── Passage: Etmal, Trip A/B und Gesamt aus der Kielspur des Pi (wie B&G/Garmin/Raymarine), Distanz/ETA zum Ziel ──
+	type Run = { dist: number; mdist: number; max: number; moving: number; t0: number | null } | null;
 	let day: Run = $state(null);
 	let leg: Run = $state(null);
+	let legB: Run = $state(null);
+	let total: Run = $state(null);
 	const fetchRun = async (since: number): Promise<Run> => {
 		try {
 			const r = await fetch(`/tiles/api/track/dist?since=${since}`, { cache: 'no-store' });
@@ -60,11 +62,17 @@
 	async function loadPassage() {
 		day = await fetchRun(Date.now() - 86400e3);
 		leg = settings.passageStart ? await fetchRun(settings.passageStart) : null;
+		legB = settings.tripB ? await fetchRun(settings.tripB) : null;
+		total = await fetchRun(0);
 	}
 	$effect(() => {
 		settings.passageStart;
+		settings.tripB;
 		loadPassage();
 	});
+	/** Ø-Fahrt (m/s) nur über die Zeit in Fahrt, wie „Moving average“ am MFD */
+	const mavg = (r: Run) => (r && r.moving > 60e3 ? r.mdist / (r.moving / 1000) : null);
+	const since = (ms: number) => new Date(ms).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 	/** Durchschnitt (m/s) über die tatsächlich aufgezeichnete Zeit */
 	const avg = (r: Run) => (r && r.t0 ? r.dist / Math.max(60, (Date.now() - r.t0) / 1000) : null);
 	const dur = (ms: number) => {
@@ -144,9 +152,10 @@
 	});
 	const legTime = (m: number) => (own.sog != null && own.sog > 0.25 ? ` · ${Math.round(m / own.sog / 60)} min` : '');
 	onMount(startTide);
-	function startPassage() {
-		if (settings.passageStart && !confirm(t('Start a new passage? The distance since start is reset.'))) return;
-		settings.passageStart = Date.now();
+	function resetTrip(b: boolean) {
+		if ((b ? settings.tripB : settings.passageStart) && !confirm(t('Reset trip {n}? Distance, time and top speed start again from zero.', { n: b ? 'B' : 'A' }))) return;
+		if (b) settings.tripB = Date.now();
+		else settings.passageStart = Date.now();
 	}
 
 	const byId = (id: string) => BOXES.find((b) => b.id === id)!;
@@ -292,8 +301,24 @@
 				<span class="num small">{toDest ? `DTG ${fmtDist(toDest.dtg)}` : `24 h ${fmtDist(day?.dist)}`}</span>
 				<span class="chev"><Icon name="chevronRight" size={14} /></span>
 			</summary>
-			<button class="mini start" onclick={startPassage}>{settings.passageStart ? t('New passage') : t('Start passage')}</button>
-			<div class="prow"><span>{t('Day’s run (24 h)')}</span><b class="num">{fmtDist(day?.dist)} · Ø {fmtSpeed(avg(day))}</b></div>
+			<div class="trips">
+				<span></span><span class="muted">{t('Distance run')}</span><span class="muted" title={t('Average while moving (over 1.5 kn)')}>Ø</span><span class="muted">Max</span><span></span>
+				<span>{t('Day’s run (24 h)')}</span><b class="num">{fmtDist(day?.dist)}</b><span class="num">{fmtSpeed(avg(day))}</span><span class="num">{fmtSpeed(day?.max)}</span><span></span>
+				{#each [false, true] as b}
+					{@const r = b ? legB : leg}
+					{@const st = b ? settings.tripB : settings.passageStart}
+					<span>Trip {b ? 'B' : 'A'}</span>
+					{#if st}
+						<b class="num">{fmtDist(r?.dist)}</b><span class="num">{fmtSpeed(mavg(r))}</span><span class="num">{fmtSpeed(r?.max)}</span>
+					{:else}
+						<span class="muted span3">{t('not started')}</span>
+					{/if}
+					<button class="mini ic" onclick={() => resetTrip(b)} title={st ? t('Reset trip {n}', { n: b ? 'B' : 'A' }) : t('Start trip {n}', { n: b ? 'B' : 'A' })} aria-label={st ? t('Reset trip {n}', { n: b ? 'B' : 'A' }) : t('Start trip {n}', { n: b ? 'B' : 'A' })}><Icon name={st ? 'reset' : 'play'} size={14} /></button>
+					{#if st}<span class="sub muted">{t('since {d}', { d: since(st) })} · {dur(Date.now() - st)} · {t('underway {d}', { d: dur(r?.moving ?? 0) })}</span>{/if}
+				{/each}
+				<span>{t('Total')}</span><b class="num">{fmtDist(total?.dist)}</b><span class="num">{fmtSpeed(mavg(total))}</span><span class="num">{fmtSpeed(total?.max)}</span><span></span>
+				{#if total?.t0}<span class="sub muted">{t('Keel track since {d}', { d: since(total.t0) })} · {t('underway {d}', { d: dur(total.moving) })}</span>{/if}
+			</div>
 			{#if cs?.landfall}
 				<div class="prow"><span>{t('Landfall ahead')}</span><b class="num">{cs.landfall.m != null && cs.landfall.min != null ? `${fmtDist(cs.landfall.m)} · ${dur(cs.landfall.min * 60e3)}` : t('no land within {n} nm', { n: 100 })}</b></div>
 			{/if}
@@ -305,9 +330,6 @@
 						<button class="mini" onclick={() => snoozeCoast(snoozed ? 0 : 30)}>{snoozed ? t('Approach off') : t('Approach 30 min')}</button>
 					</span>
 				</div>
-			{/if}
-			{#if settings.passageStart}
-				<div class="prow"><span>{t('Since start')} <span class="muted">({dur(Date.now() - settings.passageStart)})</span></span><b class="num">{fmtDist(leg?.dist)} · Ø {fmtSpeed(avg(leg))}</b></div>
 			{/if}
 			<label class="prow">
 				<span>{t('Destination')}</span>
@@ -367,7 +389,12 @@
 	.ph b { flex: 1; }
 	.chev { display: grid; color: var(--muted); transition: transform 0.15s; }
 	details[open] .chev { transform: rotate(90deg); }
-	.start { align-self: flex-end; }
+	.trips { display: grid; grid-template-columns: 1fr auto auto auto 30px; gap: 3px 10px; align-items: center; font-size: 13px; }
+	.trips b { font-size: 15px; }
+	.trips .num { text-align: right; white-space: nowrap; }
+	.trips .sub { grid-column: 1 / -1; font-size: 11px; margin: -3px 0 3px; }
+	.trips .span3 { grid-column: span 3; text-align: right; font-size: 12px; }
+	.trips .ic { min-height: 26px; padding: 0; width: 28px; display: grid; place-items: center; }
 	.small { font-size: 12px; }
 	.prow { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 	.prow b { font-size: 15px; text-align: right; }

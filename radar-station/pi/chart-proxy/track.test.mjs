@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { trackStore, trackDistance } from './track.mjs';
+import { trackStore, trackDistance, trackStats, mergeStats } from './track.mjs';
 
 describe('track store', () => {
 	it('appends per day, reads after t, prunes old days, clears', async () => {
@@ -28,4 +28,24 @@ describe('track store', () => {
 		expect(trackDistance(pts) / 1852).toBeCloseTo(1, 2); // Hin- und Rücksprung zählen beide nicht
 		expect(trackDistance([[0, 36, 14], [600e3, 36 + 1 / 60, 14], [1200e3, 36 + 2 / 60, 14]]) / 1852).toBeCloseTo(2, 2);
 	});
+	it('trip stats: top speed over ≥ 60 s, moving time, merge', () => {
+		// 10 min mit 6 kn (Punkte alle 30 s), dann 20 min Liegezeit, dann 2 min mit 12 kn
+		const pts = [];
+		let la = 36, t = 0;
+		for (let i = 0; i <= 20; i++) pts.push([(t = i * 30e3), (la = 36 + (i * 0.05) / 60), 14]);
+		for (let i = 1; i <= 40; i++) pts.push([(t += 30e3), la, 14]);
+		for (let i = 1; i <= 4; i++) pts.push([(t += 30e3), (la += 0.1 / 60), 14]);
+		const s = trackStats(pts);
+		expect(s.dist / 1852).toBeCloseTo(1.4, 1);
+		expect(s.max / (1852 / 3600)).toBeCloseTo(12, 0);
+		expect(s.moving / 60e3).toBeCloseTo(12, 0);
+		expect(s.mdist / (s.moving / 1000) / (1852 / 3600)).toBeCloseTo(7, 0);
+		// Zittern vor Anker: 6 m alle 10 s hin und her zählt nicht
+		expect(trackStats(Array.from({ length: 50 }, (_, i) => [i * 10e3, 36 + (i % 2) * 6 / 111320, 14])).dist).toBe(0);
+		const m = mergeStats([s, trackStats([]), { ...s, t0: t + 1, t1: t + 2, max: 1 }]);
+		expect(m.dist).toBeCloseTo(2 * s.dist);
+		expect(m.max).toBe(s.max);
+		expect(m.t1).toBe(t + 2);
+	});
 });
+

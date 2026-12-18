@@ -23,7 +23,8 @@
 <details class="card" open={!settings.cardClosed.includes('seawarn')} ontoggle={(e) => (settings.cardClosed = e.currentTarget.open ? settings.cardClosed.filter((x) => x !== 'seawarn') : [...new Set([...settings.cardClosed, 'seawarn'])])}>
 	<summary class="ph">
 		<b>{t('Sea warnings')}</b>
-		{#if near.length}<span class="num small" class:warnc={maxBft < settings.seaAlarmBft} class:alarmc={maxBft >= settings.seaAlarmBft}>{near.length} · Bft {maxBft}</span>{:else if seawarn.d?.metarea}<span class="muted small">METAREA {seawarn.d.metarea}</span>{/if}
+		{#if near.length}<span class="num small" class:warnc={maxBft < settings.seaAlarmBft} class:alarmc={maxBft >= settings.seaAlarmBft}>{t('{n} nearby', { n: near.length })} · Bft {maxBft}</span>{:else if seawarn.d?.metarea}<span class="okc ok" title={t('No warning nearby')} aria-label={t('No warning nearby')}><Icon name="check" size={15} /></span>{:else if seawarn.err}<span class="muted small">{t('not available')}</span>{/if}
+		{#if seawarn.d?.at}<span class="muted small num">{when(seawarn.d.at)}</span>{/if}
 		<span class="chev"><Icon name="chevronRight" size={14} /></span>
 	</summary>
 	{#if seawarn.d?.metarea}<div class="muted small">METAREA {seawarn.d.metarea} · {t('checked {t}', { t: when(seawarn.d.at) })}</div>{/if}
@@ -62,6 +63,12 @@
 	details[open] .chev { transform: rotate(90deg); }
 	.small { font-size: 12px; }
 	.warnc { color: var(--warn); }
+	.okc { color: var(--ok, var(--muted)); }
+	.ph b, .ph span { white-space: nowrap; }
+	.ph b { flex: 1 0 auto; }
+	.ph .small:not(.num) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.ph .num, .ph .chev { flex: none; }
+	.ph .ok { display: grid; flex: none; }
 	.alarmc { color: var(--alarm); }
 	.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--line); }
 	.row.near { color: var(--warn); }
