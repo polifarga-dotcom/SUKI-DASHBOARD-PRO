@@ -55,7 +55,15 @@
 	const isLocal = (id: string) => id === 'coral' || id === 'ancalarm' || provider(id)?.mode === 'local';
 	const own = (id: string) => id.startsWith('u_');
 	// oberster Ordner jeder eigenen Karte ('' = Hauptordner)
-	const folderOf = $derived(new Map(charts.tree.flatMap((x) => (x.chart ? [[x.chart.id, x.path.includes('/') ? x.path.split('/')[0] : '']] : []))));
+	// CM93 liegt als Ordner (z. B. World/CM93) im Kartenordner → unter dessen Ordner einsortieren
+	const folderOf = $derived(
+		new Map(
+			charts.tree.flatMap((x) =>
+				x.chart ? [[x.chart.id, x.path.includes('/') ? x.path.split('/')[0] : '']] : /(^|\/)cm93$/i.test(x.path) ? [['cm93', x.path.includes('/') ? x.path.split('/')[0] : '']] : []
+			)
+		)
+	);
+	const inFolder = (id: string) => own(id) || folderOf.has(id);
 	const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 	// Typ-Gruppen der Liste
 	const GROUPS = [
@@ -87,7 +95,7 @@
 			label,
 			items: shown
 				.filter((l) => groupOf(l.id) === g)
-				.sort((a, b) => +own(a.id) - +own(b.id) || (own(a.id) && own(b.id) ? cmp(folderOf.get(a.id) ?? '', folderOf.get(b.id) ?? '') || cmp(name(a.id), name(b.id)) : 0))
+				.sort((a, b) => +inFolder(a.id) - +inFolder(b.id) || (inFolder(a.id) && inFolder(b.id) ? cmp(folderOf.get(a.id) ?? '', folderOf.get(b.id) ?? '') || cmp(name(a.id), name(b.id)) : 0))
 		})).filter((x) => x.items.length || (x.g === 'chart' && withSea))
 	);
 	const isClosed = (g: string) => settings.layerClosed.includes(g);
@@ -96,9 +104,9 @@
 	// Ordner-Zwischenüberschrift, wenn sich der Ordner gegenüber der vorigen eigenen Karte ändert
 	const folderHead = (items: { id: string }[], i: number) => {
 		const id = items[i].id;
-		if (!own(id) || nFolders < 2) return null;
+		if (!inFolder(id) || nFolders < 2) return null;
 		const f = folderOf.get(id) ?? '';
-		return i > 0 && own(items[i - 1].id) && (folderOf.get(items[i - 1].id) ?? '') === f ? null : f || t('Main folder');
+		return i > 0 && inFolder(items[i - 1].id) && (folderOf.get(items[i - 1].id) ?? '') === f ? null : f || t('Main folder');
 	};
 	// Split / Wischvergleich: welches Bild die Liste bearbeitet (B: eigene Grundkarte und Häkchen, sonst wie A)
 	let editB = $state(false);
