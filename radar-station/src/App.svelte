@@ -49,6 +49,7 @@
 	import { ensureAnchorages, loadOwn } from './chart/anchorages.svelte';
 	import { ensureCoast } from './chart/coast.svelte';
 	import { chartCfg } from './chart/layers.svelte';
+	import { nextTheme, nextThemeLabel } from './lib/themeCycle';
 	import { t, timeFmt } from './lib/i18n.svelte';
 
 	let clock = $state(new Date());
@@ -250,8 +251,24 @@
 		clearTimeout(mobTimer);
 	}
 	// Mond-/Sonnenknopf: Tag → Dämmerung → Nacht → Tag (Sonne, sobald es dunkel ist)
-	const THEME_NEXT = { day: 'Dusk mode (N)', dusk: 'Night mode (N)', night: 'Day mode (N)' } as const;
-	const cycleTheme = () => (settings.theme = settings.theme === 'day' ? 'dusk' : settings.theme === 'dusk' ? 'night' : 'day');
+	// Küsten-Ebenen für den Nacht-Zyklus; beim Wechsel in die Nacht gemerkt und am Tag wiederhergestellt
+	const COASTS = ['coast_offline', 'coast'];
+	const coastLayers = () => chartCfg.layers.filter((l) => COASTS.includes(l.id));
+	const coastOn = () => coastLayers().some((l) => l.on);
+	let coastBefore: string[] | null = null;
+	const cycleTheme = () => {
+		const n = nextTheme(settings.theme, coastOn());
+		if (n.coast === 'on') {
+			coastBefore = coastLayers().filter((l) => l.on).map((l) => l.id);
+			if (!coastOn()) { const c = coastLayers().find((l) => l.id === 'coast_offline') ?? coastLayers()[0]; if (c) c.on = true; }
+		} else if (n.coast === 'off') for (const l of coastLayers()) l.on = false;
+		else if (n.coast === 'restore' && coastBefore) {
+			for (const l of coastLayers()) l.on = coastBefore.includes(l.id);
+			coastBefore = null;
+		}
+		settings.theme = n.theme;
+	};
+	const themeNext = $derived(nextThemeLabel(settings.theme, coastOn()));
 	const dualRadar = $derived(settings.dualRange && radar.list.length > 1);
 	// Karten-Split: Bild B ohne Radar, eigener Ebenen-Satz (Radar-Split hat Vorrang)
 	const chartSplit = $derived(!dualRadar && settings.chart && settings.chartSplit === 'split');
@@ -342,7 +359,7 @@
 			{:else if !narrow}
 				{@render watchGrp()}
 			{/if}
-			<button class:on={settings.theme === 'night'} onclick={cycleTheme} title={t(THEME_NEXT[settings.theme])} aria-label={t(THEME_NEXT[settings.theme])}><Icon name={settings.theme === 'day' ? 'moon' : 'sun'} />{#if lbl}<span>{t(THEME_NEXT[settings.theme])}</span>{/if}</button>
+			<button class:on={settings.theme === 'night'} onclick={cycleTheme} title={t(themeNext)} aria-label={t(themeNext)}><Icon name={settings.theme === 'day' ? 'moon' : 'sun'} />{#if lbl}<span>{t(themeNext)}</span>{/if}</button>
 			{#if settings.alarmPreset === 'off' && nr.src !== 'cortex'}<button class="aisoff" onclick={() => { settings.sidePanel = true; settings.sideTab = 'alarms'; }} title={t('AIS collision alarms are off – tap to change')}>{t('AIS ALARM OFF')}</button>{/if}
 		{/snippet}
 		{#snippet mute(lbl = false)}

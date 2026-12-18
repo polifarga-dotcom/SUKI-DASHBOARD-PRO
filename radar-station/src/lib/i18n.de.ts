@@ -2063,5 +2063,7 @@ export const DE: Record<string, string> = {
 	"Applies only to the chart, not to menus, radar or targets. Inverted turns the light chart areas dark (like plotter night palettes); satellite images are always only dimmed.": "Gilt nur für die Karte, nicht für Menüs, Radar oder Ziele. Invertiert macht die hellen Kartenflächen dunkel (wie die Nacht-Paletten von Plottern); Satellitenbilder werden immer nur gedimmt.",
 	"Show this spot on the chart (marked with ×)": "Diese Stelle auf der Karte zeigen (mit × markiert)",
 	"Line colour – the same by day and night, not dimmed or inverted with the chart": "Linienfarbe – bei Tag und Nacht gleich, wird nicht mit der Karte gedimmt oder invertiert",
-	"Switch the layer on to set its opacity.": "Ebene einschalten, um die Deckkraft einzustellen."
+	"Switch the layer on to set its opacity.": "Ebene einschalten, um die Deckkraft einzustellen.",
+	"Night mode with coastline (N)": "Nachtmodus mit Küstenlinie (N)",
+	"Night mode without coastline (N)": "Nachtmodus ohne Küstenlinie (N)"
 };
