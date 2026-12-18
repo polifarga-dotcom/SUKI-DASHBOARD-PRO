@@ -68,16 +68,8 @@
 	const when = $derived(new Date(wx.time).toLocaleString(isDe() ? 'de-DE' : 'en-GB', { weekday: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }));
 </script>
 
-{#if !groups.length}
-	<!-- ohne Wetter-Ebene: nur Kurs und Position, kompakt -->
-	<div class="wxpop compact num" style="left:min({sx + 12}px, calc(100% - 250px)); top:min({sy + 12}px, calc(100% - 70px))" onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label={t('Chart position')}>
-		<div>
-			{#if leg}<div>{t('Course')} <b>{leg.c}</b></div>{/if}
-			<div class="muted small">{fmtLat(pos.lat)} {fmtLon(pos.lon)}</div>
-		</div>
-		<button class="mini" onclick={onclose} aria-label={t('Close')}><Icon name="x" size={14} /></button>
-	</div>
-{:else}
+<!-- ohne Wetter-Ebene kein Fenster: Kurs/Distanz/Position stehen schon unten links (CUR), am Punkt nur das X -->
+{#if groups.length}
 <div
 	class="wxpop"
 	style="left:min({sx + 12}px, calc(100% - 292px)); top:min({sy + 12}px, calc(100% - 300px))"
@@ -119,7 +111,6 @@
 		color: var(--text);
 		font-size: 13px;
 	}
-	.compact { width: auto; max-width: 240px; padding: 4px 4px 4px 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 	.head { display: flex; align-items: center; justify-content: space-between; }
 	.leg { display: flex; gap: 14px; margin: 2px 0; }
 	.mini { min-height: 26px; padding: 2px 6px; }
