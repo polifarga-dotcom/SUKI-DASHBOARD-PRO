@@ -494,12 +494,12 @@ export function cm93Store(root) {
 		const buf = fine.some((c) => c.feats.length) ? renderTile(fine, z, x, y, 256, base) : renderTile(base, z, x, y);
 		return lru(tiles, k, buf, 600);
 	}
-	/** Tiefenraster (siehe depthRaster) für einen Weltpixel-Ausschnitt bei Zoom z, Maßstab passend zu z plus gröbere Zellen darunter */
-	async function raster(z, x0, y0, w, h) {
+	/** Tiefenraster (siehe depthRaster) für einen Weltpixel-Ausschnitt bei Zoom z; Maßstab passend zu zDetail (Standard z) plus gröbere Zellen darunter */
+	async function raster(z, x0, y0, w, h, zDetail = z) {
 		const N = 2 ** z * 256;
 		const lon = (px) => (px / N) * 360 - 180, lat = (py) => Math.atan(Math.sinh(Math.PI * (1 - (2 * py) / N))) / D2R;
 		const bb = [lat(y0 + h), lat(y0), lon(x0), lon(x0 + w)];
-		const si = scaleForZ(z);
+		const si = scaleForZ(zDetail);
 		const fine = await cellsAt(si, ...bb);
 		const base = [];
 		for (let s = si - 1; s >= 0; s--) base.unshift(...(await cellsAt(s, ...bb)));

@@ -38,6 +38,12 @@ describe('router', () => {
 		expect(snap(wall(), W, H, 10, 3, 3)).toEqual([9, 3]);
 		expect(snap(new Uint8Array(4).fill(1), 2, 2, 0, 0, 3)).toBeNull();
 	});
+	it('Glättung schneidet eine ausgefahrene Bucht ab', () => {
+		// freies Feld, Pfad läuft am unteren Rand entlang und wieder hoch → direkt von Start zu Ziel
+		const b = new Uint8Array(W * H);
+		const p = [[1, 1], ...Array.from({ length: 8 }, (_, i) => [1, 2 + i]), ...Array.from({ length: 16 }, (_, i) => [2 + i, 9]), ...Array.from({ length: 8 }, (_, i) => [17, 8 - i])];
+		expect(simplify(b, W, p)).toEqual([[1, 1], [17, 1]]);
+	});
 	it('Erreichbarkeit: hinter geschlossener Mauer nicht erreichbar', () => {
 		const b = wall();
 		b[8 * W + 10] = b[9 * W + 10] = 1;

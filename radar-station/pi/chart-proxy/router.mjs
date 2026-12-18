@@ -119,14 +119,24 @@ export function clear(block, w, a, b) {
 	return true;
 }
 
-/** Pfad auf Wendepunkte kürzen: vom Anker aus so weit wie die Sichtlinie frei ist */
+/**
+ * Pfad auf Wendepunkte kürzen: vom Anker aus zum WEITESTEN Pfadpunkt mit freier Sichtlinie (von hinten gesucht).
+ * Grund: auf dem 8er-Raster sind viele Wege gleich lang, A* nimmt oft den an der Sperrgrenze entlang (Bucht wird ausgefahren);
+ * die weiteste Sichtlinie schneidet solche Umwege quer übers tiefe Wasser ab.
+ */
 export function simplify(block, w, path) {
 	if (path.length < 3) return path;
+	const step = Math.max(1, Math.floor(path.length / 400)); // höchstens ~400 Sichtprüfungen je Wendepunkt
 	const out = [path[0]];
 	let a = 0;
 	while (a < path.length - 1) {
 		let j = a + 1;
-		while (j + 1 < path.length && clear(block, w, path[a], path[j + 1])) j++;
+		for (let k = path.length - 1; k > a + 1; k = k === path.length - 1 ? k - 1 - ((k - 1 - a) % step) : k - step)
+			if (clear(block, w, path[a], path[k])) {
+				j = k;
+				break;
+			}
+		if (j === a + 1) while (j + 1 < path.length && clear(block, w, path[a], path[j + 1])) j++;
 		out.push(path[j]);
 		a = j;
 	}
@@ -166,7 +176,8 @@ export async function planRoute(from, to, opt) {
 	const latOf = (py) => Math.atan(Math.sinh(Math.PI * (1 - (2 * (y0 + py + 0.5)) / N))) / D2R;
 	const mpp = (156543.03 * Math.cos(((from.lat + to.lat) / 2) * D2R)) / 2 ** z;
 	// Tiefen: CM93, Lücken aus GEBCO (Höhe < 0 = Wasser)
-	const dep = opt.cm93 ? await opt.cm93.raster(z, x0, y0, w, h) : new Float32Array(w * h).fill(NaN);
+	// feine CM93-Maßstäbe auch bei grobem Raster: die groben Zellen fassen den Küstenstreifen als eine Fläche „0–20 m“ zusammen (Mindesttiefe 0 → alles gesperrt)
+	const dep = opt.cm93 ? await opt.cm93.raster(z, x0, y0, w, h, Math.min(15, z + 3)) : new Float32Array(w * h).fill(NaN);
 	let nCm93 = 0, nGebco = 0;
 	const block = new Uint8Array(w * h);
 	for (let y = 0; y < h; y++) {
