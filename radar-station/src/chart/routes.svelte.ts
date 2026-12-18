@@ -16,7 +16,16 @@ export interface Route {
 }
 export type ExportFmt = keyof typeof EXPORTS;
 
-export const rt = $state({ list: [] as Route[], err: '', editing: null as string | null });
+export interface PlanInfo {
+	id: string;
+	lenM: number;
+	n: number;
+	minDepth: number;
+	clearM: number;
+	src: { cm93: number; gebco: number };
+	snapped: { start: boolean; end: boolean };
+}
+export const rt = $state({ list: [] as Route[], err: '', editing: null as string | null, plan: null as null | 'busy' | PlanInfo });
 const URL_ = '/tiles/api/routes';
 export const newRouteId = () => Math.random().toString(36).slice(2, 10);
 
@@ -65,6 +74,19 @@ export async function checkRouteOnPi(id: string, minDepth: number): Promise<Rout
 	if (!r) return { error: 'Pi not reachable' };
 	const j = await r.json().catch(() => ({ error: String(r.status) }));
 	return r.ok ? j : { error: j.error ?? String(r.status) };
+}
+
+/** „Route hierhin“: kürzesten Weg mit Mindesttiefe/Abstand auf dem Pi rechnen und als neue Route speichern */
+export async function planRouteTo(from: LatLon, to: LatLon, minDepth: number, clearM: number) {
+	rt.err = '';
+	rt.plan = 'busy';
+	const res = await fetch(`${URL_}/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to, minDepth, clearM }) }).catch(() => null);
+	const j = res ? await res.json().catch(() => ({ error: String(res.status) })) : { error: 'Pi not reachable' };
+	if (!res?.ok || j.error) return (rt.plan = null), (rt.err = j.error ?? String(res?.status)), null;
+	const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	const r = await saveRoute({ name: `Auto ${time}`, color: nextColor(), show: true, pts: j.pts });
+	rt.plan = r ? { id: r.id, lenM: j.lenM, n: j.pts.length, minDepth, clearM, src: j.src, snapped: j.snapped } : null;
+	return r;
 }
 
 export const nextColor = () => ROUTE_COLORS[rt.list.length % ROUTE_COLORS.length];

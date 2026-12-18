@@ -16,6 +16,7 @@ import { anchStore, cleanOwn, coastQuery, coastConvert, ENDPOINTS } from './anch
 import { cleanWatch, watchNow, watchList } from './watch.mjs';
 import { cleanRoute, MAX_ROUTES, toGpx } from './routes.mjs';
 import { checkRoute } from './routecheck.mjs';
+import { planRoute } from './router.mjs';
 import { cleanPlotter, listDirs, sendGpx, gpxName } from './plotter.mjs';
 import { pwStore } from './pwstore.mjs';
 import { logStore, snapshot, events, voyage, hourDue, syncAll, syncDelay, tripOut, mergeTrips, tripEntries, toRow, cleanEdit, patchEntry, markDirty, markDeleted, ENTRY_EDIT, TRIP_EDIT } from './logbook.mjs';
@@ -1316,6 +1317,20 @@ const server = http.createServer(async (req, res) => {
 
 		if (what === 'routes') {
 			// Routen für alle Geräte: GET Liste, PUT = eine anlegen/ändern, DELETE /<id>
+			if (req.method === 'POST' && a1 === 'plan') {
+				// „Route hierhin“: kürzester Weg mit Mindesttiefe und Abstand (CM93, sonst GEBCO; OSM-Küste als Land)
+				const q = JSON.parse((await body(req, 1e4)).toString() || '{}');
+				const ll = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 85 && Math.abs(p.lon) <= 180;
+				if (!ll(q.from) || !ll(q.to)) return json(res, 400, { error: 'from/to missing' });
+				const r = await planRoute(q.from, q.to, {
+					minDepth: Math.max(0.5, Math.min(50, Number(q.minDepth) || 3)),
+					clearM: Math.max(0, Math.min(2000, Number(q.clearM) || 0)),
+					cm93: cm93?.store,
+					depth,
+					coast: coastSeg
+				});
+				return json(res, r.error ? 422 : 200, r);
+			}
 			if (req.method === 'GET' && a1 === 'check' && a2) {
 				// Sicherheitscheck einer Route: Land, Flachwasser (GEBCO) und fehlende eigene Detailkarten (≥ z14)
 				const r = (await readJson('routes.json', [])).find((x) => x.id === a2);

@@ -19,7 +19,7 @@
 	import { navNow, nav, navGoto } from '../chart/nav.svelte';
 	import { laylineNow } from '../lib/laylineNow.svelte';
 	import { readWind } from '../lib/instruments';
-	import { rt, saveRoute, nextColor } from '../chart/routes.svelte';
+	import { rt, saveRoute, nextColor, planRouteTo } from '../chart/routes.svelte';
 	import { toGpx } from '../../pi/chart-proxy/routes.mjs';
 	import { bearingOf, fmtDeg, fmtDist, fmtLat, fmtLon, fmtRange, fmtSpeed, fmtTime, fromLocal, toLocal, routeLength, isNauticalRange, norm2pi, numStr, ringStep, NM, type LatLon } from '../lib/geo';
 	import { unlockAudio } from '../alarms/audio';
@@ -1036,6 +1036,7 @@
 			<button onclick={() => { setEbl(m.x, m.y); tools.menu = null; }}><Icon name="ruler" /> {tr('EBL/VRM {n} here', { n: tools.activeEbl + 1 })}</button>
 			<button onclick={() => { if (own.pos) addMarker(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }}><Icon name="flag" /> {tr('Place marker')}</button>
 			<button onclick={() => { if (own.pos) navGoto(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }} disabled={!own.pos}><Icon name="compass" /> {tr('Go to this point')}</button>
+			<button onclick={() => { if (own.pos) { Object.assign(settings, { sidePanel: true, sideTab: 'routes', routeSub: 'routes' }); planRouteTo(own.pos, fromLocal(own.pos, m.x, m.y), settings.routeMinDepth, settings.routeClearM); } tools.menu = null; }} disabled={!own.pos || rt.plan === 'busy'} title={tr('Shortest route from the boat to this point with minimum depth and clearance (CM93, otherwise GEBCO)')}><Icon name="route" /> {tr('Route here')}</button>
 			<button onclick={() => { if (own.pos) anchPop = { sx: m.sx, sy: m.sy, create: newOwn(fromLocal(own.pos, m.x, m.y)), key: Date.now() }; tools.menu = null; }} disabled={!own.pos}><Icon name="anchor" /> {tr('Save anchorage here')}</button>
 			<button onclick={() => { if (own.pos) markSquall(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }} disabled={!own.pos} title={tr('Mark the centre of a rain cell; mark it again after a few minutes to get its track.')}><Icon name="cloud" /> {tr('Mark squall')}</button>
 			{#if sq}<button onclick={() => { removeSquall(sq.id); tools.menu = null; }}><Icon name="trash" /> {tr('Remove squall')}</button>{/if}

@@ -2065,5 +2065,18 @@ export const DE: Record<string, string> = {
 	"Line colour – the same by day and night, not dimmed or inverted with the chart": "Linienfarbe – bei Tag und Nacht gleich, wird nicht mit der Karte gedimmt oder invertiert",
 	"Switch the layer on to set its opacity.": "Ebene einschalten, um die Deckkraft einzustellen.",
 	"Night mode with coastline (N)": "Nachtmodus mit Küstenlinie (N)",
-	"Night mode without coastline (N)": "Nachtmodus ohne Küstenlinie (N)"
+	"Night mode without coastline (N)": "Nachtmodus ohne Küstenlinie (N)",
+	"Route here": "Route hierhin",
+	"Shortest route from the boat to this point with minimum depth and clearance (CM93, otherwise GEBCO)": "Kürzeste Route vom Boot zu diesem Punkt mit Mindesttiefe und Abstand (CM93, sonst GEBCO)",
+	"Calculating route …": "Route wird berechnet …",
+	"Route calculated: {d}, {n} waypoints, at least {m} m depth and {c} m clearance.": "Route berechnet: {d}, {n} Wegpunkte, mindestens {m} m Tiefe und {c} m Abstand.",
+	"Depth data: {s}": "Tiefendaten: {s}",
+	"GEBCO only (coarse, ~450 m)": "nur GEBCO (grob, ~450 m)",
+	"Start or destination lies in shallow water or too close to land – the first or last leg is not checked.": "Start oder Ziel liegt im Flachen oder zu nah an Land – der erste bzw. letzte Abschnitt ist nicht geprüft.",
+	"No tides, no weather – always check the route on the chart.": "Ohne Gezeiten und Wetter – Route immer in der Karte prüfen.",
+	"Route here (right-click on the chart)": "Route hierhin (Rechtsklick auf die Karte)",
+	"Minimum depth": "Mindesttiefe",
+	"Clearance from land, shallows and obstacles": "Abstand zu Land, Flachem und Hindernissen",
+	"start and destination are the same": "Start und Ziel sind gleich",
+	"no depth data on the Pi (CM93 or GEBCO)": "keine Tiefendaten auf dem Pi (CM93 oder GEBCO)"
 };

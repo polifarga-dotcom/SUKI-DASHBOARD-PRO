@@ -234,6 +234,21 @@
 		<div class="muted small">{t('Import: GPX, KML/KMZ, GeoJSON, CSV, NMEA 0183. Routes are stored on the Pi and visible on all devices.')}</div>
 		{#if msg}<div class="small note">{msg}</div>{/if}
 		{#if rt.err}<div class="small err">{t(rt.err)}</div>{/if}
+		{#if rt.plan === 'busy'}<div class="small note">{t('Calculating route …')}</div>
+		{:else if rt.plan}
+			{@const p = rt.plan}
+			<div class="small note plan">
+				<div>{t('Route calculated: {d}, {n} waypoints, at least {m} m depth and {c} m clearance.', { d: fmtDist(p.lenM), n: p.n, m: p.minDepth, c: p.clearM })}</div>
+				<div class="muted">{t('Depth data: {s}', { s: !p.src.gebco ? 'CM93' : !p.src.cm93 ? t('GEBCO only (coarse, ~450 m)') : `CM93 + GEBCO (${Math.round((p.src.gebco / (p.src.cm93 + p.src.gebco)) * 100)} %)` })}</div>
+				{#if p.snapped.start || p.snapped.end}<div class="warn">{t('Start or destination lies in shallow water or too close to land – the first or last leg is not checked.')}</div>{/if}
+				<div class="muted">{t('No tides, no weather – always check the route on the chart.')}</div>
+			</div>
+		{/if}
+		<div class="ctl2">
+			<span class="muted small">{t('Route here (right-click on the chart)')}</span>
+			<label class="ctl"><span>{t('Minimum depth')} <b class="num">{settings.routeMinDepth} m</b></span><input type="range" min="1" max="20" step="0.5" bind:value={settings.routeMinDepth} /></label>
+			<label class="ctl"><span>{t('Clearance from land, shallows and obstacles')} <b class="num">{settings.routeClearM} m</b></span><input type="range" min="0" max="500" step="25" bind:value={settings.routeClearM} /></label>
+		</div>
 		<label class="ctl">
 			<span>{t('Export format')}</span>
 			<select bind:value={fmt}>{#each Object.entries(EXPORTS) as [k, x]}<option value={k}>{x.label}</option>{/each}</select>
@@ -382,4 +397,6 @@
 	.fav { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0; color: var(--muted); cursor: pointer; flex: none; }
 	.fav.faved { color: #f2b705; }
 	.fav.faved :global(svg path) { fill: currentColor; }
+	.ctl2 { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+	.plan { display: flex; flex-direction: column; gap: 2px; }
 </style>

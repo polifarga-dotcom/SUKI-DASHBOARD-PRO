@@ -296,6 +296,80 @@ const LAND = [208, 192, 140], BUILT = [190, 170, 120], COAST = [50, 50, 50], CON
 // 3×5-Ziffern für Tiefenzahlen
 const FONT = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111', '.': '000000000000010' };
 
+/** Scanline-Füllung, gerade-ungerade-Regel (Löcher), Pixelmitten; put(X, Y) nur innerhalb w×h */
+function scanFill(rings, PX, PY, w, h, put) {
+	const ys = [];
+	for (let Y = 0; Y < h; Y++) ys.push([]);
+	for (const r of rings)
+		for (let k = 0; k < r.length; k += 2) {
+			const k2 = (k + 2) % r.length;
+			const ax = PX(r[k]), ay = PY(r[k + 1]), bx = PX(r[k2]), by = PY(r[k2 + 1]);
+			if (ay === by) continue;
+			const lo = Math.max(0, Math.ceil(Math.min(ay, by) - 0.5)), hi = Math.min(h - 1, Math.ceil(Math.max(ay, by) - 0.5) - 1);
+			for (let Y = lo; Y <= hi; Y++) ys[Y].push(ax + ((Y + 0.5 - ay) / (by - ay)) * (bx - ax));
+		}
+	for (let Y = 0; Y < h; Y++) {
+		const xs = ys[Y].sort((a, b) => a - b);
+		for (let k = 0; k + 1 < xs.length; k += 2) {
+			const a = Math.max(0, Math.ceil(xs[k] - 0.5)), b2 = Math.min(w - 1, Math.ceil(xs[k + 1] - 0.5) - 1);
+			for (let X = a; X <= b2; X++) put(X, Y);
+		}
+	}
+}
+/** Linienzug (x,y,x,y,…) pixelweise; put(X, Y) nur innerhalb w×h */
+function scanLine(r, PX, PY, w, h, put) {
+	const p = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < h && put(X, Y);
+	for (let k = 0; k + 3 < r.length; k += 2) {
+		const x1 = PX(r[k]), y1 = PY(r[k + 1]), x2 = PX(r[k + 2]), y2 = PY(r[k + 3]);
+		if (Math.max(x1, x2) < -1 || Math.min(x1, x2) > w || Math.max(y1, y2) < -1 || Math.min(y1, y2) > h) continue;
+		const st = Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))) || 1;
+		for (let s = 0; s <= st; s++) p(Math.round(x1 + ((x2 - x1) * s) / st), Math.round(y1 + ((y2 - y1) * s) / st));
+	}
+}
+/** Objekte im Ausschnitt tb (Mercator 0…1) ± pad; über die Datumsgrenze (x > 1) zusätzlich eine Weltbreite nach Westen verschoben */
+function visibleFeats(cs, tb, pad) {
+	const vis = (f) => f.bb[2] >= tb[0] - pad && f.bb[0] <= tb[2] + pad && f.bb[3] >= tb[1] - pad && f.bb[1] <= tb[3] + pad;
+	const w1 = (r) => r.map((v, k) => (k % 2 ? v : v - 1));
+	const west = (f) => ({ ...f, r: f.r.map(w1), o: f.o?.map(w1), bb: [f.bb[0] - 1, f.bb[1], f.bb[2] - 1, f.bb[3]] });
+	const feats = cs.flatMap((c) => c.feats);
+	return [...feats, ...feats.filter((f) => f.bb[2] > 1).map(west)].filter(vis);
+}
+
+/**
+ * Tiefenraster für die Routensuche, Weltpixel bei Zoom z, Ausschnitt x0,y0 (w×h):
+ * je Pixel geringste Tiefe in m (Tiefenfläche DRVAL1, Lotungen, Hindernisse), -99 = Land, NaN = keine CM93-Daten
+ */
+export function depthRaster(cells, base, z, x0, y0, w, h) {
+	const N = 2 ** z * 256, PX = (v) => v * N - x0, PY = (v) => v * N - y0;
+	const out = new Float32Array(w * h).fill(NaN);
+	const put = (v) => (X, Y) => (out[Y * w + X] = v);
+	const low = (v) => (X, Y) => { const i = Y * w + X; if (!(out[i] <= v)) out[i] = v; };
+	const tb = [x0 / N, y0 / N, (x0 + w) / N, (y0 + h) / N];
+	const areas = (list) => {
+		for (const f of list) {
+			if (f.g !== 'A') continue;
+			if (/^(DEPARE|DRGARE)$/.test(f.c)) scanFill(f.r, PX, PY, w, h, put(f.a.DRVAL1 ?? NaN));
+			else if (f.c === 'LNDARE') scanFill(f.r, PX, PY, w, h, put(-99));
+		}
+	};
+	areas(visibleFeats(base, tb, 0));
+	const all = visibleFeats(cells, tb, 0);
+	areas(all);
+	const px = (f, k, fn) => { const X = Math.round(PX(f.r[0][k])), Y = Math.round(PY(f.r[0][k + 1])); if (X >= 0 && Y >= 0 && X < w && Y < h) fn(X, Y); };
+	for (const f of all) {
+		if (/^(COALNE|SLCONS|LNDARE)$/.test(f.c)) {
+			if (f.g === 'P') px(f, 0, put(-99));
+			else for (const r of f.o ?? f.r) scanLine(r, PX, PY, w, h, put(-99));
+		} else if (f.c === 'SOUNDG') for (let k = 0; k < f.d.length; k++) px(f, k * 2, low(f.d[k]));
+		else if (/^(OBSTRN|UWTROC|WRECKS)$/.test(f.c)) {
+			const v = low(f.a.VALSOU ?? 0);
+			if (f.g === 'P') px(f, 0, v);
+			else if (f.g === 'A') scanFill(f.r, PX, PY, w, h, v);
+		}
+	}
+	return out;
+}
+
 /** base: Zellen eines gröberen Maßstabs, nur als Flächen unter den Detailzellen (füllt deren Lücken, ohne grobe Küstenlinien darüber) */
 export function renderTile(cells, z, x, y, size = 256, base = []) {
 	const rgba = new Uint8Array(size * size * 4);
@@ -306,34 +380,8 @@ export function renderTile(cells, z, x, y, size = 256, base = []) {
 		const i = (Y * size + X) * 4;
 		(rgba[i] = c[0]), (rgba[i + 1] = c[1]), (rgba[i + 2] = c[2]), (rgba[i + 3] = 255);
 	};
-	const fill = (rings, c) => {
-		// Scanline, gerade-ungerade-Regel (Löcher), Pixelmitten
-		const ys = [];
-		for (let Y = 0; Y < size; Y++) ys.push([]);
-		for (const r of rings)
-			for (let k = 0; k < r.length; k += 2) {
-				const k2 = (k + 2) % r.length;
-				const ax = PX(r[k]), ay = PY(r[k + 1]), bx = PX(r[k2]), by = PY(r[k2 + 1]);
-				if (ay === by) continue;
-				const lo = Math.max(0, Math.ceil(Math.min(ay, by) - 0.5)), hi = Math.min(size - 1, Math.ceil(Math.max(ay, by) - 0.5) - 1);
-				for (let Y = lo; Y <= hi; Y++) ys[Y].push(ax + ((Y + 0.5 - ay) / (by - ay)) * (bx - ax));
-			}
-		for (let Y = 0; Y < size; Y++) {
-			const xs = ys[Y].sort((a, b) => a - b);
-			for (let k = 0; k + 1 < xs.length; k += 2) {
-				const a = Math.max(0, Math.ceil(xs[k] - 0.5)), b2 = Math.min(size - 1, Math.ceil(xs[k + 1] - 0.5) - 1);
-				for (let X = a; X <= b2; X++) set(X, Y, c);
-			}
-		}
-	};
-	const line = (r, c) => {
-		for (let k = 0; k + 3 < r.length; k += 2) {
-			const x1 = PX(r[k]), y1 = PY(r[k + 1]), x2 = PX(r[k + 2]), y2 = PY(r[k + 3]);
-			if (Math.max(x1, x2) < -1 || Math.min(x1, x2) > size || Math.max(y1, y2) < -1 || Math.min(y1, y2) > size) continue;
-			const st = Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))) || 1;
-			for (let s = 0; s <= st; s++) set(Math.round(x1 + ((x2 - x1) * s) / st), Math.round(y1 + ((y2 - y1) * s) / st), c);
-		}
-	};
+	const fill = (rings, c) => scanFill(rings, PX, PY, size, size, (X, Y) => set(X, Y, c));
+	const line = (r, c) => scanLine(r, PX, PY, size, size, (X, Y) => set(X, Y, c));
 	const disc = (X, Y, rad, c, edge) => {
 		for (let dy = -rad; dy <= rad; dy++)
 			for (let dx = -rad; dx <= rad; dx++) {
@@ -349,16 +397,7 @@ export function renderTile(cells, z, x, y, size = 256, base = []) {
 			cx += ch === '.' ? 2 : 4;
 		}
 	};
-	const tb = [x / 2 ** z, y / 2 ** z, (x + 1) / 2 ** z, (y + 1) / 2 ** z];
-	const pad = 8 / N;
-	const vis = (f) => f.bb[2] >= tb[0] - pad && f.bb[0] <= tb[2] + pad && f.bb[3] >= tb[1] - pad && f.bb[1] <= tb[3] + pad;
-	// Objekte über die Datumsgrenze (x > 1) zusätzlich um eine Weltbreite nach Westen verschoben, für Kacheln westlich von 180°
-	const w1 = (r) => r.map((v, k) => (k % 2 ? v : v - 1));
-	const west = (f) => ({ ...f, r: f.r.map(w1), o: f.o?.map(w1), bb: [f.bb[0] - 1, f.bb[1], f.bb[2] - 1, f.bb[3]] });
-	const visible = (cs) => {
-		const feats = cs.flatMap((c) => c.feats);
-		return [...feats, ...feats.filter((f) => f.bb[2] > 1).map(west)].filter(vis);
-	};
+	const visible = (cs) => visibleFeats(cs, [x / 2 ** z, y / 2 ** z, (x + 1) / 2 ** z, (y + 1) / 2 ** z], 8 / N);
 	// Flächen (Tiefe, Baggergebiet, Land, Ortschaft)
 	const areas = (list) => {
 		const by = (re) => list.filter((f) => re.test(f.c) && f.g === 'A');
@@ -455,10 +494,21 @@ export function cm93Store(root) {
 		const buf = fine.some((c) => c.feats.length) ? renderTile(fine, z, x, y, 256, base) : renderTile(base, z, x, y);
 		return lru(tiles, k, buf, 600);
 	}
+	/** Tiefenraster (siehe depthRaster) für einen Weltpixel-Ausschnitt bei Zoom z, Maßstab passend zu z plus gröbere Zellen darunter */
+	async function raster(z, x0, y0, w, h) {
+		const N = 2 ** z * 256;
+		const lon = (px) => (px / N) * 360 - 180, lat = (py) => Math.atan(Math.sinh(Math.PI * (1 - (2 * py) / N))) / D2R;
+		const bb = [lat(y0 + h), lat(y0), lon(x0), lon(x0 + w)];
+		const si = scaleForZ(z);
+		const fine = await cellsAt(si, ...bb);
+		const base = [];
+		for (let s = si - 1; s >= 0; s--) base.unshift(...(await cellsAt(s, ...bb)));
+		return depthRaster(fine, base, z, x0, y0, w, h);
+	}
 	/** gibt es im Ausschnitt CM93-Zellen (Maßstab zum Zoom oder gröber)? */
 	async function hasData(bb, z) {
 		for (let s = scaleForZ(z); s >= 0; s--) for (const c of cellKeys(s, bb[1], bb[3], bb[0], bb[2])) if ((await listing(c.dir, c.ch)).has(c.key)) return true;
 		return false;
 	}
-	return { tile, hasData, dict };
+	return { tile, hasData, raster, dict };
 }

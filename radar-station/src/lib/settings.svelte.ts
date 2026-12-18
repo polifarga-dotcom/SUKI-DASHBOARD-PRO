@@ -134,6 +134,8 @@ export interface Settings {
 	navArrive: number;
 	/** Routen-Check: flacher als das (m) melden */
 	routeMinDepth: number;
+	/** „Route hierhin“: Mindestabstand zu Land, Flachem und Hindernissen (m) */
+	routeClearM: number;
 	/** Passage-Rechnung: Motorfahrt (kn) und Abfahrtsstunde für den Abfahrtsplaner */
 	passageMotorKn: number;
 	passageHour: number;
@@ -249,6 +251,7 @@ export const DEFAULTS: Settings = {
 	destId: null,
 	navArrive: 185,
 	routeMinDepth: 3,
+	routeClearM: 100,
 	passageMotorKn: 5.5,
 	passageHour: 8,
 	navXte: 463,
