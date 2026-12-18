@@ -967,7 +967,7 @@
 	</div>
 
 	{#if mkPop}{#key mkPop.id}<MarkPopup {...mkPop} onclose={() => (mkPop = null)} />{/key}{/if}
-	{#if wxPop}<WxPopup {...wxPop} onclose={() => (wxPop = null)} />{/if}
+	{#if wxPop}<WxPopup {...wxPop} onclose={() => ((wxPop = null), (tools.cursor = null))} />{/if}
 	{#if anchPop}{#key anchPop.key}<AnchPopup osm={anchPop.osm} own={anchPop.own} create={anchPop.create} sx={anchPop.sx} sy={anchPop.sy} onclose={() => (anchPop = null)} />{/key}{/if}
 
 	{#if tools.tapMode !== 'select' && pane === 0}

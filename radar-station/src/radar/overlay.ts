@@ -812,17 +812,18 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 	// ── Cursor ──
 	if (I.cursor && own.pos) {
 		const [sx, sy] = toScreen(v, ...toLocal(own.pos, I.cursor));
-		ctx.strokeStyle = C.text;
-		ctx.lineWidth = 1.2;
+		// Kartenmarkierung „X“ am angetippten Punkt, dunkel umrandet, damit sie auf jeder Karte sichtbar ist
 		ctx.beginPath();
-		ctx.moveTo(sx - 14, sy);
-		ctx.lineTo(sx - 4, sy);
-		ctx.moveTo(sx + 4, sy);
-		ctx.lineTo(sx + 14, sy);
-		ctx.moveTo(sx, sy - 14);
-		ctx.lineTo(sx, sy - 4);
-		ctx.moveTo(sx, sy + 4);
-		ctx.lineTo(sx, sy + 14);
+		ctx.moveTo(sx - 9, sy - 9);
+		ctx.lineTo(sx + 9, sy + 9);
+		ctx.moveTo(sx + 9, sy - 9);
+		ctx.lineTo(sx - 9, sy + 9);
+		ctx.lineCap = 'round';
+		ctx.strokeStyle = '#000b';
+		ctx.lineWidth = 5;
+		ctx.stroke();
+		ctx.strokeStyle = C.text;
+		ctx.lineWidth = 2.4;
 		ctx.stroke();
 	}
 
