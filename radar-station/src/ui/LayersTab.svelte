@@ -503,22 +503,29 @@
 	</section>
 
 	<section>
-		<b>{t('Presets')}</b>
-		{#each chartCfg.presets as pr (pr.name)}
-			<div class="preset">
-				<button class="plain pname" onclick={() => applyPreset(pr.name)}>{pr.name}{#if pr.view}<span class="muted small num">{' · '}{fmtRange(pr.view.range)} · {t('Radar')} {pct(pr.view.radarOpacity)}</span>{/if}</button>
-				<div class="btns">
-					<button class="mini" onclick={() => overwrite(pr.name)} aria-label={t('Save current settings into this preset')} title={t('Save current settings into this preset')}><Icon name={savedPreset === pr.name ? 'check' : 'save'} size={14} /></button>
-					<button class="mini" onclick={() => deletePreset(pr.name)} aria-label={t('Delete')}><Icon name="trash" size={14} /></button>
+		<!-- Box wie Open-Meteo / Mond: Kopf mit Anzahl und Pfeil, Liste und Speichern zum Ausklappen -->
+		<details class="ombox">
+			<summary class="omhead">
+				<b>{t('Presets')}</b>
+				<span class="muted small num">{chartCfg.presets.length}</span>
+				<span class="chev"><Icon name="chevronRight" size={14} /></span>
+			</summary>
+			{#each chartCfg.presets as pr (pr.name)}
+				<div class="preset">
+					<button class="plain pname" onclick={() => applyPreset(pr.name)}>{pr.name}{#if pr.view}<span class="muted small num">{' · '}{fmtRange(pr.view.range)} · {t('Radar')} {pct(pr.view.radarOpacity)}</span>{/if}</button>
+					<div class="btns">
+						<button class="mini" onclick={() => overwrite(pr.name)} aria-label={t('Save current settings into this preset')} title={t('Save current settings into this preset')}><Icon name={savedPreset === pr.name ? 'check' : 'save'} size={14} /></button>
+						<button class="mini" onclick={() => deletePreset(pr.name)} aria-label={t('Delete')}><Icon name="trash" size={14} /></button>
+					</div>
 				</div>
+			{:else}
+				<div class="muted small">{t('Save the current layer setup, e.g. “Reef day”.')}</div>
+			{/each}
+			<div class="row">
+				<input type="text" bind:value={presetName} placeholder={t('Name')} />
+				<button class="mini" disabled={!presetName.trim()} onclick={() => { savePreset(presetName.trim()); presetName = ''; }}>{t('Save')}</button>
 			</div>
-		{:else}
-			<div class="muted small">{t('Save the current layer setup, e.g. “Reef day”.')}</div>
-		{/each}
-		<div class="row">
-			<input type="text" bind:value={presetName} placeholder={t('Name')} />
-			<button class="mini" disabled={!presetName.trim()} onclick={() => { savePreset(presetName.trim()); presetName = ''; }}>{t('Save')}</button>
-		</div>
+		</details>
 	</section>
 
 {/if}
