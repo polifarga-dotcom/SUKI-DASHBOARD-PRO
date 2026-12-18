@@ -7,6 +7,8 @@
 	import { fmtDist, fmtDeg, fmtLat, fmtLon, routeLength, toLocal, bearingOf, D2R } from '../lib/geo';
 	import { t, isDe } from '../lib/i18n.svelte';
 	import Icon from './Icon.svelte';
+	import { wpName as wpNameOf } from '../lib/wpName';
+	import { showOnChart } from '../chart/layers.svelte';
 	import { plotter, loadPlotter, savePlotter, testPlotter, sendToPlotter } from '../chart/plotter.svelte';
 	import MarkIconPick from './MarkIconPick.svelte';
 	import NavCard from './NavCard.svelte';
@@ -72,7 +74,12 @@
 		checks[r.id] = 'busy';
 		checks[r.id] = await checkRouteOnPi(r.id, settings.routeMinDepth);
 	}
-	const wpName = (r: Route, i: number) => (r.pts[i].name && r.pts[i].name!.length <= 24 ? r.pts[i].name : `WP${String(i + 1).padStart(2, '0')}`);
+	const wpName = (r: Route, i: number) => wpNameOf(r.pts, i);
+	/** Problemstelle der Routenprüfung zeigen: Karte dorthin, X-Kreuz drauf */
+	function showSpot(p: { lat: number; lon: number }) {
+		tools.cursor = { lat: p.lat, lon: p.lon };
+		showOnChart(p.lat, p.lon);
+	}
 	$effect(() => {
 		loadPlotter().then(() => ((pIp = plotter.ip), (pDir = plotter.dir)));
 	});
@@ -313,6 +320,7 @@
 								{#if l.land}<span class="err"> · {t('crosses land after {d}', { d: fmtDist(l.land.m) })}</span>{/if}
 								{#if l.shallow}<span class="warn"> · {t('shallower than {m} m after {d} (GEBCO {z} m)', { m: c.minDepth, d: fmtDist(l.shallow.m), z: Math.abs(l.shallow.z) })}</span>{/if}
 								{#if l.noChart}<span class="muted"> · {t('{p} % without own detail chart (z14+)', { p: Math.round(l.noChart.frac * 100) })}</span>{/if}
+								{#if l.land ?? l.shallow ?? l.noChart}<button class="mini spot" onclick={() => showSpot((l.land ?? l.shallow ?? l.noChart)!)} title={t('Show this spot on the chart (marked with ×)')}><Icon name="target" size={13} /> {t('Show')}</button>{/if}
 							</div>
 						{/each}
 						{#if !c.data.coast || !c.data.depth}<div class="muted">{t('Missing offline data on the Pi: Settings → Coast watch → update data.')}</div>{/if}
@@ -336,6 +344,7 @@
 	.chk { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 	.chk .warn { color: var(--warn); }
 	.chk .ok { color: var(--ok); }
+	.chk .spot { margin-left: 6px; min-height: 0; padding: 1px 6px; vertical-align: middle; }
 	.note { color: var(--accent); }
 	.btns { display: flex; gap: 6px; flex-wrap: wrap; }
 	.btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--btn); padding: 6px 12px; min-height: 36px; font-size: 14px; }

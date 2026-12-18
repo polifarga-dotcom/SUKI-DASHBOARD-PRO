@@ -77,6 +77,12 @@ export interface PresetView {
 	swipeX?: number;
 }
 /** aktuelle Kartenansicht (schreibt RadarPane) und gewünschter Zoom aus einem Preset (liest RadarPane) */
+/** Karte an einer Stelle zeigen (Karte einschalten, Mitte dorthin, Maßstab rangeM bis zum Rand); zurück per „Boot“-Knopf */
+export function showOnChart(lat: number, lon: number, rangeM = 1500) {
+	settings.chart = true;
+	mapView.goto = { lat, lon };
+	mapView.want = rangeM;
+}
 export const mapView = $state({ range: 0, want: 0, goto: null as null | { lat: number; lon: number }, pan: null as null | { lat: number; lon: number } });
 
 /** eigene Karte einschalten und die Karte dorthin schieben (Zoom etwa eine Stufe über ihrem kleinsten) */

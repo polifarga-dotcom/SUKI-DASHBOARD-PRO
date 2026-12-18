@@ -10,6 +10,7 @@ import type { Ebl, Marker } from './tools.svelte';
 import type { Layline } from '../lib/layline';
 import { toScreen, type View } from './view';
 import { markIcon } from './markIcons';
+import { wpName } from '../lib/wpName';
 import { ICONS } from '../ui/icons';
 
 const paths = new Map<string, Path2D>();
@@ -595,8 +596,10 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 				const wx = wpWeather(r.pts[i].name);
 				if (wx?.vals.TWD != null) windArrow(ctx, x, y, wx.vals.TWD * D2R - v.up, wx.vals.TWS ?? 0);
 				// PredictWind: statt des langen Namens Uhrzeit + Wind
-				const short = wx ? `${new Date(wx.eta + wx.off * 6e4).toISOString().slice(11, 16)}${wx.vals.TWS != null ? ` · ${Math.round(wx.vals.TWS)} kn` : ''}` : r.pts[i].name;
-				const nm = i === 0 ? (short ? `${r.name} · ${short}` : r.name) : short;
+				// Kennung wie in Routenliste und Routenprüfung (WP01 … bzw. kurzer Name), damit Warnungen auffindbar sind
+				const id = wpName(r.pts, i);
+				const short = wx ? `${id} · ${new Date(wx.eta + wx.off * 6e4).toISOString().slice(11, 16)}${wx.vals.TWS != null ? ` · ${Math.round(wx.vals.TWS)} kn` : ''}` : id;
+				const nm = i === 0 ? `${r.name} · ${short}` : short;
 				if (nm) label(ctx, C, font(i === 0 ? 12 : 11, i === 0 ? 800 : 600), nm, x + 8, y - 6, r.color);
 			});
 		}

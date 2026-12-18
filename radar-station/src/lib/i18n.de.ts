@@ -2060,5 +2060,6 @@ export const DE: Record<string, string> = {
 	"Dimmed": "Gedimmt",
 	"Chart brightness at night": "Kartenhelligkeit nachts",
 	"Chart brightness at dusk": "Kartenhelligkeit Dämmerung",
-	"Applies only to the chart, not to menus, radar or targets. Inverted turns the light chart areas dark (like plotter night palettes); satellite images are always only dimmed.": "Gilt nur für die Karte, nicht für Menüs, Radar oder Ziele. Invertiert macht die hellen Kartenflächen dunkel (wie die Nacht-Paletten von Plottern); Satellitenbilder werden immer nur gedimmt."
+	"Applies only to the chart, not to menus, radar or targets. Inverted turns the light chart areas dark (like plotter night palettes); satellite images are always only dimmed.": "Gilt nur für die Karte, nicht für Menüs, Radar oder Ziele. Invertiert macht die hellen Kartenflächen dunkel (wie die Nacht-Paletten von Plottern); Satellitenbilder werden immer nur gedimmt.",
+	"Show this spot on the chart (marked with ×)": "Diese Stelle auf der Karte zeigen (mit × markiert)"
 };
