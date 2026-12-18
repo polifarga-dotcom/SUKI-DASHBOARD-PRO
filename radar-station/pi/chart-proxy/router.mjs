@@ -3,7 +3,9 @@
 // Kein Wetter, keine Gezeiten (Tiefen bezogen auf Kartennull) – ersetzt nicht den Blick in die Karte.
 
 const MAX_PX = 1600; // Rasterkante höchstens (Rechenzeit/Speicher auf dem Pi)
-export const MAX_NM = 120;
+export const MAX_NM = 500;
+const FINE_NM = 60; // darüber: grobe Gesamtroute, Anfang/Ende (je END_NM) fein nachgerechnet
+const END_NM = 25;
 
 /** Sperrfläche um r Zellen aufweiten (Quadrat, zwei Durchläufe) */
 export function dilate(block, w, h, r) {
@@ -154,8 +156,37 @@ const distM = (a, b) => Math.hypot((b.lon - a.lon) * MPD * Math.cos(((a.lat + b.
 export async function planRoute(from, to, opt) {
 	const nm = distM(from, to) / 1852;
 	if (!(nm > 0.05)) return { error: 'start and destination are the same' };
-	if (nm > MAX_NM) return { error: `too far for the short-route planner (${Math.round(nm)} nm, max ${MAX_NM})` };
+	if (nm > MAX_NM) return { error: `too far for the route planner (${Math.round(nm)} nm, max ${MAX_NM})` };
 	if (!opt.cm93 && !opt.depth) return { error: 'no depth data on the Pi (CM93 or GEBCO)' };
+	if (nm <= FINE_NM) return planOnce(from, to, opt);
+	// lange Strecke: grobes Raster für den Weg übers offene Meer, Hafen-Ausfahrt und Ansteuerung fein nachrechnen
+	const coarse = await planOnce(from, to, opt);
+	if (coarse.error) return coarse;
+	const A = alongM(coarse.pts, END_NM * 1852), B = alongM(coarse.pts, coarse.lenM - END_NM * 1852);
+	const head = await planOnce(from, A.p, opt), tail = await planOnce(B.p, to, opt);
+	if (head.error || tail.error) return coarse; // Feinrechnung gescheitert → grobe Route ist trotzdem befahrbar
+	const pts = [...head.pts, ...coarse.pts.slice(A.i + 1, B.i + 1), ...tail.pts];
+	let lenM = 0;
+	for (let i = 1; i < pts.length; i++) lenM += distM(pts[i - 1], pts[i]);
+	const src = { cm93: coarse.src.cm93 + head.src.cm93 + tail.src.cm93, gebco: coarse.src.gebco + head.src.gebco + tail.src.gebco };
+	return { pts, lenM: Math.round(lenM), z: coarse.z, mpp: coarse.mpp, src, snapped: { start: head.snapped.start, end: tail.snapped.end } };
+}
+
+/** Punkt nach m Metern entlang der Linie; i = Index des Punktes davor */
+export function alongM(pts, m) {
+	let acc = 0;
+	for (let i = 1; i < pts.length; i++) {
+		const d = distM(pts[i - 1], pts[i]);
+		if (acc + d >= m) {
+			const f = d ? (m - acc) / d : 0;
+			return { i: i - 1, p: { lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * f, lon: pts[i - 1].lon + (pts[i].lon - pts[i - 1].lon) * f } };
+		}
+		acc += d;
+	}
+	return { i: pts.length - 2, p: pts.at(-1) };
+}
+
+async function planOnce(from, to, opt) {
 	const minDepth = Math.max(0.5, opt.minDepth ?? 3), clearM = Math.max(0, opt.clearM ?? 100);
 	// Ausschnitt: Start/Ziel plus Rand (Umwege um Kaps), Zoom so fein wie das Raster erlaubt
 	const wx = (lon, z) => ((lon + 180) / 360) * 256 * 2 ** z;
@@ -213,7 +244,7 @@ export async function planRoute(from, to, opt) {
 	const safe = dilate(block, w, h, Math.round(clearM / mpp));
 	// Start/Ziel liegen oft im Hafen (flach/zu nah an Land) → zur nächsten sicheren Zelle, höchstens 3 km
 	const cell = (p) => [Math.floor(wx(p.lon, z) - x0), Math.floor(wy(p.lat, z) - y0)];
-	const maxR = Math.ceil(3000 / mpp);
+	const maxR = Math.ceil(Math.max(3000, 15 * mpp) / mpp);
 	// eingerastet wird nur in Wasser, das mit der Gegenseite verbunden ist (sonst z. B. im abgeschlossenen Hafenbecken)
 	let s = null, g = snap(safe, w, h, ...cell(to), maxR);
 	if (g) s = snap(unreachable(safe, w, h, g), w, h, ...cell(from), maxR);

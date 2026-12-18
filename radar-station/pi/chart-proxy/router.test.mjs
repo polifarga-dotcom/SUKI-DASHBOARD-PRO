@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { astar, dilate, simplify, snap, unreachable, planRoute } from './router.mjs';
+import { astar, dilate, simplify, snap, unreachable, planRoute, alongM } from './router.mjs';
 
 // 20×10-Raster mit Mauer bei x=10, Lücke unten (y=8)
 const W = 20, H = 10;
@@ -51,6 +51,18 @@ describe('router', () => {
 		expect(u[2 * W + 5]).toBe(0);
 		expect(u[2 * W + 15]).toBe(1);
 		expect(snap(u, W, H, 12, 2, 5)).toEqual([9, 2]);
+	});
+	it('Punkt entlang der Linie', () => {
+		const r = alongM([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 1, lon: 1 }], 111320 * 1.5);
+		expect(r.i).toBe(1);
+		expect(r.p.lat).toBeCloseTo(0.5, 2);
+	});
+	it('lange Strecke (offenes Meer) zweistufig', async () => {
+		const r = await planRoute({ lat: 37, lon: 14 }, { lat: 37, lon: 16 }, { minDepth: 3, clearM: 100, depth: () => -500 });
+		expect(r.error).toBeUndefined();
+		expect(r.pts[0]).toEqual({ lat: 37, lon: 14 });
+		expect(r.pts.at(-1)).toEqual({ lat: 37, lon: 16 });
+		expect(r.lenM).toBeLessThan(180000);
 	});
 	it('planRoute um eine Landzunge (nur GEBCO)', async () => {
 		// Wasser 20 m, Landzunge bei lon 15.0 von lat 36.99 nach Norden
