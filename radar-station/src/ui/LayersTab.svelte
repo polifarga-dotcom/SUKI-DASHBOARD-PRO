@@ -433,12 +433,16 @@
 	</section>
 
 	<section>
-		<div class="title">
-			<b>{t('Steering crosshair')}</b>
-			<label class="chk"><input type="checkbox" bind:checked={settings.steerCrossLayer} /> {t('Show')}</label>
-		</div>
-		{#if settings.steerCrossLayer}<label class="ctl"><span>{t('Opacity')} <b class="num">{pct(settings.steerCrossOpacity)}</b></span><input type="range" min="0.2" max="1" step="0.05" bind:value={settings.steerCrossOpacity} /></label>{/if}
-		<div class="muted small">{t('Keep the red dot in the crosshair: best upwind/downwind angle from the polar, or the bearing to the active waypoint. The blue line rises from the bottom to the horizon as the boat reaches the polar target speed.')}</div>
+		<!-- Box wie Open-Meteo / Mond: Kopf mit Anzeigen-Schalter und Pfeil, Deckkraft und Erklärung zum Ausklappen -->
+		<details class="ombox">
+			<summary class="omhead">
+				<b>{t('Steering crosshair')}</b>
+				<label class="chk"><input type="checkbox" bind:checked={settings.steerCrossLayer} /> {t('Show')}</label>
+				<span class="chev"><Icon name="chevronRight" size={14} /></span>
+			</summary>
+			{#if settings.steerCrossLayer}<label class="ctl"><span>{t('Opacity')} <b class="num">{pct(settings.steerCrossOpacity)}</b></span><input type="range" min="0.2" max="1" step="0.05" bind:value={settings.steerCrossOpacity} /></label>{/if}
+			<div class="muted small">{t('Keep the red dot in the crosshair: best upwind/downwind angle from the polar, or the bearing to the active waypoint. The blue line rises from the bottom to the horizon as the boat reaches the polar target speed.')}</div>
+		</details>
 	</section>
 
 	<section>
@@ -541,7 +545,7 @@
 	.toplyr { font-size: 10.5px; font-weight: 500; opacity: 0.85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.lname .badge { margin-left: auto; }
 	.ombox { padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
-	.ombox details { display: flex; flex-direction: column; gap: 4px; }
+	.ombox details, details.ombox { display: flex; flex-direction: column; gap: 4px; }
 	.omhead { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
 	.omhead::-webkit-details-marker { display: none; }
 	.omhead b { flex: 1; white-space: nowrap; }
