@@ -260,7 +260,7 @@
 				{@render star('r:' + r.id)}
 				<button class="dot" style:background={r.color} onclick={() => save(r, { color: ROUTE_COLORS[(ROUTE_COLORS.indexOf(r.color) + 1) % ROUTE_COLORS.length] })} title={t('Change colour')} aria-label={t('Change colour')}></button>
 				<input type="text" value={r.name} maxlength="60" onchange={(e) => rename(r, e.currentTarget.value)} aria-label={t('Route name')} />
-				<button class="mini ic" class:off={!r.show} onclick={() => save(r, { show: !r.show })} title={r.show ? t('Hide on chart') : t('Show on chart')} aria-label={t('Show on chart')}><Icon name="eye" size={15} /></button>
+				<button class="mini ic" class:on={r.show} class:off={!r.show} aria-pressed={r.show} onclick={() => save(r, { show: !r.show })} title={r.show ? t('Hide on chart') : t('Show on chart')} aria-label={t('Show on chart')}><Icon name="eye" size={15} /></button>
 			</div>
 			<button class="meta muted small" onclick={() => (open = open === r.id ? null : r.id)}>
 				{t('{n} waypoints', { n: r.pts.length })} · {fmtDist(routeLength(r.pts))} · {open === r.id ? t('hide waypoints') : t('show waypoints')}
