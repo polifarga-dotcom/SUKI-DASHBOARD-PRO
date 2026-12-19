@@ -28,12 +28,13 @@
 		return (Object.keys(names) as (keyof typeof names)[]).flatMap((k) => p.at![k].map((q, i, a) => ({ p: q, label: a.length > 1 ? `${names[k]} ${i + 1}` : names[k] })));
 	}
 	import { toGpx } from '../../pi/chart-proxy/routes.mjs';
-	import { bearingOf, fmtDeg, fmtDist, fmtLat, fmtLon, fmtRange, fmtSpeed, fmtTime, fromLocal, toLocal, routeLength, isNauticalRange, norm2pi, numStr, ringStep, NM, type LatLon } from '../lib/geo';
+	import { bearingOf, fmtDeg, fmtDist, fmtLat, fmtLon, fmtRange, fmtSpeed, fmtTime, fromLocal, toLocal, dec, routeLength, isNauticalRange, norm2pi, numStr, ringStep, NM, type LatLon } from '../lib/geo';
 	import { unlockAudio } from '../alarms/audio';
 	import type { SpokeBatch } from '../radar/spokeDecoder';
 	import { t as tr } from '../lib/i18n.svelte';
 	import PlanResult from './PlanResult.svelte';
 	import Icon from './Icon.svelte';
+	import DepthLegend from './DepthLegend.svelte';
 	import WxTimeBar from './WxTimeBar.svelte';
 	import ChartBar from './ChartBar.svelte';
 	import WxPopup from './WxPopup.svelte';
@@ -777,6 +778,21 @@
 		return { brg: bearingOf(x, y), dist: Math.hypot(x, y), pos: c };
 	});
 
+	// SUKI Sonar: nächste eigene Lotung zum Cursor (undefined = wird geladen, null = keine im Umkreis)
+	const sonarOn = $derived(settings.chart && chartCfg.layers.some((l) => l.id === 'suki_sonar' && l.on));
+	let sonarNear = $state<{ depth: number; t: number | null; dist: number } | null | undefined>(undefined);
+	$effect(() => {
+		const c = tools.cursor;
+		sonarNear = undefined;
+		if (!c || !sonarOn) return;
+		const ac = new AbortController();
+		fetch(`/tiles/api/sonar/near?lat=${c.lat}&lon=${c.lon}`, { signal: ac.signal })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((j) => (sonarNear = j?.near ?? null))
+			.catch(() => {});
+		return () => ac.abort();
+	});
+
 	const ringTxt = $derived(fmtDist(ringStep(range).step));
 	const modeName = $derived(caps?.controls?.mode?.descriptions?.[String(ctlValue(radarId, 'mode'))] ?? '');
 	const ctlShort = (n: string) => {
@@ -946,8 +962,15 @@
 					<button class="mini" onclick={() => (tools.cursor = null)} aria-label={tr('Clear cursor')}><Icon name="x" size={14} /></button>
 				</div>
 				{#if cursorInfo.pos}<div class="num small">{fmtLat(cursorInfo.pos.lat)} {fmtLon(cursorInfo.pos.lon)}</div>{/if}
+				{#if sonarOn && sonarNear !== undefined}
+					<div class="num small">
+						<span class="muted">SUKI Sonar</span>
+						{#if sonarNear}{dec(sonarNear.depth, 1)} m{#if sonarNear.t}<span>&nbsp;·&nbsp;</span>{new Date(sonarNear.t).toLocaleDateString()}{/if}<span>&nbsp;·&nbsp;</span>{tr('{m} m away', { m: sonarNear.dist })}{:else}{tr('no own sounding within 300 m')}{/if}
+					</div>
+				{/if}
 			</div>
 		{/if}
+		{#if settings.chart && pane === 0}<DepthLegend />{/if}
 		{#each tools.ebl as e, i}
 			{#if e.on}
 				<div class="num ebl">

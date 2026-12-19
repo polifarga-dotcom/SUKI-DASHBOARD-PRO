@@ -16,10 +16,10 @@ const cellKey = (lat, lon) => `${Math.floor(lat * 20)}:${Math.floor(lon * 20)}`;
 export function sonarStore(dir, { minM = 15 } = {}) {
 	const cells = new Map(); // cellKey → [[lat, lon, depth], …]
 	let size = 0, last = null;
-	const index = (lat, lon, d) => {
+	const index = (lat, lon, d, t) => {
 		const k = cellKey(lat, lon);
 		if (!cells.has(k)) cells.set(k, []);
-		cells.get(k).push([lat, lon, d]);
+		cells.get(k).push([lat, lon, d, t]);
 		size++;
 	};
 	return {
@@ -32,7 +32,7 @@ export function sonarStore(dir, { minM = 15 } = {}) {
 				for (const l of (await fs.readFile(path.join(dir, f), 'utf8')).split('\n')) {
 					try {
 						const [t, lat, lon, d] = JSON.parse(l);
-						if (ok({ lat, lon, depth: d })) (index(lat, lon, d), (last = { t, lat, lon }));
+						if (ok({ lat, lon, depth: d })) (index(lat, lon, d, t), (last = { t, lat, lon }));
 					} catch {
 						/* leere oder kaputte Zeile */
 					}
@@ -44,9 +44,19 @@ export function sonarStore(dir, { minM = 15 } = {}) {
 			const t = p.t ?? Date.now();
 			const row = [t, Math.round(p.lat * 1e6) / 1e6, Math.round(p.lon * 1e6) / 1e6, Math.round(p.depth * 10) / 10];
 			await fs.appendFile(path.join(dir, `${new Date(t).toISOString().slice(0, 7)}.jsonl`), JSON.stringify(row) + '\n');
-			index(row[1], row[2], row[3]);
+			index(row[1], row[2], row[3], t);
 			last = { t, lat: row[1], lon: row[2] };
 			return true;
+		},
+		/** nächste Lotung im Umkreis maxM (m) → { lat, lon, depth, t, dist } oder null */
+		near(lat, lon, maxM = 300) {
+			const d = maxM / 111195, dl = d / Math.max(0.1, Math.cos(lat * R));
+			let best = null;
+			for (const [la, lo, dep, t] of this.within(lon - dl, lat - d, lon + dl, lat + d)) {
+				const m = distM({ lat, lon }, { lat: la, lon: lo });
+				if (m <= maxM && (!best || m < best.dist)) best = { lat: la, lon: lo, depth: dep, t: t ?? null, dist: Math.round(m) };
+			}
+			return best;
 		},
 		/** Punkte im Gebiet [W, S, O, N] */
 		within(w, s, e, n) {
@@ -71,12 +81,37 @@ const BANDS = [
 ];
 export const sonarColor = (d) => BANDS.find(([m]) => d <= m)[1];
 
+// 3×5-Ziffern (Zeilen als Bits, links = 4) für Tiefenzahlen in der Kachel
+const FONT = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
+/** Tiefe als Seekarten-Lotung: ganze Meter groß, unter 10 m die Zehntel klein tiefgestellt (7₂ = 7,2 m) → Liste von Glyphen {c, s, dx, dy} und Breite */
+export function soundingGlyphs(d) {
+	const whole = String(Math.floor(d < 10 ? d : Math.round(d)));
+	const out = [];
+	let x = 0;
+	for (const ch of whole) (out.push({ c: +ch, s: 2, dx: x, dy: 0 }), (x += 8));
+	if (d < 10) {
+		const t = Math.round((d % 1) * 10) % 10;
+		out.push({ c: t, s: 1, dx: x, dy: 6 }), (x += 4);
+	}
+	return { g: out, w: x - 2, h: 11 };
+}
+function drawText(rgba, size, X, Y, glyphs) {
+	const set = (x, y, c) => x >= 0 && y >= 0 && x < size && y < size && rgba.set(c, (y * size + x) * 4);
+	const pix = [];
+	for (const { c, s, dx, dy } of glyphs)
+		for (let r = 0; r < 5; r++) for (let k = 0; k < 3; k++) if (FONT[c][r] & (4 >> k)) for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) pix.push([X + dx + k * s + b, Y + dy + r * s + a]);
+	for (const [x, y] of pix) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) set(x + b, y + a, [255, 255, 255, 255]); // heller Rand
+	for (const [x, y] of pix) set(x, y, [15, 25, 45, 255]);
+}
+
 /** Kachel 256 px: jede Lotung als Punkt in ihrer Tiefenfarbe, flache Punkte zuletzt (oben) */
 export function sonarTile(store, z, x, y, size = 256) {
 	const n = 2 ** z;
 	const lon = (v) => (v / n) * 360 - 180;
 	const lat = (v) => Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n))) / R;
-	const pad = 2 / size; // Punkte am Rand der Nachbarkachel mitzeichnen
+	// Punkte am Rand der Nachbarkacheln mitzeichnen; ab z14 breiter, damit Zahlen über die Kachelgrenze nicht abgeschnitten sind
+	// shortcut: Ausdünnen je Kachel – an Kachelgrenzen kann eine Zahl doppelt oder fehlen; bei Bedarf global je Zoom ausdünnen
+	const pad = (z >= 14 ? 34 : 2) / size;
 	const pts = store.within(lon(x - pad), lat(y + 1 + pad), lon(x + 1 + pad), lat(y - pad)).sort((a, b) => b[2] - a[2]);
 	const rgba = new Uint8Array(size * size * 4);
 	const r = z >= 15 ? 3 : z >= 12 ? 2 : 1;
@@ -91,6 +126,19 @@ export function sonarTile(store, z, x, y, size = 256) {
 				const edge = dx * dx + dy * dy > (r - 1) * (r - 1) + 1 && r > 1;
 				rgba.set(edge ? [20, 20, 20, 255] : [...c, 255], (Y * size + X) * 4);
 			}
+	}
+	// ab Zoom 14 Tiefenzahlen rechts neben den Punkten; flachste zuerst, keine Überlappung (Zahl samt Punkt, Rand 3–5 px)
+	if (z >= 14) {
+		const boxes = [];
+		for (const [la, lo, d] of [...pts].reverse()) {
+			const px = Math.floor((((lo + 180) / 360) * n - x) * size) + r + 3;
+			const py = Math.floor((((1 - Math.log(Math.tan(la * R) + 1 / Math.cos(la * R)) / Math.PI) / 2) * n - y) * size) - 5;
+			const { g, w, h } = soundingGlyphs(d);
+			const b = [px - 2 * r - 6, py - 3, px + w + 5, py + h + 3]; // Abstand inkl. eigenem Punkt links
+			if (boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
+			boxes.push(b);
+			drawText(rgba, size, px, py, g);
+		}
 	}
 	return png(size, size, rgba);
 }

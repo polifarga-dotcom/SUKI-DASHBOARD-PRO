@@ -80,6 +80,8 @@ export interface Settings {
 	aisGuard: boolean; // AIS-Ziele in Guard Zones alarmieren
 	sim: boolean;
 	sidePanel: boolean;
+	/** Legende der eingeschalteten Tiefenebenen auf der Karte aufgeklappt */
+	depthLegend: boolean;
 	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'log' | 'weather';
 	setupTopic: 'boat' | 'polar' | 'display' | 'targets' | 'radar' | 'charts' | 'safety' | 'network' | 'system' | 'help';
 	/** Instrumenten-Tab: angezeigte Boxen (Reihenfolge) und SailSteer */
@@ -234,6 +236,7 @@ export const DEFAULTS: Settings = {
 	aisGuard: true,
 	sim: false,
 	sidePanel: true,
+	depthLegend: true,
 	sideTab: 'targets',
 	setupTopic: 'boat',
 	sortBy: 'danger',

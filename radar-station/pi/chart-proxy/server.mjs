@@ -982,6 +982,29 @@ const server = http.createServer(async (req, res) => {
 		if (parts[0] !== 'api') return json(res, 404, { error: 'not found' });
 		const [, what, a1, a2] = parts;
 
+		// Legende eines WMS-Anbieters (GetLegendGraphic), einmal geholt und im Kachel-Cache abgelegt → auch offline
+		if (what === 'legend' && a1 && req.method === 'GET') {
+			const p = byId(a1);
+			if (!p?.legend || p.type !== 'wms') return json(res, 404, { error: 'no legend' });
+			const f = path.join(CACHE, 'legend', `${p.id}.png`);
+			let buf = await fs.readFile(f).catch(() => null);
+			if (!buf) {
+				const q = new URLSearchParams({ SERVICE: 'WMS', VERSION: '1.1.1', REQUEST: 'GetLegendGraphic', FORMAT: 'image/png', LAYER: p.layers });
+				const r = await fetch(`${p.url}?${q}`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+				if (!r?.ok || !/^image\/png/.test(r.headers.get('content-type') ?? '')) return json(res, 502, { error: 'legend not available' });
+				buf = Buffer.from(await r.arrayBuffer());
+				await fs.mkdir(path.dirname(f), { recursive: true });
+				await fs.writeFile(f, buf);
+			}
+			res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=604800' });
+			return res.end(buf);
+		}
+		// SUKI Sonar: nächste eigene Lotung zum Cursor
+		if (what === 'sonar' && a1 === 'near' && req.method === 'GET') {
+			const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+			if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) return json(res, 400, { error: 'lat/lon' });
+			return json(res, 200, { near: sonar.near(lat, lon, Math.max(10, Math.min(2000, Number(u.searchParams.get('m')) || 300))), count: sonar.size });
+		}
 		if (what === 'providers' && req.method === 'GET') return json(res, 200, [...PROVIDERS, ...userProv].map(publicProvider));
 
 		if (what === 'keys' && req.method === 'PUT') {

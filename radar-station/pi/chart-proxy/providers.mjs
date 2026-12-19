@@ -446,6 +446,7 @@ export const PROVIDERS = [
 		type: 'wms',
 		url: 'https://ows.emodnet-bathymetry.eu/wms',
 		layers: 'emodnet:mean_multicolour',
+		legend: true, // GetLegendGraphic des Dienstes, auf dem Pi zwischengespeichert
 		ext: 'png',
 		format: 'image/png',
 		transparent: true,
@@ -482,6 +483,7 @@ export const PROVIDERS = [
 		type: 'wms',
 		url: 'https://ows.emodnet-bathymetry.eu/wms',
 		layers: 'emodnet:quality_index',
+		legend: true, // GetLegendGraphic des Dienstes, auf dem Pi zwischengespeichert
 		ext: 'png',
 		format: 'image/png',
 		transparent: true,
