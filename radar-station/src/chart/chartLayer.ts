@@ -27,6 +27,29 @@ const moved = (a: LatLon, b: LatLon, cosLat: number) => Math.hypot((b.lat - a.la
  * Eigene Karten (SAS.Planet & Co.) haben oft lückenhafte Pyramiden: fehlt eine Kachel, wird die nächstgröbere
  * vorhandene (bis 6 Stufen) ausgeschnitten und hochskaliert statt einer leeren Stelle.
  */
+/** Mehrere Teil-Ebenen eines Anbieters je Kachel übereinander (?l=Index), nur die, deren Gebiet die Kachel berührt */
+class SubTiles extends L.TileLayer {
+	createTile(c: L.Coords, done: L.DoneCallback) {
+		const box = document.createElement('div');
+		const tb = (this as unknown as { _tileCoordsToBounds(c: L.Coords): L.LatLngBounds })._tileCoordsToBounds(c);
+		const subs = (this.options as { subs?: number[][] }).subs ?? [];
+		const hit = subs.flatMap((b, i) => (L.latLngBounds([b[1], b[0]], [b[3], b[2]]).intersects(tb) ? [i] : []));
+		let left = hit.length;
+		if (!left) setTimeout(() => done(undefined, box));
+		const url = this.getTileUrl(c);
+		for (const i of hit) {
+			const img = document.createElement('img');
+			img.alt = '';
+			img.setAttribute('role', 'presentation');
+			Object.assign(img.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%' });
+			img.onload = img.onerror = () => --left || done(undefined, box);
+			img.src = `${url}&l=${i}`;
+			box.appendChild(img);
+		}
+		return box;
+	}
+}
+
 class FallbackTiles extends L.TileLayer {
 	createTile(c: L.Coords, done: L.DoneCallback) {
 		const box = document.createElement('div');
@@ -142,13 +165,14 @@ export class ChartLayer {
 						? (createCoastLayer({ maxZoom: MAX_Z, pane: 'coastPane' }) as unknown as L.GridLayer)
 						: w.id === 'coral'
 						? createCoralLayer({ maxZoom: MAX_Z })
-						: new (w.id.startsWith('u_') ? FallbackTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}${p!.v ? '&v=' + p!.v : ''}${w.id === 'coast_offline' ? '&c=' + settings.coastOfflineColor.slice(1) : ''}`, {
+						: new (w.id.startsWith('u_') ? FallbackTiles : p!.sub ? SubTiles : L.TileLayer)(p!.mode === 'direct' ? p!.directUrl! : `/tiles/t/${w.id}/{z}/{x}/{y}?r=${chartCfg.rev}${p!.v ? '&v=' + p!.v : ''}${w.id === 'coast_offline' ? '&c=' + settings.coastOfflineColor.slice(1) : ''}`, {
 								...(w.id === 'coast_offline' ? { pane: 'coastPane' } : {}),
 								maxZoom: MAX_Z,
 								maxNativeZoom: p!.maxNativeZoom,
 								// eigene Karten ohne Übersichtsstufen: bis 2 Stufen darunter verkleinert zeigen, weiter draußen nichts anfragen
 								...(p!.minNativeZoom != null ? { minNativeZoom: p!.minNativeZoom, minZoom: Math.max(0, p!.minNativeZoom - 2) } : {}),
 								...(w.id.startsWith('u_') && p!.bounds ? { bounds: L.latLngBounds([p!.bounds[1], p!.bounds[0]], [p!.bounds[3], p!.bounds[2]]) } : {}),
+								...(p!.sub ? { subs: p!.sub } : {}),
 								keepBuffer: 3,
 								crossOrigin: p!.mode === 'direct' ? 'anonymous' : undefined
 							});

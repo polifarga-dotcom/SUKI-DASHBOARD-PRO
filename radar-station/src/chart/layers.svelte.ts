@@ -35,6 +35,8 @@ export interface ProviderInfo {
 	keyUrl?: string;
 	attribution: string;
 	info: string;
+	/** Teil-Ebenen mit Gebiet [W, S, O, N]: je eine Kachel ?l=Index (SHOM) */
+	sub?: number[][];
 	options: Record<string, OptionDef>;
 	values: Record<string, string | number>;
 	directUrl?: string;
@@ -116,7 +118,7 @@ export const providers = $state({ list: [] as ProviderInfo[], loaded: false, err
 const KEY = 'suki-radar-chart-v1';
 
 const DEFAULT_ORDER = ['emodnet', 'gebco', 'eox', 'copernicus', 'esri', 'mapbox', 'maptiler', 'google', 'gibs', 'coral', 'anch', 'ancalarm', 'coast'];
-const DEFAULT_OPACITY: Record<string, number> = { emodnet: 0.5, gebco: 0.5, coral: 0.6, anch: 1, ancalarm: 1, coast: 1 };
+const DEFAULT_OPACITY: Record<string, number> = { emodnet: 0.5, gebco: 0.5, emodnet_contours: 1, emodnet_quality: 0.5, gebco_tid: 0.4, gmrt: 0.5, shom_dtm: 0.8, coral: 0.6, anch: 1, ancalarm: 1, coast: 1 };
 
 function defaults(): ChartCfg {
 	return {
@@ -176,7 +178,7 @@ export async function loadProviders() {
 		providers.error = '';
 		for (const p of providers.list)
 			if (p.kind !== 'base' && (p.kind !== 'overlay' || p.mode === 'local' || p.chart) && !chartCfg.layers.some((l) => l.id === p.id))
-				chartCfg.layers.push({ id: p.id, on: false, opacity: p.kind === 'overlay' ? 1 : 0.25, dx: 0, dy: 0 });
+				chartCfg.layers.push({ id: p.id, on: false, opacity: DEFAULT_OPACITY[p.id] ?? (p.kind === 'overlay' ? 1 : 0.25), dx: 0, dy: 0 });
 	} catch (e) {
 		providers.error = 'Chart server not reachable';
 	}

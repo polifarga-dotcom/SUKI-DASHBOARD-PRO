@@ -2089,5 +2089,10 @@ export const DE: Record<string, string> = {
 	"Bridges and overhead cables not checked – enter the air draft under Setup → Boat.": "Brücken und Freileitungen nicht geprüft – Durchfahrtshöhe unter Setup → Boot eintragen.",
 	"Route calculation": "Routenberechnung",
 	"{n} notes": "{n} Hinweise",
-	"Mark all these spots on the route line": "Alle Hinweisstellen auf der Routenlinie markieren"
+	"Mark all these spots on the route line": "Alle Hinweisstellen auf der Routenlinie markieren",
+	"Depth contour lines with depth labels, transparent – lay them over satellite or any chart. European seas incl. Mediterranean.": "Tiefenlinien mit Tiefenangaben, durchsichtig – über Satellit oder jede Karte legen. Europäische Meere inkl. Mittelmeer.",
+	"How well the depth is known (age, accuracy, source of the surveys) – shows where the depth data can be trusted. European seas incl. Mediterranean.": "Wie gut die Tiefe bekannt ist (Alter, Genauigkeit, Herkunft der Vermessung) – zeigt, wo man den Tiefendaten trauen kann. Europäische Meere inkl. Mittelmeer.",
+	"Worldwide: marks the grid cells where GEBCO has real soundings. Empty areas are only interpolated or estimated from satellite gravity – trust the depth there less.": "Weltweit: markiert die Rasterzellen, in denen GEBCO echte Lotungen hat. Leere Flächen sind nur interpoliert oder aus Satelliten-Schweredaten geschätzt – dort der Tiefe weniger trauen.",
+	"Global Multi-Resolution Topography: multibeam surveys of research ships as shaded relief, filled with GEBCO elsewhere. Often much sharper than GEBCO offshore and around islands. Not for pilotage.": "Global Multi-Resolution Topography: Fächerlot-Vermessungen von Forschungsschiffen als schattiertes Relief, sonst mit GEBCO aufgefüllt. Auf See und um Inseln oft deutlich schärfer als GEBCO. Nicht zur Navigation in Küstennähe.",
+	"Detailed depth models and lidar shallow-water surveys of the French hydrographic office: Corsica and French Mediterranean coast, Antilles, Tahiti, Moorea, Bora Bora, New Caledonia, Clipperton. Empty elsewhere.": "Detaillierte Tiefenmodelle und Lidar-Flachwasservermessungen des französischen Seevermessungsdienstes: Korsika und französische Mittelmeerküste, Antillen, Tahiti, Moorea, Bora Bora, Neukaledonien, Clipperton. Anderswo leer.",
 };

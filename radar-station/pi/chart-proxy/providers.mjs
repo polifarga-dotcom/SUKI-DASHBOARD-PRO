@@ -5,6 +5,32 @@
 // prefetch: Revier-Download erlaubt?
 // kind: 'base' | 'satellite' | 'depth' | 'overlay'
 
+// SHOM: nur eine Ebene je WMS-Anfrage erlaubt → je Gebiet eigene Kachel (?l=Index), der Browser legt sie übereinander.
+// Reihenfolge: grobe 100-m-Modelle zuerst, feine Küsten-/Lidar-Aufnahmen darüber; b = [W, S, O, N]
+const SHOM_SUB = [
+	{ n: 'MNT_MED100m_GDL_CA_HOMONIM_PBMA_3857_WMSR', b: [2.9, 41.7, 7.901, 44.401] },
+	{ n: 'MNT_MED100m_CORSE_HOMONIM_PBMA_3857_WMSR', b: [7.7, 40.7, 10.401, 43.701] },
+	{ n: 'LITTO3D_LR_2009_PYR_3857_WMSR', b: [2.902, 42.423, 4.527, 43.762] },
+	{ n: 'LITTO3D_PACA_2015_PYR_3857_WMSR', b: [4.347, 42.975, 7.538, 43.859] },
+	{ n: 'L3D_LIDAR_CORSE_2017_2018_PYR_3857_WMSR', b: [8.51, 41.294, 9.656, 43.05] },
+	{ n: 'MNT_ANTN100m_HOMONIM_PBMA_4326_WMSR', b: [-63.5, 17.6, -62.499, 18.501] },
+	{ n: 'MNT_ANTS100m_HOMONIM_4326_WMSR', b: [-62.3, 14.1, -60.299, 16.901] },
+	{ n: 'LITTO3D_GUAD_2016_PYR_3857_WMSR', b: [-61.83, 15.788, -60.978, 16.528] },
+	{ n: 'LITTO3D_MART_2016_PYR_3857_WMSR', b: [-61.235, 14.372, -60.745, 14.899] },
+	{ n: 'LITTO3D_STBARTHELEMY_2019_PYR_3857_WMSR', b: [-62.972, 17.845, -62.764, 17.989] },
+	{ n: 'LITTO3D_STMARTIN_2019_PYR_3857_WMSR', b: [-63.189, 17.971, -62.896, 18.179] },
+	{ n: 'MNT_FACADE_TAHITI_MOOREA_100m_PBMA_3857_WMSR', b: [-150.05, -18, -148.999, -17.349] },
+	{ n: 'MNT_COTIER_TAHITI_PBMA_3857_WMSR', b: [-150.05, -18, -148.999, -17.349] },
+	{ n: 'MNT_COTIER_MOOREA_PBMA_3857_WMSR', b: [-150.05, -18, -148.999, -17.349] },
+	{ n: 'L3D_LIDAR_POLYNESIE_TAHITI_2015_WMSR_3857', b: [-149.638, -17.765, -149.383, -17.477] },
+	{ n: 'L3D_LIDAR_POLYNESIE_TAHARUU_2015_WMSR_3857', b: [-149.509, -17.802, -149.434, -17.756] },
+	{ n: 'L3D_LIDAR_POLYNESIE_MOO_2015_WMSR_3857', b: [-149.938, -17.617, -149.74, -17.463] },
+	{ n: 'L3D_LIDAR_POLYNESIE_BOR_2015_WMSR_3857', b: [-151.801, -16.566, -151.679, -16.431] },
+	{ n: 'MNT_NC100m_PBMA_4326_WMSR', b: [162.4, -24.6, 169.301, -16.999] },
+	{ n: 'MNT_FACADE_CLIPPERTON_3857_WMSR', b: [-109.819, 9.781, -108.68, 10.68] },
+	{ n: 'MNT_COTIER_CLIPPERTON_3857_WMSR', b: [-109.35, 10.2, -109.124, 10.439] }
+];
+
 const yesterday = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10);
 
 export const PROVIDERS = [
@@ -429,6 +455,96 @@ export const PROVIDERS = [
 		ttlDays: 180,
 		attribution: 'EMODnet Bathymetry Consortium',
 		info: 'European seas incl. Mediterranean, ~115 m grid.'
+	},
+	{
+		id: 'emodnet_contours',
+		resolution: '~115 m grid',
+		name: 'EMODnet depth contours',
+		kind: 'depth',
+		type: 'wms',
+		url: 'https://ows.emodnet-bathymetry.eu/wms',
+		layers: 'emodnet:contours',
+		ext: 'png',
+		format: 'image/png',
+		transparent: true,
+		maxNativeZoom: 14,
+		mode: 'cache',
+		prefetch: true,
+		ttlDays: 180,
+		attribution: 'EMODnet Bathymetry Consortium',
+		info: 'Depth contour lines with depth labels, transparent – lay them over satellite or any chart. European seas incl. Mediterranean.'
+	},
+	{
+		id: 'emodnet_quality',
+		resolution: '~115 m grid',
+		name: 'EMODnet survey quality',
+		kind: 'depth',
+		type: 'wms',
+		url: 'https://ows.emodnet-bathymetry.eu/wms',
+		layers: 'emodnet:quality_index',
+		ext: 'png',
+		format: 'image/png',
+		transparent: true,
+		maxNativeZoom: 12,
+		mode: 'cache',
+		prefetch: true,
+		ttlDays: 365,
+		attribution: 'EMODnet Bathymetry Consortium',
+		info: 'How well the depth is known (age, accuracy, source of the surveys) – shows where the depth data can be trusted. European seas incl. Mediterranean.'
+	},
+	{
+		id: 'gebco_tid',
+		resolution: '~450 m grid',
+		name: 'GEBCO data source',
+		kind: 'depth',
+		type: 'wms',
+		url: 'https://wms.gebco.net/mapserv',
+		layers: 'GEBCO_LATEST_TID',
+		ext: 'png',
+		format: 'image/png',
+		transparent: true,
+		maxNativeZoom: 12,
+		mode: 'cache',
+		prefetch: true,
+		ttlDays: 365,
+		attribution: 'GEBCO Compilation Group',
+		info: 'Worldwide: marks the grid cells where GEBCO has real soundings. Empty areas are only interpolated or estimated from satellite gravity – trust the depth there less.'
+	},
+	{
+		id: 'gmrt',
+		resolution: 'up to ~100 m',
+		name: 'GMRT multibeam relief',
+		kind: 'depth',
+		type: 'wms',
+		url: 'https://www.gmrt.org/services/mapserver/wms_merc',
+		layers: 'topo',
+		ext: 'png',
+		format: 'image/png',
+		maxNativeZoom: 13,
+		mode: 'cache',
+		prefetch: true,
+		ttlDays: 365,
+		attribution: 'GMRT, Lamont-Doherty Earth Observatory (CC BY 4.0)',
+		info: 'Global Multi-Resolution Topography: multibeam surveys of research ships as shaded relief, filled with GEBCO elsewhere. Often much sharper than GEBCO offshore and around islands. Not for pilotage.'
+	},
+	{
+		id: 'shom_dtm',
+		resolution: '5–100 m',
+		name: 'SHOM depth models (French waters)',
+		kind: 'depth',
+		type: 'wms',
+		url: 'https://services.data.shom.fr/INSPIRE/wms/r',
+		layers: '',
+		sub: SHOM_SUB,
+		ext: 'png',
+		format: 'image/png',
+		transparent: true,
+		maxNativeZoom: 16,
+		mode: 'cache',
+		prefetch: false, // Revier-Download kennt keine Teil-Ebenen
+		ttlDays: 365,
+		attribution: 'Shom (Licence Ouverte)',
+		info: 'Detailed depth models and lidar shallow-water surveys of the French hydrographic office: Corsica and French Mediterranean coast, Antilles, Tahiti, Moorea, Bora Bora, New Caledonia, Clipperton. Empty elsewhere.'
 	},
 	{
 		id: 'depth_offline',

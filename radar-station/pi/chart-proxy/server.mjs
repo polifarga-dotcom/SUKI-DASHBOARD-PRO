@@ -879,6 +879,7 @@ function publicProvider(p) {
 		keyUrl: p.keyUrl,
 		attribution: p.attribution,
 		info: p.info ?? '',
+		sub: p.sub?.map((s) => s.b),
 		options: p.options ?? {},
 		values: opts(p),
 		// direct-Anbieter: der Browser braucht URL + Key (Bedingungen erlauben keinen Proxy)
@@ -902,7 +903,7 @@ const server = http.createServer(async (req, res) => {
 
 		// Kachel: /tiles/t/{id}/{z}/{x}/{y}
 		if (parts[0] === 't' && parts.length === 5) {
-			const p = prov(parts[1]);
+			let p = prov(parts[1]);
 			const [z, x, y] = parts.slice(2).map((s) => parseInt(s, 10));
 			if (!p || p.mode === 'direct' || ![z, x, y].every(Number.isInteger) || z < 0 || z > 22 || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z)
 				return json(res, 404, { error: 'unknown tile' });
@@ -927,6 +928,12 @@ const server = http.createServer(async (req, res) => {
 				if (!depth) return json(res, 404, { error: 'no depth data – Settings → Coast watch → update data' });
 				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
 				return res.end(depthTile(depth, z, x, y));
+			}
+			// Anbieter mit Teil-Ebenen (SHOM): ?l=Index wählt die Ebene, eigener Cache-Ordner je Ebene
+			if (p.sub) {
+				const l = Number(u.searchParams.get('l'));
+				if (!Number.isInteger(l) || !p.sub[l]) return json(res, 404, { error: 'unknown sub-layer' });
+				p = { ...p, id: `${p.id}_${l}`, layers: p.sub[l].n };
 			}
 			try {
 				const t = await getTile(p, z, x, y);
