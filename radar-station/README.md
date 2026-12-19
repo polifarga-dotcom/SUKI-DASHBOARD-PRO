@@ -16,7 +16,7 @@ Nur Boots-LAN, keine Cloud.
 | `src/data/signalk.svelte.ts` | Eigenschiff + AIS (vessels.*, atons.*), REST-Seed für Namen |
 | `src/data/mayara.svelte.ts` | Radarliste, Capabilities, Controls lesen/setzen, ARPA-Ziele (acquire/cancel) |
 | `src/collision/cpa.ts` | CPA/TCPA, BCR/BCT, KVR-Lage (head-on, crossing, overtaking), Gefahrenklasse |
-| `src/collision/targets.svelte.ts` | Zielliste AIS + ARPA, Fusion (ARPA bestätigt AIS), Hafen-Rauschfilter |
+| `src/collision/targets.svelte.ts` | Zielliste AIS + ARPA, Zusammenführung (ARPA bestätigt AIS), Hafen-Rauschfilter |
 | `src/alarms/` | Alarmengine (CPA, SART/MOB, Guard Zones Echo + AIS, Lost Target, Systemzustand), Töne |
 | `src/radar/overlay.ts` | Ringe, Kompassskala, Headingline, Symbole, Vektoren, Tracks, CPA-Punkte, EBL/VRM, Zonen |
 | `src/chart/chartLayer.ts` | optionale OSM/OpenSeaMap-Unterlage (gedreht per CSS) |

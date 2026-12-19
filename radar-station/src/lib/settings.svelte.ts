@@ -80,7 +80,7 @@ export interface Settings {
 	aisGuard: boolean; // AIS-Ziele in Guard Zones alarmieren
 	sim: boolean;
 	sidePanel: boolean;
-	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'log' | 'radio';
+	sideTab: 'instruments' | 'targets' | 'radar' | 'layers' | 'routes' | 'alarms' | 'watch' | 'log' | 'weather';
 	setupTopic: 'boat' | 'polar' | 'display' | 'targets' | 'radar' | 'charts' | 'safety' | 'network' | 'system' | 'help';
 	/** Instrumenten-Tab: angezeigte Boxen (Reihenfolge) und SailSteer */
 	instBoxes: string[];

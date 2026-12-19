@@ -25,7 +25,6 @@ import { starlinkStep, starlinkAck, cleanStarlink } from './land.mjs';
 import { VITALS_CMD, parseVitals } from './vitals.mjs';
 import { cleanPrefs, DEV_ID, MAX_DEVICES } from './devprefs.mjs';
 import { KINDS as INV_KINDS, loadInv, cleanEntry as invClean, upsert as invUpsert, remove as invRemove, reorder as invReorder } from './inventory.mjs';
-import { FUSION, fusionCmd, fusionState } from './fusion.mjs';
 import { shellyStore } from './shelly.mjs';
 import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropBlack, emptyUsage } from './usage.mjs';
 import { networkInterfaces } from 'node:os';
@@ -83,22 +82,6 @@ async function writeJson(file, obj, mode = 0o644) {
 	await fs.writeFile(tmp, JSON.stringify(obj), { mode });
 	await fs.rename(tmp, p);
 }
-// ── SignalK-Schreibrecht (nur für das Fusion-Radio) ─────────────────────────
-const SK_ROOT = SK_SELF.replace(/\/signalk\/v1.*$/, '');
-let skPoll = 0;
-/** Zustand der Geräte-Freigabe: none | pending | ok | denied; bei pending höchstens alle 5 s bei SignalK nachfragen */
-async function skAuth() {
-	const a = await readJson('sk-token.json', { state: 'none' });
-	if (a.state !== 'pending' || Date.now() - skPoll < 5000) return a;
-	skPoll = Date.now();
-	const j = await fetch(`${SK_ROOT}${a.href}`).then((r) => r.json()).catch(() => null);
-	if (j?.state !== 'COMPLETED') return a;
-	const ok = j.accessRequest?.permission === 'APPROVED' && j.accessRequest?.token;
-	const next = ok ? { state: 'ok', token: j.accessRequest.token, at: Date.now() } : { state: 'denied', at: Date.now() };
-	await writeJson('sk-token.json', next, 0o600);
-	return next;
-}
-
 /** Lesen → ändern → schreiben einer JSON-Datei nacheinander (App-PUT und PredictWind-Import teilen sich routes.json) */
 const locks = new Map();
 function locked(file, fn) {
@@ -1751,41 +1734,6 @@ const server = http.createServer(async (req, res) => {
 		}
 
 		// AIS-Weiterleitung an MarineTraffic & Co.: off | own | all – das SignalK-Plugin suki-ais-own liest aisfwd.json alle 30 s
-		// Fusion-Radio: lesen ohne Anmeldung, Befehle per SignalK-PUT mit eigenem Geräte-Token (Freigabe im SignalK-Admin)
-		if (what === 'fusion') {
-			if (a1 === 'auth' && req.method === 'POST') {
-				const a = await skAuth();
-				if (a.state === 'ok' || a.state === 'pending') return json(res, 200, { auth: a.state });
-				const r = await fetch(`${SK_ROOT}/signalk/v1/access/requests`, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ clientId: crypto.randomUUID(), description: 'SUKI app – Fusion radio', permissions: 'readwrite' })
-				}).catch(() => null);
-				const j = r ? await r.json().catch(() => null) : null;
-				if (!j?.href) return json(res, 502, { error: 'SignalK did not accept the access request' });
-				await writeJson('sk-token.json', { state: 'pending', href: j.href, at: Date.now() }, 0o600);
-				return json(res, 200, { auth: 'pending' });
-			}
-			if (!a1 && req.method === 'GET') {
-				const r = await fetch(`${SK_SELF}/${FUSION.replace(/\./g, '/')}`, { cache: 'no-store' }).catch(() => null);
-				const tree = r?.ok ? await r.json().catch(() => null) : null;
-				return json(res, 200, { auth: (await skAuth()).state, radio: fusionState(tree) });
-			}
-			if (!a1 && req.method === 'POST') {
-				const c = fusionCmd(JSON.parse(String(await body(req, 1e3)) || 'null'));
-				if (!c) return json(res, 400, { error: 'unknown command' });
-				const a = await skAuth();
-				if (a.state !== 'ok') return json(res, 403, { error: 'not authorized in SignalK', auth: a.state });
-				const r = await fetch(`${SK_SELF}/${c.path.replace(/\./g, '/')}`, {
-					method: 'PUT',
-					headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.token}` },
-					body: JSON.stringify({ value: c.value })
-				}).catch(() => null);
-				if (r?.status === 401 || r?.status === 403) await writeJson('sk-token.json', { state: 'none', at: Date.now() }, 0o600); // Freigabe widerrufen
-				return json(res, r?.ok ? 200 : 502, { ok: !!r?.ok, status: r?.status ?? 0 });
-			}
-		}
-
 		if (what === 'usage') {
 			if (!a1 && req.method === 'GET') return json(res, 200, usageView(usage, usageTz));
 			if (a1 === 'reset' && req.method === 'POST') {

@@ -34,8 +34,9 @@
 	import { charts, loadCharts } from '../chart/charts.svelte';
 
 	let open = $state<string | null>(null);
-	// zuletzt gewählter Wetter-Unterreiter (Downloads zuerst)
-	let lastWx = $state<'grib' | 'wx'>(settings.layerSub === 'wx' ? 'wx' : 'grib');
+	// eigener Seitenleisten-Tab „Wetter“ zeigt dieselbe Komponente nur mit GRIB/Online, „Karten“ nur die Karten
+	let { weather = false }: { weather?: boolean } = $props();
+	const sub = $derived(weather ? (settings.layerSub === 'wx' ? 'wx' : 'grib') : 'charts');
 	let presetName = $state('');
 	let savedPreset = $state(''); // kurz Haken anzeigen nach dem Überschreiben
 	function overwrite(name: string) {
@@ -345,21 +346,17 @@
 {/snippet}
 
 <div class="wrap scroll">
-	<section class="subtabs">
-		<div class="seg">
-			<button class:on={settings.layerSub === 'charts'} onclick={() => (settings.layerSub = 'charts')}><Icon name="map" size={14} /> {t('Charts')}</button>
-			<button class:on={settings.layerSub !== 'charts'} onclick={() => settings.layerSub === 'charts' && (settings.layerSub = lastWx)}><Icon name="cloud" size={14} /> {t('Weather')}</button>
-		</div>
-		<!-- Wetter: Downloads (PredictWind-GRIB) zuerst, dann Online-Modelle (Open-Meteo-API) -->
-		{#if settings.layerSub !== 'charts'}
+	<!-- Wetter: Downloads (PredictWind-GRIB) zuerst, dann Online-Modelle (Open-Meteo-API) -->
+	{#if weather}
+		<section class="subtabs">
 			<div class="seg">
-				<button class:on={settings.layerSub === 'grib'} onclick={() => (settings.layerSub = lastWx = 'grib')} title={t('PredictWind GRIB')}><Icon name="download" size={14} /> GRIB ({gribAll.length})</button>
-				<button class:on={settings.layerSub === 'wx'} onclick={() => (settings.layerSub = lastWx = 'wx')} title={t('Weather API')}><Icon name="cloud" size={14} /> {t('Online ({n})', { n: apiAll.length })}</button>
+				<button class:on={sub === 'grib'} onclick={() => (settings.layerSub = 'grib')} title={t('PredictWind GRIB')}><Icon name="download" size={14} /> GRIB ({gribAll.length})</button>
+				<button class:on={sub === 'wx'} onclick={() => (settings.layerSub = 'wx')} title={t('Weather API')}><Icon name="cloud" size={14} /> {t('Online ({n})', { n: apiAll.length })}</button>
 			</div>
-		{/if}
-	</section>
+		</section>
+	{/if}
 
-{#if settings.layerSub === 'wx'}
+{#if sub === 'wx'}
 	<section>
 		<!-- Kopf: Titel + Verbrauch (immer sichtbar), Gebiet; Erklärungen zum Ausklappen -->
 		<!-- Box wie Mond & Nachtsicht: Kopf mit Verbrauch und Pfeil, Erklärungen zum Ausklappen, Gebiet immer sichtbar -->
@@ -392,7 +389,7 @@
 		{#if settings.wxFavOnly && !settings.wxActiveOnly && !wxApi.length}<div class="muted small">{t('No favourites yet – tap the star next to a model under “All models”.')}</div>{/if}
 		{#each wxApi as l (l.id)}{@render wxRow(l)}{/each}
 	</section>
-{:else if settings.layerSub === 'grib'}
+{:else if sub === 'grib'}
 	<PwSync />
 	<section>
 		<b>{t('PredictWind models')}</b>
@@ -630,7 +627,6 @@
 	.srcs button { flex: 1; justify-content: center; white-space: nowrap; }
 	.subtabs { position: sticky; top: 0; z-index: 2; background: var(--panel); }
 	.subtabs .seg { display: flex; flex-wrap: nowrap; }
-	.subtabs .seg + .seg { margin-top: 6px; }
 	.subtabs .seg button { white-space: nowrap; flex: 1; justify-content: center; }
 	.del { align-self: flex-start; display: inline-flex; gap: 4px; align-items: center; }
 	.fillsel { flex-wrap: wrap; align-self: flex-start; }

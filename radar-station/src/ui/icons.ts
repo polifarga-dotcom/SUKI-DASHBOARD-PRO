@@ -48,7 +48,6 @@ export const ICONS: Record<string, string> = {
 	down: 'M6 9l6 6 6-6',
 	prev: 'M6 5v14M19 5l-10 7 10 7z',
 	next: 'M18 5v14M5 5l10 7-10 7z',
-	radio: 'M3 9h18v11H3zM7 9l11-6M14 14.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M6 13h4M6 16h4',
 	center: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v4M12 18v4M2 12h4M18 12h4',
 	layers: 'M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
 	chevronLeft: 'M15 18l-6-6 6-6',

@@ -32,7 +32,6 @@
 	import InventoryScreen from './ui/InventoryScreen.svelte';
 	import { inv, loadInventory, itemState } from './data/inventory.svelte';
 	import LayersTab from './ui/LayersTab.svelte';
-	import RadioTab from './ui/RadioTab.svelte';
 	import InstrumentsTab from './ui/InstrumentsTab.svelte';
 	import WatchTab from './ui/WatchTab.svelte';
 	import LogTab from './ui/LogTab.svelte';
@@ -293,17 +292,17 @@
 	const chipAt = $derived(wNow?.at != null ? hhmm(wNow.at, showTz()) : ''); // Ortszeit, Plan in UTC
 	const chipNext = $derived(wNow?.next?.label ?? '');
 	/** voller Name als Tooltip, wo das Tab-Label gekürzt ist */
-	const TAB_FULL: Record<string, string> = { instruments: 'Instruments', settings: 'Settings', radio: 'Fusion radio', log: 'Logbook' };
+	const TAB_FULL: Record<string, string> = { instruments: 'Instruments', settings: 'Settings', log: 'Logbook' };
 	const tabs = [
 		['instruments', 'gauge', 'Instr.'], // kurz: 9 Tabs à ~38 px
 		['targets', 'list', 'Targets'],
 		['radar', 'radar', 'Radar'],
-		['layers', 'layers', 'Layers'],
+		['layers', 'map', 'Charts'],
+		['weather', 'cloud', 'Weather'],
 		['routes', 'route', 'Routes'],
 		['alarms', 'bell', 'Alarms'],
 		['watch', 'users', 'Watch'],
-		['log', 'book', 'Log'],
-		['radio', 'radio', 'Radio']
+		['log', 'book', 'Log']
 	] as const;
 	// Setup liegt im großen Kartenbereich (zu lang für die Seitenleiste)
 	let setupOpen = $state(false);
@@ -322,7 +321,7 @@
 	}
 	invFromHash();
 	const invFlags = $derived(inv.items.filter((a) => itemState(a).flag).length);
-	if ((settings.sideTab as string) === 'settings') settings.sideTab = 'instruments'; // alte gespeicherte Auswahl
+	if (['settings', 'radio'].includes(settings.sideTab)) settings.sideTab = 'instruments'; // alte gespeicherte Auswahl
 </script>
 
 <svelte:window onhashchange={invFromHash} />
@@ -468,9 +467,9 @@
 					{:else if settings.sideTab === 'targets'}<TargetsTab />
 					{:else if settings.sideTab === 'radar'}<RadarTab radarId={settings.radarId} />
 					{:else if settings.sideTab === 'layers'}<LayersTab />
+					{:else if settings.sideTab === 'weather'}<LayersTab weather />
 					{:else if settings.sideTab === 'routes'}<RoutesTab />
 					{:else if settings.sideTab === 'alarms'}<AlarmsTab />
-					{:else if settings.sideTab === 'radio'}<RadioTab />
 					{:else if settings.sideTab === 'log'}<LogTab />
 					{:else}<WatchTab now={clock.getTime()} />{/if}
 				</div>
