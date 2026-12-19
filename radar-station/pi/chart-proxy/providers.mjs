@@ -547,6 +547,19 @@ export const PROVIDERS = [
 		info: 'Detailed depth models and lidar shallow-water surveys of the French hydrographic office: Corsica and French Mediterranean coast, Antilles, Tahiti, Moorea, Bora Bora, New Caledonia, Clipperton. Empty elsewhere.'
 	},
 	{
+		id: 'suki_sonar',
+		resolution: 'own soundings',
+		name: 'SUKI Sonar',
+		kind: 'depth',
+		type: 'sonar',
+		ext: 'png',
+		maxNativeZoom: 18,
+		mode: 'local',
+		prefetch: false,
+		attribution: 'SUKI echo sounder',
+		info: 'Our own echo sounder soundings, recorded on the Pi every 5 s while depth and position are live (points at least 15 m apart), plus the depths from the logbook. Depth as the sounder reports it, no tide correction. Red 0–2 m, orange 2–5 m, yellow 5–10 m, green 10–20 m, light blue 20–50 m, blue 50–100 m, violet deeper.'
+	},
+	{
 		id: 'depth_offline',
 		resolution: '~460 m grid',
 		name: 'Depth offline (GEBCO on the Pi)',

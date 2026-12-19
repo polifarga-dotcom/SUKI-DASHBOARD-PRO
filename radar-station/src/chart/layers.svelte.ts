@@ -118,7 +118,7 @@ export const providers = $state({ list: [] as ProviderInfo[], loaded: false, err
 const KEY = 'suki-radar-chart-v1';
 
 const DEFAULT_ORDER = ['emodnet', 'gebco', 'eox', 'copernicus', 'esri', 'mapbox', 'maptiler', 'google', 'gibs', 'coral', 'anch', 'ancalarm', 'coast'];
-const DEFAULT_OPACITY: Record<string, number> = { emodnet: 0.5, gebco: 0.5, emodnet_contours: 1, emodnet_quality: 0.5, gebco_tid: 0.4, gmrt: 0.5, shom_dtm: 0.8, coral: 0.6, anch: 1, ancalarm: 1, coast: 1 };
+const DEFAULT_OPACITY: Record<string, number> = { emodnet: 0.5, gebco: 0.5, emodnet_contours: 1, suki_sonar: 1, emodnet_quality: 0.5, gebco_tid: 0.4, gmrt: 0.5, shom_dtm: 0.8, coral: 0.6, anch: 1, ancalarm: 1, coast: 1 };
 
 function defaults(): ChartCfg {
 	return {

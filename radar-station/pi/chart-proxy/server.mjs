@@ -30,6 +30,7 @@ import { usageStep, usageReset, usageView, usageDeleteYear, backfillYears, dropB
 import { networkInterfaces } from 'node:os';
 import { fetchHistory, accumulate, liveStatus } from './starlink.mjs';
 import { coastCells, gebco, depthTile, coastTile, coastRgba } from './coastdata.mjs';
+import { sonarStore, sonarTile } from './sonar.mjs';
 import { evaluate as coastEval, nearestCoast, cleanCfg as coastCfgClean } from './coastwatch.mjs';
 import { spawn } from 'node:child_process';
 import { tideUrl, tideConvert } from './tides.mjs';
@@ -574,6 +575,31 @@ function loadCoast() {
 	console.log(`coast data: ${coastSeg?.source ?? 'none'}, depth: ${depth ? 'gebco' : 'none'}`);
 }
 loadCoast();
+
+// ── SUKI Sonar: eigene Lotungen (Position + Echolot) alle 5 s, Punkte ≥ 15 m auseinander; beim ersten Start die Tiefen aus dem Logbuch übernehmen ──
+const sonar = sonarStore(path.join(DATA, 'sonar'));
+// Echolot ohne Boden liefert im tiefen Wasser Scheinwerte (Logbuch: 2549 von 6308 Punkten) → verwerfen, wo GEBCO > 300 m sagt
+const plausible = (p) => { const g = depth?.(p.lat, p.lon); return !(g != null && -g > 300 && p.depth < 150); };
+await sonar.init();
+if (!sonar.size)
+	for (const f of (await fs.readdir(path.join(DATA, 'logbook')).catch(() => [])).filter((f) => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort())
+		for (const l of (await fs.readFile(path.join(DATA, 'logbook', f), 'utf8')).split('\n')) {
+			try {
+				const e = JSON.parse(l);
+				if (e.depth != null && e.lat != null && plausible(e)) await sonar.add({ t: e.t, lat: e.lat, lon: e.lon, depth: e.depth });
+			} catch {
+				/* leere Zeile */
+			}
+		}
+const skFresh = (n, ms = 10e3) => n && Date.now() - Date.parse(n.timestamp ?? 0) < ms; // altes Echolot = kein Boden/aus
+setInterval(async () => {
+	const [pos, dep] = await Promise.all([getJson(`${SK_SELF}/navigation/position`), getJson(`${SK_SELF}/environment/depth`)]);
+	const d = [dep?.belowTransducer, dep?.belowKeel, dep?.belowSurface].find((n) => skFresh(n) && Number.isFinite(n.value));
+	if (!skFresh(pos) || !d) return;
+	const p = { lat: pos.value?.latitude, lon: pos.value?.longitude, depth: d.value };
+	if (plausible(p)) await sonar.add(p).catch((e) => console.error('sonar:', e.message));
+}, 5e3);
+
 let coastJob = null;
 async function coastStatus() {
 	const st = await fs.readFile(path.join(COAST_DIR, 'status.json'), 'utf8').then(JSON.parse, () => ({}));
@@ -923,6 +949,10 @@ const server = http.createServer(async (req, res) => {
 				if (!t) return json(res, 404, { error: 'no tile' });
 				res.writeHead(200, { 'Content-Type': t.ct, 'Cache-Control': 'max-age=86400' });
 				return res.end(t.buf);
+			}
+			if (p.type === 'sonar') {
+				res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=300' }); // wächst laufend
+				return res.end(sonarTile(sonar, z, x, y));
 			}
 			if (p.type === 'local') {
 				if (!depth) return json(res, 404, { error: 'no depth data – Settings → Coast watch → update data' });
