@@ -12,14 +12,15 @@ export interface Route {
 	color: string;
 	show: boolean;
 	pts: RoutePt[];
+	/** nur bei „Route hierhin“: Ergebnis der Berechnung (fällt beim Bearbeiten der Punkte weg) */
+	plan?: PlanData;
 	updated?: number;
 }
 export type ExportFmt = keyof typeof EXPORTS;
 
-export interface PlanInfo {
-	id: string;
+export type PlanInfo = PlanData & { id: string };
+export interface PlanData {
 	lenM: number;
-	n: number;
 	minDepth: number;
 	clearM: number;
 	src: { cm93: number; gebco: number };
@@ -29,6 +30,8 @@ export interface PlanInfo {
 	/** Anfang jedes Abschnitts durch das jeweilige Hinweisgebiet */
 	at?: { tss: LatLon[]; restricted: LatLon[]; caution: LatLon[] };
 	airDraft: number;
+	/** Zeitpunkt der Berechnung (ms) */
+	t?: number;
 }
 export interface PlanErr {
 	error: string;
@@ -46,8 +49,8 @@ export const rt = $state({
 	planShow: false,
 	/** zuletzt angesprungene Hinweisstelle ("tss1" …); gesetzt = Meldung auf der Karte kompakt */
 	planSpot: '',
-	/** alle Hinweisstellen auf der Routenlinie markieren (solange die Meldung offen ist) */
-	planMarks: false
+	/** Route, deren Hinweisstellen auf der Routenlinie markiert sind ('' = keine) */
+	marks: ''
 });
 const URL_ = '/tiles/api/routes';
 export const newRouteId = () => Math.random().toString(36).slice(2, 10);
@@ -105,14 +108,14 @@ export async function planRouteTo(from: LatLon, to: LatLon, minDepth: number, cl
 	rt.planErr = null;
 	rt.planShow = true;
 	rt.planSpot = '';
-	rt.planMarks = false;
 	rt.plan = 'busy';
 	const res = await fetch(`${URL_}/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to, minDepth, clearM, airDraft }) }).catch(() => null);
 	const j = res ? await res.json().catch(() => ({ error: String(res.status) })) : { error: 'Pi not reachable' };
 	if (!res?.ok || j.error) return (rt.plan = null), (rt.planErr = { error: j.error ?? String(res?.status), p: j.p, leg: j.leg }), null;
 	const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-	const r = await saveRoute({ name: `Auto ${time}`, color: nextColor(), show: true, pts: j.pts });
-	rt.plan = r ? { id: r.id, lenM: j.lenM, n: j.pts.length, minDepth, clearM, src: j.src, snapped: j.snapped, warn: j.warn, at: j.at, airDraft } : null;
+	const plan: PlanData = { lenM: j.lenM, minDepth, clearM, src: j.src, snapped: j.snapped, warn: j.warn, at: j.at, airDraft, t: Date.now() };
+	const r = await saveRoute({ name: `Auto ${time}`, color: nextColor(), show: true, pts: j.pts, plan });
+	rt.plan = r ? { ...plan, id: r.id } : null;
 	if (!r) rt.planErr = { error: rt.err || 'Pi not reachable' };
 	return r;
 }

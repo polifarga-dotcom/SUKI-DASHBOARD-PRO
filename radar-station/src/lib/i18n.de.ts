@@ -2097,5 +2097,8 @@ export const DE: Record<string, string> = {
 	"Mark all on route": "Alle auf der Route markieren",
 	"Mark all these spots on the route line while this message is open": "Alle Hinweisstellen auf der Routenlinie markieren, solange diese Meldung offen ist",
 	"Setup → Boat": "Setup → Boot",
-	"Bridges and overhead cables not checked – enter the air draft under Setup → Boat.": "Brücken und Freileitungen nicht geprüft – Durchfahrtshöhe unter Setup → Boot eintragen."
+	"Bridges and overhead cables not checked – enter the air draft under Setup → Boat.": "Brücken und Freileitungen nicht geprüft – Durchfahrtshöhe unter Setup → Boot eintragen.",
+	"Route calculation": "Routenberechnung",
+	"{n} notes": "{n} Hinweise",
+	"Mark all these spots on the route line": "Alle Hinweisstellen auf der Routenlinie markieren"
 };

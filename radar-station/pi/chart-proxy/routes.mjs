@@ -23,7 +23,26 @@ export function cleanRoute(r) {
 	}
 	if (clean.length < 2) return null;
 	const color = /^#[0-9a-f]{6}$/i.test(r.color ?? '') ? r.color : ROUTE_COLORS[0];
-	return { id: r.id, name: str(r.name, 60) || 'Route', color, show: r.show !== false, pts: clean, updated: Date.now() };
+	const plan = cleanPlan(r.plan);
+	return { id: r.id, name: str(r.name, 60) || 'Route', color, show: r.show !== false, pts: clean, ...(plan ? { plan } : {}), updated: Date.now() };
+}
+
+/** Ergebnis von „Route hierhin“, das mit der Route gespeichert wird (Einstellungen, Datenquelle, Hinweise mit Stellen) */
+function cleanPlan(p) {
+	if (!p || typeof p !== 'object') return null;
+	const n = (v, hi) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(hi, Math.round(Number(v) * 100) / 100)) : 0);
+	const spots = (a) => (Array.isArray(a) ? a.slice(0, 20).map((q) => ({ lat: Number(q?.lat), lon: Number(q?.lon) })).filter((q) => okLat(q.lat) && okLon(q.lon)) : []);
+	return {
+		lenM: n(p.lenM, 1e7),
+		minDepth: n(p.minDepth, 100),
+		clearM: n(p.clearM, 5000),
+		airDraft: n(p.airDraft, 80),
+		src: { cm93: n(p.src?.cm93, 1e9), gebco: n(p.src?.gebco, 1e9) },
+		snapped: { start: !!p.snapped?.start, end: !!p.snapped?.end },
+		warn: { tss: n(p.warn?.tss, 1e7), restricted: n(p.warn?.restricted, 1e7), caution: n(p.warn?.caution, 1e7) },
+		at: { tss: spots(p.at?.tss), restricted: spots(p.at?.restricted), caution: spots(p.at?.caution) },
+		t: n(p.t, 1e14)
+	};
 }
 
 // ── Import ──────────────────────────────────────────────────────────────────

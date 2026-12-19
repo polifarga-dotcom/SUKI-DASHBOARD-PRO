@@ -5,6 +5,11 @@ const R = { id: 'abcd1234', name: 'Malta → Sizilien & zurück', color: '#ff980
 const pts = (r) => r.pts.map((p) => [+p.lat.toFixed(5), +p.lon.toFixed(5)]);
 
 describe('routes', () => {
+	it('cleanRoute keeps a cleaned plan result', () => {
+		const r = cleanRoute({ ...R, plan: { lenM: 1234.567, minDepth: 3, clearM: 100, airDraft: 999, src: { cm93: 5 }, snapped: { start: 1 }, warn: { tss: 50 }, at: { tss: [{ lat: 38.1, lon: 15.5 }, { lat: 'x', lon: 1 }], restricted: 'bad' } } });
+		expect(r.plan).toMatchObject({ lenM: 1234.57, airDraft: 80, src: { cm93: 5, gebco: 0 }, snapped: { start: true, end: false }, warn: { tss: 50, restricted: 0 }, at: { tss: [{ lat: 38.1, lon: 15.5 }], restricted: [], caution: [] } });
+		expect(cleanRoute(R).plan).toBeUndefined();
+	});
 	it('cleanRoute validates and trims', () => {
 		expect(cleanRoute({ ...R, pts: [R.pts[0]] })).toBeNull(); // < 2 Punkte
 		expect(cleanRoute({ ...R, pts: [R.pts[0], { lat: 91, lon: 0 }] })).toBeNull();

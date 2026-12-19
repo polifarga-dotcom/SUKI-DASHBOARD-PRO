@@ -37,6 +37,11 @@
 		}
 	});
 	let open: string | null = $state(null);
+	// ausgeklappte Berechnungsinfo einer Auto-Route; neue Berechnung klappt ihre Route auf
+	let planOpen: string | null = $state(null);
+	$effect(() => {
+		if (rt.plan && rt.plan !== 'busy') planOpen = rt.plan.id;
+	});
 
 	// Favoriten wie bei den Ebenen (Stern), getrennt für Routen (r:) und Wegpunkte (m:)
 	const isFav = (k: string) => settings.routeFavs.includes(k);
@@ -237,7 +242,7 @@
 		{#if msg}<div class="small note">{msg}</div>{/if}
 		{#if rt.err}<div class="small err">{t(rt.err)}</div>{/if}
 		{#if rt.plan === 'busy'}<div class="small note">{t('Calculating route …')}</div>
-		{:else if rt.plan || rt.planErr}
+		{:else if rt.planErr}
 			<div class="small note plan"><PlanResult /></div>
 		{/if}
 		<div class="ctl2">
@@ -278,6 +283,14 @@
 			<button class="meta muted small" onclick={() => (open = open === r.id ? null : r.id)}>
 				{t('{n} waypoints', { n: r.pts.length })} · {fmtDist(routeLength(r.pts))} · {open === r.id ? t('hide waypoints') : t('show waypoints')}
 			</button>
+			{#if r.plan}
+				{@const nw = r.plan.at ? r.plan.at.tss.length + r.plan.at.restricted.length + r.plan.at.caution.length : 0}
+				<button class="meta muted small planhead" onclick={() => (planOpen = planOpen === r.id ? null : r.id)} aria-expanded={planOpen === r.id}>
+					<span class="chev" class:open={planOpen === r.id}><Icon name="chevronRight" size={13} /></span>
+					{t('Route calculation')}{#if nw}<span>&nbsp;·&nbsp;</span><span class="warn">{t('{n} notes', { n: nw })}</span>{/if}
+				</button>
+				{#if planOpen === r.id}<div class="small note plan"><PlanResult route={r} /></div>{/if}
+			{/if}
 			{#if open === r.id}
 				{@const s = summary(r)}
 				{#if s}
@@ -368,6 +381,10 @@
 	.head input { flex: 1; min-width: 0; font: inherit; font-weight: 700; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-height: 32px; }
 	.dot { width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); flex: none; }
 	.ic.off { opacity: 0.4; }
+	.planhead { display: flex; align-items: center; gap: 4px; }
+	.planhead .warn { color: var(--warn); }
+	.chev { display: inline-grid; transition: transform 0.15s; }
+	.chev.open { transform: rotate(90deg); }
 	.meta { text-align: left; border: 0; background: transparent; padding: 0; min-height: 0; justify-content: flex-start; }
 	.wps { display: flex; flex-direction: column; font-size: 12.5px; border: 1px solid var(--line); border-radius: 8px; }
 	.wp { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
