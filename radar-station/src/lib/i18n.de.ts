@@ -2091,5 +2091,11 @@ export const DE: Record<string, string> = {
 	"Passes through a precautionary area ({d}) – watch for crossing ship traffic.": "Führt durch ein Vorsichtsgebiet ({d}) – auf kreuzende Berufsschifffahrt achten.",
 	"Bridges and overhead cables not checked – set the air draft under Routes.": "Brücken und Freileitungen nicht geprüft – Durchfahrtshöhe unter Routen einstellen.",
 	"Air draft (mast top above water)": "Durchfahrtshöhe (Mastspitze über Wasser)",
-	"Minimum depth = draft + safety margin (typically 0.5–1 m; more in swell or on old surveys). Fish farms are always avoided; bridges and overhead cables lower than the air draft (or without a charted height) are blocked.": "Mindesttiefe = Tiefgang + Sicherheitsreserve (meist 0,5–1 m; mehr bei Schwell oder alten Vermessungen). Fischfarmen werden immer umfahren; Brücken und Freileitungen niedriger als die Durchfahrtshöhe (oder ohne Höhenangabe) sind gesperrt."
+	"Minimum depth = draft + safety margin (typically 0.5–1 m; more in swell or on old surveys). Fish farms are always avoided; bridges and overhead cables lower than the air draft (or without a charted height) are blocked.": "Mindesttiefe = Tiefgang + Sicherheitsreserve (meist 0,5–1 m; mehr bei Schwell oder alten Vermessungen). Fischfarmen werden immer umfahren; Brücken und Freileitungen niedriger als die Durchfahrtshöhe (oder ohne Höhenangabe) sind gesperrt.",
+	"Restricted area": "Sperrgebiet",
+	"Precautionary area": "Vorsichtsgebiet",
+	"Mark all on route": "Alle auf der Route markieren",
+	"Mark all these spots on the route line while this message is open": "Alle Hinweisstellen auf der Routenlinie markieren, solange diese Meldung offen ist",
+	"Setup → Boat": "Setup → Boot",
+	"Bridges and overhead cables not checked – enter the air draft under Setup → Boat.": "Brücken und Freileitungen nicht geprüft – Durchfahrtshöhe unter Setup → Boot eintragen."
 };

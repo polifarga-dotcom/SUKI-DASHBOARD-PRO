@@ -45,7 +45,9 @@ export const rt = $state({
 	/** Ergebnis-Meldung auf der Karte sichtbar (bis zum X) */
 	planShow: false,
 	/** zuletzt angesprungene Hinweisstelle ("tss1" …); gesetzt = Meldung auf der Karte kompakt */
-	planSpot: ''
+	planSpot: '',
+	/** alle Hinweisstellen auf der Routenlinie markieren (solange die Meldung offen ist) */
+	planMarks: false
 });
 const URL_ = '/tiles/api/routes';
 export const newRouteId = () => Math.random().toString(36).slice(2, 10);
@@ -103,6 +105,7 @@ export async function planRouteTo(from: LatLon, to: LatLon, minDepth: number, cl
 	rt.planErr = null;
 	rt.planShow = true;
 	rt.planSpot = '';
+	rt.planMarks = false;
 	rt.plan = 'busy';
 	const res = await fetch(`${URL_}/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to, minDepth, clearM, airDraft }) }).catch(() => null);
 	const j = res ? await res.json().catch(() => ({ error: String(res.status) })) : { error: 'Pi not reachable' };

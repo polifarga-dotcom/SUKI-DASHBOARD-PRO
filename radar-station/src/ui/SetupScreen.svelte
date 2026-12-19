@@ -193,6 +193,7 @@
 						</div>
 						<label class="ctl"><span>{t('Length overall')} <b class="num">{dec(b.loa, 1)} m</b></span><input type="number" min="2" max="100" step="0.1" value={b.loa} onchange={(e) => saveBoat({ loa: +e.currentTarget.value })} /></label>
 						<label class="ctl"><span>{t('Beam')} <b class="num">{dec(b.beam, 1)} m</b></span><input type="number" min="0.5" max="40" step="0.1" value={b.beam} onchange={(e) => saveBoat({ beam: +e.currentTarget.value })} /></label>
+						<label class="ctl"><span>{t('Air draft (mast top above water)')} <b class="num">{b.airDraft ? dec(b.airDraft, 1) + ' m' : '–'}</b></span><input type="number" min="0" max="80" step="0.1" value={b.airDraft || ''} placeholder="0" onchange={(e) => saveBoat({ airDraft: +e.currentTarget.value || 0 })} /></label>
 					</div>
 				{:else}
 					<div class="muted small">{t('No connection to the Pi.')}</div>

@@ -9,6 +9,8 @@ export interface BoatProfile {
 	callsign: string;
 	loa: number;
 	beam: number;
+	/** Durchfahrtshöhe (Mastspitze über Wasser) in m, 0 = nicht angegeben */
+	airDraft: number;
 	hull: 'mono' | 'cat' | 'tri';
 	hosts: { starlink: string; cortex: string };
 	/** weitere Rechner, die Setup → System herunterfahren kann */

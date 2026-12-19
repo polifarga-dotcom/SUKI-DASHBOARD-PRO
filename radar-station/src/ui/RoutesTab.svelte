@@ -10,6 +10,7 @@
 	import Icon from './Icon.svelte';
 	import { wpName as wpNameOf } from '../lib/wpName';
 	import { showOnChart } from '../chart/layers.svelte';
+	import { boat } from '../data/boat.svelte';
 	import { plotter, loadPlotter, savePlotter, testPlotter, sendToPlotter } from '../chart/plotter.svelte';
 	import MarkIconPick from './MarkIconPick.svelte';
 	import NavCard from './NavCard.svelte';
@@ -243,7 +244,7 @@
 			<span class="muted small">{t('Route here (right-click on the chart)')}</span>
 			<label class="ctl"><span>{t('Minimum depth')} <b class="num">{settings.routeMinDepth} m</b></span><input type="range" min="1" max="20" step="0.5" bind:value={settings.routeMinDepth} /></label>
 			<label class="ctl"><span>{t('Clearance from land, shallows and obstacles')} <b class="num">{settings.routeClearM} m</b></span><input type="range" min="0" max="500" step="25" bind:value={settings.routeClearM} /></label>
-			<label class="ctl"><span>{t('Air draft (mast top above water)')} <b class="num">{settings.routeAirDraft ? settings.routeAirDraft + ' m' : t('off')}</b></span><input type="range" min="0" max="40" step="0.5" bind:value={settings.routeAirDraft} /></label>
+			<div class="ctl"><span>{t('Air draft (mast top above water)')} <b class="num">{boat.p?.airDraft ? boat.p.airDraft + ' m' : t('not set')}</b> <span class="muted">({t('Setup → Boat')})</span></span></div>
 			<span class="muted small">{t('Minimum depth = draft + safety margin (typically 0.5–1 m; more in swell or on old surveys). Fish farms are always avoided; bridges and overhead cables lower than the air draft (or without a charted height) are blocked.')}</span>
 		</div>
 		<label class="ctl">

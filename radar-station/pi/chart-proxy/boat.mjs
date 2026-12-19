@@ -7,6 +7,8 @@ export const BOAT_DEF = {
 	callsign: '',
 	loa: 12, // m
 	beam: 4, // m
+	/** Durchfahrtshöhe: Mastspitze inkl. Antennen über Wasser (m), 0 = nicht angegeben (Brücken/Freileitungen bei „Route hierhin“) */
+	airDraft: 0,
 	hull: 'mono',
 	/** cortex: Vesper Cortex (AIS, NMEA 0183 Port 39150) – SignalK-Plugin suki-ais-own und cortex-bridge lesen ihn hier; leer = kein Cortex */
 	hosts: { starlink: '192.168.100.1:9201', cortex: '' },
@@ -28,6 +30,7 @@ export function cleanBoat(p, prev = BOAT_DEF) {
 		callsign: str(p?.callsign, /^[a-z0-9]*$/i, 10, prev.callsign).toUpperCase(),
 		loa: numIn(p?.loa, 2, 100, prev.loa),
 		beam: numIn(p?.beam, 0.5, 40, prev.beam),
+		airDraft: numIn(p?.airDraft, 0, 80, prev.airDraft ?? 0),
 		hull: HULLS.includes(p?.hull) ? p.hull : prev.hull,
 		hosts: { starlink: str(h.starlink, HOST, 80, ph.starlink), cortex: str(h.cortex, HOST, 80, ph.cortex ?? '') },
 		pis: cleanPis(p?.pis ?? (h.opencpn ? [{ name: 'OpenCPN Pi', host: h.opencpn, user: h.opencpnUser || 'admin' }] : null), prev.pis ?? [])

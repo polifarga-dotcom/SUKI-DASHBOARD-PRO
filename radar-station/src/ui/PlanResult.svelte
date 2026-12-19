@@ -31,7 +31,8 @@
 	{#if p.warn?.tss}<div class="warn">{t('Crosses a traffic separation scheme ({d}) – cross lanes at right angles, never along or against the traffic flow.', { d: fmtDist(p.warn.tss) })} {@render spots('tss', p.at?.tss)}</div>{/if}
 	{#if p.warn?.restricted}<div class="warn">{t('Passes through a restricted, military or dumping area ({d}) – check the chart notes.', { d: fmtDist(p.warn.restricted) })} {@render spots('restricted', p.at?.restricted)}</div>{/if}
 	{#if p.warn?.caution}<div class="warn">{t('Passes through a precautionary area ({d}) – watch for crossing ship traffic.', { d: fmtDist(p.warn.caution) })} {@render spots('caution', p.at?.caution)}</div>{/if}
-	{#if !p.airDraft && !compact}<div class="muted">{t('Bridges and overhead cables not checked – set the air draft under Routes.')}</div>{/if}
+	{#if p.at && p.at.tss.length + p.at.restricted.length + p.at.caution.length > 0}<div><button class="spot" class:on={rt.planMarks} aria-pressed={rt.planMarks} onclick={() => (rt.planMarks = !rt.planMarks)} title={t('Mark all these spots on the route line while this message is open')}><Icon name="flag" size={12} /> {t('Mark all on route')}</button></div>{/if}
+	{#if !p.airDraft && !compact}<div class="muted">{t('Bridges and overhead cables not checked – enter the air draft under Setup → Boat.')}</div>{/if}
 	{#if (p.snapped.start || p.snapped.end) && !compact}<div class="warn">{t('Start or destination lies in shallow water or too close to land – the first or last leg is not checked.')}</div>{/if}
 	{#if !compact}<div class="muted">{t('No tides, no weather – always check the route on the chart.')}</div>{/if}
 {/if}

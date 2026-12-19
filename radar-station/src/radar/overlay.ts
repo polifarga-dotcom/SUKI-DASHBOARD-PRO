@@ -29,6 +29,8 @@ export interface OverlayInput {
 	markers: Marker[];
 	squalls: Squall[];
 	cursor: LatLon | null;
+	/** Hinweisstellen von „Route hierhin“ (TSS/Sperr-/Vorsichtsgebiet), Text schon übersetzt */
+	hazards?: { p: LatLon; label: string }[];
 	guardHit: [boolean, boolean];
 	/** Ziele mit aktivem Alarm (true = noch nicht quittiert → pulsiert) */
 	alarmKeys: Map<string, boolean>;
@@ -810,6 +812,35 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, I: OverlayInput) {
 		ctx.textAlign = 'center';
 		ctx.textBaseline = 'bottom';
 		ctx.fillText(fmtDist(len), W / 2, y0 - 3);
+	}
+
+	// ── Hinweisstellen der berechneten Route: Warndreieck auf der Linie mit Beschriftung ──
+	if (I.hazards?.length && own.pos) {
+		ctx.font = font(11, 700);
+		ctx.textAlign = 'left';
+		ctx.textBaseline = 'middle';
+		ctx.lineJoin = 'round';
+		for (const h of I.hazards) {
+			const [sx, sy] = toScreen(v, ...toLocal(own.pos, h.p));
+			ctx.beginPath();
+			ctx.moveTo(sx, sy - 11);
+			ctx.lineTo(sx + 10, sy + 7);
+			ctx.lineTo(sx - 10, sy + 7);
+			ctx.closePath();
+			ctx.fillStyle = C.caution;
+			ctx.strokeStyle = '#000c';
+			ctx.lineWidth = 2;
+			ctx.fill();
+			ctx.stroke();
+			ctx.fillStyle = '#000';
+			ctx.fillRect(sx - 1, sy - 5, 2, 6);
+			ctx.fillRect(sx - 1, sy + 3, 2, 2);
+			const tw = ctx.measureText(h.label).width;
+			ctx.fillStyle = C.textBg;
+			ctx.fillRect(sx + 13, sy - 8, tw + 8, 16);
+			ctx.fillStyle = C.caution;
+			ctx.fillText(h.label, sx + 17, sy);
+		}
 	}
 
 	// ── Cursor ──

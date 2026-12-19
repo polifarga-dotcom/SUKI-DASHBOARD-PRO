@@ -10,7 +10,7 @@
 	import { chartFilter } from '../lib/chartFilter';
 	import { settings } from '../lib/settings.svelte';
 	import { own, ownFresh } from '../data/signalk.svelte';
-	import { boatName } from '../data/boat.svelte';
+	import { boat, boatName } from '../data/boat.svelte';
 	import { radar, radarRange, isLive, setControl, spokeUrl, acquireTarget, ctlValue } from '../data/mayara.svelte';
 	import { targets, ui, visibleTargets } from '../collision/targets.svelte';
 	import { alarms } from '../alarms/alarms.svelte';
@@ -20,6 +20,13 @@
 	import { laylineNow } from '../lib/laylineNow.svelte';
 	import { readWind } from '../lib/instruments';
 	import { rt, saveRoute, nextColor, planRouteTo } from '../chart/routes.svelte';
+	// Hinweisstellen der berechneten Route, solange „Alle markieren“ an und die Meldung offen ist
+	function planHazards() {
+		const p = rt.plan;
+		if (!rt.planMarks || !rt.planShow || !p || p === 'busy' || !p.at) return [];
+		const names = { tss: 'TSS', restricted: tr('Restricted area'), caution: tr('Precautionary area') } as const;
+		return (Object.keys(names) as (keyof typeof names)[]).flatMap((k) => p.at![k].map((q, i, a) => ({ p: q, label: a.length > 1 ? `${names[k]} ${i + 1}` : names[k] })));
+	}
 	import { toGpx } from '../../pi/chart-proxy/routes.mjs';
 	import { bearingOf, fmtDeg, fmtDist, fmtLat, fmtLon, fmtRange, fmtSpeed, fmtTime, fromLocal, toLocal, routeLength, isNauticalRange, norm2pi, numStr, ringStep, NM, type LatLon } from '../lib/geo';
 	import { unlockAudio } from '../alarms/audio';
@@ -392,6 +399,7 @@
 				markers: tools.markers,
 				squalls: tools.squalls,
 				cursor: pane === 0 || tools.cursor ? tools.cursor : null,
+				hazards: planHazards(),
 				guardHit: alarms.guardHit,
 				alarmKeys: new Map(alarms.active.filter((a) => a.targetKey).map((a) => [a.targetKey!, !a.acked])),
 				track: settings.trackHours > 0 ? tools.track : [],
@@ -1050,7 +1058,7 @@
 			<button onclick={() => { setEbl(m.x, m.y); tools.menu = null; }}><Icon name="ruler" /> {tr('EBL/VRM {n} here', { n: tools.activeEbl + 1 })}</button>
 			<button onclick={() => { if (own.pos) addMarker(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }}><Icon name="flag" /> {tr('Place marker')}</button>
 			<button onclick={() => { if (own.pos) navGoto(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }} disabled={!own.pos}><Icon name="compass" /> {tr('Go to this point')}</button>
-			<button onclick={() => { if (own.pos) { Object.assign(settings, { sidePanel: true, sideTab: 'routes', routeSub: 'routes' }); planRouteTo(own.pos, fromLocal(own.pos, m.x, m.y), settings.routeMinDepth, settings.routeClearM, settings.routeAirDraft); } tools.menu = null; }} disabled={!own.pos || rt.plan === 'busy'} title={tr('Shortest route from the boat to this point with minimum depth and clearance (CM93, otherwise GEBCO)')}><Icon name="route" /> {tr('Route here')}</button>
+			<button onclick={() => { if (own.pos) { Object.assign(settings, { sidePanel: true, sideTab: 'routes', routeSub: 'routes' }); planRouteTo(own.pos, fromLocal(own.pos, m.x, m.y), settings.routeMinDepth, settings.routeClearM, boat.p?.airDraft ?? 0); } tools.menu = null; }} disabled={!own.pos || rt.plan === 'busy'} title={tr('Shortest route from the boat to this point with minimum depth and clearance (CM93, otherwise GEBCO)')}><Icon name="route" /> {tr('Route here')}</button>
 			<button onclick={() => { if (own.pos) anchPop = { sx: m.sx, sy: m.sy, create: newOwn(fromLocal(own.pos, m.x, m.y)), key: Date.now() }; tools.menu = null; }} disabled={!own.pos}><Icon name="anchor" /> {tr('Save anchorage here')}</button>
 			<button onclick={() => { if (own.pos) markSquall(fromLocal(own.pos, m.x, m.y)); tools.menu = null; }} disabled={!own.pos} title={tr('Mark the centre of a rain cell; mark it again after a few minutes to get its track.')}><Icon name="cloud" /> {tr('Mark squall')}</button>
 			{#if sq}<button onclick={() => { removeSquall(sq.id); tools.menu = null; }}><Icon name="trash" /> {tr('Remove squall')}</button>{/if}

@@ -136,8 +136,6 @@ export interface Settings {
 	routeMinDepth: number;
 	/** „Route hierhin“: Mindestabstand zu Land, Flachem und Hindernissen (m) */
 	routeClearM: number;
-	/** „Route hierhin“: Durchfahrtshöhe (Mast über Wasser) in m, 0 = Brücken/Freileitungen nicht prüfen */
-	routeAirDraft: number;
 	/** Passage-Rechnung: Motorfahrt (kn) und Abfahrtsstunde für den Abfahrtsplaner */
 	passageMotorKn: number;
 	passageHour: number;
@@ -254,7 +252,6 @@ export const DEFAULTS: Settings = {
 	navArrive: 185,
 	routeMinDepth: 3,
 	routeClearM: 100,
-	routeAirDraft: 0,
 	passageMotorKn: 5.5,
 	passageHour: 8,
 	navXte: 463,
