@@ -20,10 +20,10 @@
 	import { laylineNow } from '../lib/laylineNow.svelte';
 	import { readWind } from '../lib/instruments';
 	import { rt, saveRoute, nextColor, planRouteTo } from '../chart/routes.svelte';
-	// Hinweisstellen der berechneten Route, solange „Alle markieren“ an und die Meldung offen ist
+	// Hinweisstellen der berechneten Route, solange „Alle markieren“ an ist (X an der Meldung schaltet es aus) und die Route noch existiert
 	function planHazards() {
 		const p = rt.plan;
-		if (!rt.planMarks || !rt.planShow || !p || p === 'busy' || !p.at) return [];
+		if (!rt.planMarks || !p || p === 'busy' || !p.at || !rt.list.some((r) => r.id === p.id)) return [];
 		const names = { tss: 'TSS', restricted: tr('Restricted area'), caution: tr('Precautionary area') } as const;
 		return (Object.keys(names) as (keyof typeof names)[]).flatMap((k) => p.at![k].map((q, i, a) => ({ p: q, label: a.length > 1 ? `${names[k]} ${i + 1}` : names[k] })));
 	}
@@ -994,7 +994,7 @@
 		<!-- Ergebnis von „Route hierhin“ bleibt stehen, bis es mit X geschlossen wird -->
 		<div class="modehint result" class:low={!settings.alarmSound} class:bad={!!rt.planErr} role="status" aria-live="polite" onpointerdown={(e) => e.stopPropagation()}>
 			<div class="rtxt"><PlanResult compact={!!rt.planSpot} /></div>
-			<button class="mini" onclick={() => (rt.planShow = false)} aria-label={tr('Close')} title={tr('Close')}><Icon name="x" size={14} /></button>
+			<button class="mini" onclick={() => ((rt.planShow = false), (rt.planMarks = false))} aria-label={tr('Close')} title={tr('Close')}><Icon name="x" size={14} /></button>
 		</div>
 	{/if}
 	{#if tools.tapMode !== 'select' && pane === 0}
